@@ -16,6 +16,7 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tauri-apps/cli": "^2.13.0",
     "@testing-library/svelte": "^5.4.2",
+    "@types/katex": "^0.16.8",
     "@types/node": "^26.6.12",
     "@wdio/cli": "^10.2.0",
     "@wdio/local-runner": "^10.2.0",
@@ -32,10 +33,16 @@
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/language": "^6.13.1",
+    "@codemirror/language-data": "^6.5.2",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
+    "@fontsource-variable/source-serif-4": "^5.3.2",
     "@fontsource/ia-writer-quattro": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
-    "@tauri-apps/api": "^2.13.0"
+    "@lezer/highlight": "^1.2.5",
+    "@tauri-apps/api": "^2.13.0",
+    "idiomorph": "^0.8.0",
+    "katex": "^0.19.1",
+    "mermaid": "^12.4.1"
   }
 }

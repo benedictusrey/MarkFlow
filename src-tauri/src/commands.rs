@@ -129,6 +129,23 @@ pub fn grant_asset_dir(app: &tauri::AppHandle, file: &std::path::Path) {
     }
 }
 
+/// Schemes a link in a document may open outside the app.
+pub fn external_url_ok(url: &str) -> bool {
+    let u = url.trim();
+    let lower = u.to_ascii_lowercase();
+    !u.chars().any(char::is_control) && ["http://", "https://", "mailto:"].iter().any(|s| lower.starts_with(s))
+}
+
+/// Open a link from the preview in the default browser or mail client, after re-checking its scheme.
+#[tauri::command]
+pub fn open_external(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    if !external_url_ok(&url) {
+        return Err("This kind of link cannot be opened.".into());
+    }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url(url.trim(), None::<&str>).map_err(|e| e.to_string())
+}
+
 /// Files named on the command line when the app was launched.
 #[tauri::command]
 pub fn startup_paths() -> Vec<String> {
@@ -138,6 +155,16 @@ pub fn startup_paths() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_scheme_allow_list() {
+        assert!(external_url_ok("https://example.com/a?b=1"));
+        assert!(external_url_ok("HTTP://example.com"));
+        assert!(external_url_ok("mailto:a@b.co"));
+        for bad in ["javascript:alert(1)", "file:///c:/x", "data:text/html,x", "vbscript:x", "ftp://x", "ms-settings:", "\\\\host\\share", "https://x\n.com", ""] {
+            assert!(!external_url_ok(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn asset_dir_is_the_canonical_parent_but_never_a_root_or_the_profile() {

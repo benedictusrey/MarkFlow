@@ -143,3 +143,37 @@ export const diffLines = (oldText: string, newText: string) => invoke<DiffLine[]
 
 /** True while Windows is shutting down, restarting or signing out. */
 export const sessionEnding = () => invoke<boolean>('session_ending');
+
+/** Mirrors the Rust `RenderOpts` (src-tauri/src/render/markdown.rs). */
+export interface RenderOpts {
+  sourcepos: boolean;
+  wikiLinks: boolean;
+  highlight: boolean;
+  superscript: boolean;
+  subscript: boolean;
+  frontMatter: boolean;
+}
+export interface Heading {
+  level: number;
+  text: string;
+  slug: string;
+  /** 1-based source line. */
+  line: number;
+}
+export interface FrontMatter {
+  kind: 'yaml' | 'toml';
+  entries: Array<[string, string]>;
+  raw: string;
+}
+export interface RenderOut {
+  html: string;
+  headings: Heading[];
+  hasMath: boolean;
+  hasMermaid: boolean;
+  frontMatter: FrontMatter | null;
+}
+
+/** Markdown to sanitised HTML in Rust. Omitted options keep their defaults (sourcepos and front matter on, the rest off). */
+export const renderMarkdown = (text: string, opts: Partial<RenderOpts> = {}) => invoke<RenderOut>('render_markdown', { text, opts });
+/** Open an http, https or mailto link in the default program. Rejects any other scheme. */
+export const openExternal = (url: string) => invoke<void>('open_external', { url });

@@ -15,6 +15,7 @@ pub struct Settings {
     pub ui: UiSettings,
     pub files: FileSettings,
     pub suggestions: SuggestionSettings,
+    pub preview: PreviewSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -52,6 +53,19 @@ pub struct SuggestionSettings {
     pub intensity: Intensity,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PreviewSettings {
+    pub font: PreviewFont,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PreviewFont {
+    Sans,
+    Serif,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RibbonMode {
@@ -85,6 +99,7 @@ impl Default for Settings {
             ui: UiSettings::default(),
             files: FileSettings::default(),
             suggestions: SuggestionSettings::default(),
+            preview: PreviewSettings::default(),
         }
     }
 }
@@ -106,6 +121,11 @@ impl Default for UiSettings {
 impl Default for FileSettings {
     fn default() -> Self {
         Self { autosave: Autosave::Off }
+    }
+}
+impl Default for PreviewSettings {
+    fn default() -> Self {
+        Self { font: PreviewFont::Sans }
     }
 }
 impl Default for SuggestionSettings {
@@ -172,6 +192,7 @@ pub fn typed(raw: &Value) -> Settings {
         ui: section(&m, "ui"),
         files: section(&m, "files"),
         suggestions: section(&m, "suggestions"),
+        preview: section(&m, "preview"),
     }
 }
 
@@ -368,5 +389,13 @@ mod tests {
             assert!(set(d.path(), p).is_err());
         }
         assert_eq!(std::fs::read_to_string(d.path().join("settings.json")).unwrap(), before);
+    }
+
+    #[test]
+    fn preview_font_defaults_to_sans_and_accepts_serif() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(load(d.path()).unwrap().preview.font, PreviewFont::Sans);
+        assert_eq!(set(d.path(), json!({"preview":{"font":"serif"}})).unwrap().preview.font, PreviewFont::Serif);
+        assert!(set(d.path(), json!({"preview":{"font":"comic"}})).is_err());
     }
 }

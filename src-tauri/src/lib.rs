@@ -22,6 +22,7 @@ pub fn run() {
             let _ = app.emit("app://open-paths", paths);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             use tauri::Manager;
@@ -84,6 +85,8 @@ pub fn run() {
             doc::image::image_save,
             doc::image::image_import,
             render::html_to_md::html_to_markdown,
+            render::markdown::render_markdown,
+            commands::open_external,
             platform::session::session_ending
         ])
         .build(tauri::generate_context!())

@@ -20,6 +20,17 @@
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
   --scrim: rgb(4 8 16 / 0.55);
   --selection: rgb(109 139 255 / 0.32);
+
+  /* Code in the preview (Lezer highlight classes) */
+  --syntax-keyword: #b794f0;
+  --syntax-string: #5fd3c0;
+  --syntax-number: #e8b45c;
+  --syntax-comment: #7f8aa3;
+  --syntax-function: #8fa8ff;
+  --syntax-type: #7fc4ff;
+  --syntax-property: #aebcf0;
+  --syntax-punctuation: #9aa4b8;
+  --syntax-invalid: #f08a7e;
 }
 
 [data-theme='dawn'] {
@@ -41,6 +52,16 @@
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
   --scrim: rgb(16 24 40 / 0.32);
   --selection: rgb(58 91 217 / 0.24);
+
+  --syntax-keyword: #7a4fc4;
+  --syntax-string: #0f7a6d;
+  --syntax-number: #9a6400;
+  --syntax-comment: #6b7588;
+  --syntax-function: #3a5bd9;
+  --syntax-type: #1d6fa5;
+  --syntax-property: #3f4f86;
+  --syntax-punctuation: #5b6578;
+  --syntax-invalid: #c04a3a;
 }
 
 :root {
@@ -67,6 +88,8 @@
   --font-mono: 'Cascadia Mono', Consolas, 'Courier New', monospace;
   --font-writing: 'iA Writer Quattro', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --font-code: 'JetBrains Mono', var(--font-mono);
+  --font-preview-sans: var(--font-ui);
+  --font-preview-serif: 'Source Serif 4 Variable', Georgia, 'Times New Roman', serif;
   --text-xs: 11px;
   --text-sm: 12px;
   --text-base: 13px;
@@ -85,4 +108,9 @@
   --heading-5: 1em;
   --heading-6: 1em;
   --heading-weight: 650;
+
+  /* Reading surface (Preview) */
+  --preview-size: 17px;
+  --preview-leading: 1.7;
+  --preview-measure: 68ch;
 }

@@ -56,3 +56,17 @@ export function resolveImageSrc(src: string, baseDir: string | null, toAsset: (p
   if (!baseDir) return '';
   return toAsset(join(baseDir, path));
 }
+
+/**
+ * A link target that points at a file on disk, as an absolute path: relative paths resolve against the
+ * document's folder, `#fragment` and `?query` are dropped. Null for URLs with a scheme and for relative paths
+ * in a document with no folder.
+ */
+export function resolveLocalPath(href: string, baseDir: string | null): string | null {
+  const s = href.trim();
+  if (!s || /^[A-Za-z][A-Za-z0-9+.-]+:/.test(s)) return null;
+  const path = decode(s.split(/[?#]/)[0]!);
+  if (!path) return null;
+  if (ABSOLUTE.test(path)) return join(path, '');
+  return baseDir ? join(baseDir, path) : null;
+}

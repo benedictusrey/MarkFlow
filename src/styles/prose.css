@@ -1,0 +1,449 @@
+/* Read mode: the rendered Markdown, set like a book page. Everything comes from tokens. */
+
+.mf-preview {
+  --preview-font: var(--font-preview-sans);
+  block-size: 100%;
+  overflow-y: auto;
+  background: var(--bg-editor);
+  color: var(--text-primary);
+  /* A fragment jump stops a little below the top edge. */
+  scroll-padding-block-start: var(--space-8);
+}
+.mf-preview.serif {
+  --preview-font: var(--font-preview-serif);
+}
+.mf-preview:focus-visible {
+  outline-offset: -2px;
+}
+
+.mf-prose {
+  --prose-gap: 1.1em;
+  --prose-h1: 2.05em;
+  --prose-h2: 1.55em;
+  --prose-h3: 1.28em;
+  --prose-h4: 1.1em;
+  box-sizing: content-box;
+  inline-size: min(var(--preview-measure), 100% - var(--space-11) * 2);
+  margin-inline: auto;
+  padding-block: var(--space-11) calc(var(--space-11) * 2);
+  font-family: var(--preview-font);
+  font-size: var(--preview-size);
+  line-height: var(--preview-leading);
+  font-optical-sizing: auto;
+  overflow-wrap: break-word;
+  user-select: text;
+}
+
+/* Only the blocks near the viewport are laid out and painted; the browser remembers the real height once seen. */
+.mf-prose > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3em;
+}
+
+.mf-prose > * + * {
+  margin-block-start: var(--prose-gap);
+}
+.mf-prose > :first-child {
+  margin-block-start: 0;
+}
+
+/* Headings */
+.mf-prose :is(h1, h2, h3, h4, h5, h6) {
+  position: relative;
+  font-weight: var(--heading-weight);
+  line-height: 1.25;
+  text-wrap: balance;
+  margin-block-end: 0;
+}
+.mf-prose > :is(h1, h2, h3, h4, h5, h6) + * {
+  margin-block-start: 0.6em;
+}
+.mf-prose h1 {
+  font-size: var(--prose-h1);
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+}
+.mf-prose h2 {
+  font-size: var(--prose-h2);
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.mf-prose h3 {
+  font-size: var(--prose-h3);
+}
+.mf-prose h4 {
+  font-size: var(--prose-h4);
+}
+.mf-prose h5 {
+  font-size: 1em;
+}
+.mf-prose h6 {
+  font-size: 0.92em;
+  color: var(--text-muted);
+}
+.mf-prose > h1:not(:first-child) {
+  margin-block-start: 2.2em;
+}
+.mf-prose > h2:not(:first-child) {
+  margin-block-start: 2em;
+}
+.mf-prose > :is(h3, h4, h5, h6):not(:first-child) {
+  margin-block-start: 1.6em;
+}
+.mf-prose .anchor {
+  color: inherit;
+  text-decoration: none;
+  scroll-margin-block-start: var(--space-8);
+}
+
+/* Text */
+.mf-prose p {
+  text-wrap: pretty;
+}
+.mf-prose :is(strong, b) {
+  font-weight: 650;
+}
+.mf-prose a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+.mf-prose a:hover {
+  text-decoration-thickness: 2px;
+}
+.mf-prose mark {
+  background: color-mix(in srgb, var(--signal-amber) 32%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  padding-inline: 0.15em;
+}
+.mf-prose kbd {
+  font-family: var(--font-code);
+  font-size: 0.82em;
+  padding: 0.1em 0.45em;
+  border: 1px solid var(--border-subtle);
+  border-block-end-width: 2px;
+  border-radius: var(--radius-control);
+  background: var(--bg-panel);
+}
+.mf-prose :is(sub, sup) {
+  line-height: 0;
+}
+
+/* Lists */
+.mf-prose :is(ul, ol) {
+  padding-inline-start: 1.7em;
+}
+.mf-prose li + li {
+  margin-block-start: 0.3em;
+}
+.mf-prose li > :is(ul, ol) {
+  margin-block-start: 0.3em;
+}
+.mf-prose li > p + p {
+  margin-block-start: 0.6em;
+}
+.mf-prose .contains-task-list {
+  list-style: none;
+  padding-inline-start: 0.2em;
+}
+.mf-prose .contains-task-list .contains-task-list {
+  padding-inline-start: 1.5em;
+}
+.mf-prose .task-list-item-checkbox {
+  inline-size: 1em;
+  block-size: 1em;
+  margin: 0 0.5em 0 0;
+  vertical-align: -0.12em;
+  accent-color: var(--accent);
+}
+
+/* Quotes, rules */
+.mf-prose blockquote {
+  margin-inline: 0;
+  padding-inline: 1.1em 0;
+  border-inline-start: 3px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+.mf-prose blockquote > * + * {
+  margin-block-start: 0.7em;
+}
+.mf-prose hr {
+  border: 0;
+  border-block-start: 1px solid var(--border-subtle);
+  margin-block: 2.4em;
+}
+
+/* Code */
+.mf-prose :is(code, pre) {
+  font-family: var(--font-code);
+}
+.mf-prose :not(pre) > code {
+  font-size: 0.86em;
+  padding: 0.12em 0.36em;
+  border-radius: var(--radius-control);
+  background: var(--bg-panel);
+}
+.mf-prose pre {
+  margin-block: 0;
+  padding: var(--space-6) var(--space-7);
+  overflow-x: auto;
+  font-size: 0.86em;
+  line-height: 1.6;
+  tab-size: 4;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-menu);
+}
+.mf-prose pre code {
+  font-size: inherit;
+  background: none;
+  padding: 0;
+}
+.mf-prose .tok-keyword,
+.mf-prose .tok-modifier,
+.mf-prose .tok-operatorKeyword,
+.mf-prose .tok-controlKeyword,
+.mf-prose .tok-definitionKeyword,
+.mf-prose .tok-atom,
+.mf-prose .tok-bool,
+.mf-prose .tok-self {
+  color: var(--syntax-keyword);
+}
+.mf-prose .tok-string,
+.mf-prose .tok-string2,
+.mf-prose .tok-regexp,
+.mf-prose .tok-url,
+.mf-prose .tok-inserted {
+  color: var(--syntax-string);
+}
+.mf-prose .tok-number,
+.mf-prose .tok-literal,
+.mf-prose .tok-escape {
+  color: var(--syntax-number);
+}
+.mf-prose .tok-comment {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+.mf-prose .tok-variableName2,
+.mf-prose .tok-macroName,
+.mf-prose .tok-labelName {
+  color: var(--syntax-function);
+}
+.mf-prose .tok-typeName,
+.mf-prose .tok-className,
+.mf-prose .tok-namespace {
+  color: var(--syntax-type);
+}
+.mf-prose .tok-propertyName,
+.mf-prose .tok-attributeName {
+  color: var(--syntax-property);
+}
+.mf-prose .tok-operator,
+.mf-prose .tok-punctuation,
+.mf-prose .tok-meta {
+  color: var(--syntax-punctuation);
+}
+.mf-prose .tok-invalid,
+.mf-prose .tok-deleted {
+  color: var(--syntax-invalid);
+}
+.mf-prose .tok-strong {
+  font-weight: 700;
+}
+.mf-prose .tok-emphasis {
+  font-style: italic;
+}
+.mf-prose .tok-link {
+  text-decoration: underline;
+}
+
+/* Tables */
+.mf-prose table {
+  display: block;
+  inline-size: max-content;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.95em;
+  line-height: 1.5;
+}
+.mf-prose :is(th, td) {
+  padding: var(--space-4) var(--space-6);
+  border: 1px solid var(--border-subtle);
+  text-align: start;
+  vertical-align: top;
+}
+.mf-prose th {
+  font-weight: 650;
+  background: var(--bg-panel);
+}
+.mf-prose :is(th, td)[align='center'] {
+  text-align: center;
+}
+.mf-prose :is(th, td)[align='right'] {
+  text-align: end;
+}
+
+/* Images */
+.mf-prose img {
+  display: inline-block;
+  max-inline-size: 100%;
+  block-size: auto;
+  border-radius: var(--radius-menu);
+  vertical-align: middle;
+}
+.mf-prose img[data-unresolved] {
+  color: var(--text-muted);
+}
+
+/* GitHub alerts: a signal-coloured rule and a plain title, no icon */
+.mf-prose .markdown-alert {
+  --alert: var(--accent);
+  padding: var(--space-5) var(--space-7);
+  border-inline-start: 3px solid var(--alert);
+  border-start-end-radius: var(--radius-menu);
+  border-end-end-radius: var(--radius-menu);
+  background: color-mix(in srgb, var(--alert) 8%, transparent);
+}
+.mf-prose .markdown-alert-tip {
+  --alert: var(--signal-teal);
+}
+.mf-prose .markdown-alert-important {
+  --alert: var(--text-primary);
+}
+.mf-prose .markdown-alert-warning {
+  --alert: var(--signal-amber);
+}
+.mf-prose .markdown-alert-caution {
+  --alert: var(--signal-coral);
+}
+.mf-prose .markdown-alert > * + * {
+  margin-block-start: 0.6em;
+}
+.mf-prose .markdown-alert-title {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 0.88em;
+  font-weight: 650;
+  color: var(--alert);
+}
+.mf-prose .markdown-alert-important .markdown-alert-title {
+  color: var(--text-primary);
+}
+
+/* Footnotes */
+.mf-prose sup .footnote-ref,
+.mf-prose .footnote-backref,
+.mf-prose sup > a {
+  text-decoration: none;
+}
+.mf-prose .footnotes {
+  margin-block-start: 3em;
+  padding-block-start: 1em;
+  border-block-start: 1px solid var(--border-subtle);
+  font-size: 0.88em;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.mf-prose .footnotes ol {
+  padding-inline-start: 1.4em;
+}
+
+/* Properties card (front matter) */
+.mf-prose details.mf-props {
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-menu);
+  background: var(--bg-panel);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+.mf-prose details.mf-props > summary {
+  cursor: default;
+  color: var(--text-muted);
+  font-size: var(--text-base);
+}
+.mf-prose details.mf-props > :not(summary) {
+  margin-block-start: var(--space-4);
+}
+.mf-prose details.mf-props dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-7);
+  margin-block-end: 0;
+}
+.mf-prose details.mf-props dt {
+  color: var(--text-muted);
+}
+.mf-prose details.mf-props dd {
+  margin: 0;
+}
+.mf-prose details.mf-props pre {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.85em;
+}
+
+/* Authored <details> */
+.mf-prose details:not(.mf-props) > summary {
+  cursor: default;
+  font-weight: 650;
+}
+
+/* Math */
+.mf-prose [data-math-style='display'] {
+  display: block;
+  overflow-x: auto;
+  text-align: center;
+  margin-block: 1.2em;
+}
+.mf-prose [data-math-style]:not([data-mf-key]) {
+  font-family: var(--font-code);
+  font-size: 0.86em;
+  color: var(--text-muted);
+}
+.mf-prose pre:has(> .katex),
+.mf-prose pre:has(> .katex-display) {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  overflow-x: auto;
+}
+.mf-prose .katex-display {
+  margin: 0;
+}
+
+/* Diagrams */
+.mf-prose pre[data-mf-kind='diagram'] {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-6);
+  background: none;
+  border-color: transparent;
+  font-family: var(--font-ui);
+}
+.mf-prose pre[data-mf-kind='diagram'] svg {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+/* Something that could not be drawn: its source, quietly, with a short note */
+.mf-prose .mf-render-error {
+  color: var(--text-muted);
+}
+.mf-prose .mf-render-note {
+  display: block;
+  margin-block-end: var(--space-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  color: var(--signal-coral);
+}
+.mf-prose span.mf-render-error {
+  display: inline-block;
+}

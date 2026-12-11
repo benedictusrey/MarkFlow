@@ -1,0 +1,251 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render } from '@testing-library/svelte';
+import { tick } from 'svelte';
+
+const h = vi.hoisted(() => ({
+  render: vi.fn(),
+  openExternal: vi.fn(),
+  katexLoaded: vi.fn(),
+  mermaidLoaded: vi.fn(),
+  renderMath: vi.fn((src: string) => `<span class="katex">${src}</span>`),
+  renderMermaid: vi.fn(async (_id: string, src: string) => `<svg data-src="${src}"></svg>`),
+}));
+
+vi.mock('../ipc/api', async (orig) => ({
+  ...(await orig<typeof import('../ipc/api')>()),
+  renderMarkdown: h.render,
+  openExternal: h.openExternal,
+}));
+vi.mock('./lazy/katex', () => {
+  h.katexLoaded();
+  return { renderMath: h.renderMath };
+});
+vi.mock('./lazy/mermaid', () => {
+  h.mermaidLoaded();
+  return { renderMermaid: h.renderMermaid };
+});
+vi.mock('@tauri-apps/api/core', async (orig) => ({
+  ...(await orig<typeof import('@tauri-apps/api/core')>()),
+  convertFileSrc: (p: string) => `asset://${p.replace(/\\/g, '/')}`,
+}));
+
+import Preview from './Preview.svelte';
+import { documents } from '../state/documents.svelte';
+import type { RenderOut } from '../ipc/api';
+
+const out = (html: string, extra: Partial<RenderOut> = {}): RenderOut => ({ html, headings: [], hasMath: false, hasMermaid: false, frontMatter: null, ...extra });
+const body = () => document.querySelector('.mf-prose') as HTMLElement;
+const settle = async () => {
+  for (let i = 0; i < 5; i++) {
+    await Promise.resolve();
+    await tick();
+  }
+};
+
+beforeEach(() => {
+  h.render.mockReset();
+  h.openExternal.mockReset().mockResolvedValue(undefined);
+  h.renderMath.mockClear();
+  h.renderMermaid.mockClear();
+  // The loaded counters are never reset: a module imported eagerly would already be counted when the first test runs.
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('Preview', () => {
+  it('renders straight away on mount, then 150 ms after the last change', async () => {
+    vi.useFakeTimers();
+    h.render.mockImplementation(async (t: string) => out(`<p>${t}</p>`));
+    const { rerender } = render(Preview, { text: 'one', path: null, docId: 'a' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(body().textContent).toBe('one');
+    expect(h.render).toHaveBeenCalledTimes(1);
+
+    await rerender({ text: 'two', path: null, docId: 'a' });
+    await vi.advanceTimersByTimeAsync(100);
+    await rerender({ text: 'three', path: null, docId: 'a' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(h.render).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(h.render).toHaveBeenCalledTimes(2);
+    expect(h.render.mock.calls[1]![0]).toBe('three');
+    expect(body().textContent).toBe('three');
+  });
+
+  it('drops a response that arrives after a newer one', async () => {
+    vi.useFakeTimers();
+    const pending: Array<(o: RenderOut) => void> = [];
+    h.render.mockImplementation(() => new Promise<RenderOut>((r) => pending.push(r)));
+    const { rerender } = render(Preview, { text: 'old', path: null, docId: 'a' });
+    await vi.advanceTimersByTimeAsync(0);
+    await rerender({ text: 'new', path: null, docId: 'a' });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(pending).toHaveLength(2);
+    pending[1]!(out('<p>new</p>'));
+    await vi.advanceTimersByTimeAsync(0);
+    pending[0]!(out('<p>old</p>'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(body().textContent).toBe('new');
+  });
+
+  it('switching document renders immediately', async () => {
+    vi.useFakeTimers();
+    h.render.mockImplementation(async (t: string) => out(`<p>${t}</p>`));
+    const { rerender } = render(Preview, { text: 'a', path: null, docId: 'a' });
+    await vi.advanceTimersByTimeAsync(0);
+    await rerender({ text: 'b', path: null, docId: 'b' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(body().textContent).toBe('b');
+  });
+
+  it('keeps an expanded <details> open across a re-render', async () => {
+    h.render.mockImplementation(async (t: string) => out(`<details><summary>S</summary><p>${t}</p></details>`));
+    const { rerender } = render(Preview, { text: 'a', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().querySelector('details')).not.toBeNull());
+    const d = body().querySelector('details')!;
+    d.open = true;
+    await rerender({ text: 'b', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().textContent).toContain('b'));
+    expect(body().querySelector('details')).toBe(d);
+    expect(d.open).toBe(true);
+  });
+
+  it('does not request Mermaid or KaTeX for a document that has neither', async () => {
+    h.render.mockResolvedValue(out('<p>plain</p><pre><code class="language-text">x</code></pre>'));
+    render(Preview, { text: 'plain', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().textContent).toContain('plain'));
+    await settle();
+    expect(h.mermaidLoaded).not.toHaveBeenCalled();
+    expect(h.katexLoaded).not.toHaveBeenCalled();
+  });
+
+  it('loads KaTeX only for math and renders each node once while its source is unchanged', async () => {
+    let n = 0;
+    h.render.mockImplementation(async () => {
+      n++;
+      return out(`<p>para ${n}</p><p><span data-math-style="inline">a^2</span></p><div><span data-math-style="display">b^2</span></div>`, { hasMath: true });
+    });
+    const { rerender } = render(Preview, { text: 'a', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().querySelectorAll('.katex')).toHaveLength(2));
+    expect(h.katexLoaded).toHaveBeenCalledTimes(1);
+    expect(h.mermaidLoaded).not.toHaveBeenCalled();
+    expect(h.renderMath).toHaveBeenCalledTimes(2);
+    const node = body().querySelector('.katex')!;
+
+    await rerender({ text: 'b', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().textContent).toContain('para 2'));
+    await settle();
+    expect(h.renderMath).toHaveBeenCalledTimes(2);
+    expect(body().querySelector('.katex')).toBe(node);
+  });
+
+  it('renders a changed math node again', async () => {
+    let src = 'a';
+    h.render.mockImplementation(async () => out(`<p><span data-math-style="inline">${src}</span></p>`, { hasMath: true }));
+    const { rerender } = render(Preview, { text: '1', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().querySelector('.katex')?.textContent).toBe('a'));
+    src = 'b';
+    await rerender({ text: '2', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().querySelector('.katex')?.textContent).toBe('b'));
+    expect(h.renderMath).toHaveBeenCalledTimes(2);
+  });
+
+  it('imports Mermaid for a mermaid fence, renders it once, and shows the source when it fails', async () => {
+    let n = 0;
+    h.render.mockImplementation(async () => {
+      n++;
+      return out(`<p>v${n}</p><pre data-sourcepos="1:1-3:3"><code class="language-mermaid">graph TD; A--&gt;B</code></pre>`, { hasMermaid: true });
+    });
+    const { rerender } = render(Preview, { text: 'a', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().querySelector('svg')).not.toBeNull());
+    expect(h.mermaidLoaded).toHaveBeenCalledTimes(1);
+    expect(h.renderMermaid).toHaveBeenCalledTimes(1);
+    expect(h.renderMermaid.mock.calls[0]![1]).toBe('graph TD; A-->B');
+    await rerender({ text: 'b', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().textContent).toContain('v2'));
+    await settle();
+    expect(h.renderMermaid).toHaveBeenCalledTimes(1);
+
+    h.renderMermaid.mockRejectedValueOnce(new Error('Parse error'));
+    h.render.mockResolvedValue(out('<pre><code class="language-mermaid">oops</code></pre>', { hasMermaid: true }));
+    await rerender({ text: 'c', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().querySelector('.mf-render-error')).not.toBeNull());
+    expect(body().querySelector('.mf-render-error')!.textContent).toContain('oops');
+  });
+
+  it('rewrites relative image paths through the asset protocol before they reach the DOM', async () => {
+    h.render.mockResolvedValue(out('<p><img src="img/a b.png" alt="A"><img src="https://e.com/x.png" alt="R"><img src="data:image/png;base64,AA" alt="D"></p>'));
+    render(Preview, { text: 'x', path: 'C:\\docs\\notes\\n.md', docId: 'a' });
+    await vi.waitFor(() => expect(body().querySelectorAll('img')).toHaveLength(3));
+    const srcs = [...body().querySelectorAll('img')].map((i) => i.getAttribute('src'));
+    expect(srcs[0]).toBe('asset://C:/docs/notes/img/a b.png');
+    expect(srcs[1]).toBe('https://e.com/x.png');
+    expect(srcs[2]).toBe('data:image/png;base64,AA');
+  });
+
+  it('shows front matter as an open properties card above the body', async () => {
+    h.render.mockResolvedValue(out('<p>Body</p>', { frontMatter: { kind: 'yaml', entries: [['title', '<b>Hi</b>']], raw: 'title: <b>Hi</b>' } }));
+    render(Preview, { text: 'x', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().querySelector('details.mf-props')).not.toBeNull());
+    const card = body().querySelector('details.mf-props') as HTMLDetailsElement;
+    expect(card.open).toBe(true);
+    expect(card.querySelector('dt')!.textContent).toBe('title');
+    expect(card.querySelector('dd')!.textContent).toBe('<b>Hi</b>');
+    expect(card.querySelector('b')).toBeNull();
+    expect(card.nextElementSibling!.textContent).toBe('Body');
+  });
+
+  it('shows raw front matter when it has no simple entries', async () => {
+    h.render.mockResolvedValue(out('<p>Body</p>', { frontMatter: { kind: 'yaml', entries: [], raw: 'a:\n  b: 1' } }));
+    render(Preview, { text: 'x', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().querySelector('details.mf-props pre')).not.toBeNull());
+    expect(body().querySelector('details.mf-props pre')!.textContent).toBe('a:\n  b: 1');
+  });
+
+  it('highlights code blocks with the language parser and leaves unknown languages plain', async () => {
+    h.render.mockResolvedValue(
+      out('<pre><code class="language-javascript">const a = 1;</code></pre><pre><code class="language-nonsense">const b</code></pre><pre><code>no lang</code></pre>'),
+    );
+    render(Preview, { text: 'x', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().querySelector('.tok-keyword')).not.toBeNull(), { timeout: 5000 });
+    const codes = body().querySelectorAll('code');
+    expect(codes[0]!.textContent).toBe('const a = 1;');
+    expect(codes[1]!.querySelector('span')).toBeNull();
+    expect(codes[1]!.textContent).toBe('const b');
+    expect(codes[2]!.textContent).toBe('no lang');
+  });
+
+  it('routes link clicks', async () => {
+    h.render.mockResolvedValue(
+      out(
+        '<h2 id="sec">Sec</h2><p><a href="#sec">a</a> <a href="notes/b.md">b</a> <a href="https://example.com">c</a> <a href="javascript:alert(1)">d</a></p>',
+      ),
+    );
+    const open = vi.spyOn(documents, 'open').mockResolvedValue(null);
+    render(Preview, { text: 'x', path: 'C:\\docs\\n.md', docId: 'a' });
+    await vi.waitFor(() => expect(body().querySelector('a')).not.toBeNull());
+    const scroll = vi.fn();
+    (body().querySelector('#sec') as HTMLElement).scrollIntoView = scroll;
+    const links = body().querySelectorAll('a');
+    links[0]!.click();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    links[1]!.click();
+    expect(open).toHaveBeenCalledWith('C:\\docs\\notes\\b.md');
+    links[2]!.click();
+    expect(h.openExternal).toHaveBeenCalledWith('https://example.com');
+    links[3]!.click();
+    expect(h.openExternal).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockRestore();
+  });
+
+  it('is read-only', async () => {
+    h.render.mockResolvedValue(out('<p>x</p>'));
+    render(Preview, { text: 'x', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().textContent).toBe('x'));
+    expect(document.querySelector('[contenteditable]')).toBeNull();
+    expect(document.querySelector('.mf-preview')!.getAttribute('contenteditable')).toBeNull();
+  });
+});

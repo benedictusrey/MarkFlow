@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 
 export type RibbonMode = 'classic' | 'simplified' | 'autoHide';
 export type Autosave = 'off' | 'afterDelay' | 'onFocusChange';
+export type PreviewFont = 'sans' | 'serif';
 export type Intensity = 'off' | 'quiet' | 'helpful';
 
 /** Mirrors the Rust `Settings` schema (src-tauri/src/settings.rs), version 1. */
@@ -12,6 +13,7 @@ export interface Settings {
   ui: { ribbonMode: RibbonMode };
   files: { autosave: Autosave };
   suggestions: { intensity: Intensity };
+  preview: { font: PreviewFont };
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -24,6 +26,7 @@ export function defaultSettings(): Settings {
     ui: { ribbonMode: 'classic' },
     files: { autosave: 'off' },
     suggestions: { intensity: 'quiet' },
+    preview: { font: 'sans' },
   };
 }
 
