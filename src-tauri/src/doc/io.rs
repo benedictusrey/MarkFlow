@@ -21,6 +21,8 @@ pub struct LoadedDoc {
     pub eol: Eol,
     /// True when the file mixed line endings; `eol` is then the majority and saving writes it everywhere.
     pub mixed_eol: bool,
+    /// True when the file had malformed bytes: saving would replace them with U+FFFD.
+    pub lossy: bool,
     #[serde(serialize_with = "ms_since_epoch")]
     pub mtime: SystemTime,
 }
@@ -57,7 +59,7 @@ pub fn map_io(e: std::io::Error) -> DocError {
 /// a sharing violation (32). Probe the target for delete access to tell a lock from a real permission problem.
 fn refine_replace_error(path: &Path, e: std::io::Error) -> DocError {
     #[cfg(windows)]
-    if e.raw_os_error() == Some(5) {
+    if matches!(e.raw_os_error(), Some(5) | Some(1175) | Some(1176) | Some(1177)) {
         use std::os::windows::fs::OpenOptionsExt;
         const DELETE: u32 = 0x0001_0000;
         if let Err(probe) = std::fs::OpenOptions::new().access_mode(DELETE).open(path) {
@@ -70,10 +72,35 @@ fn refine_replace_error(path: &Path, e: std::io::Error) -> DocError {
     map_io(e)
 }
 
-/// Write `bytes` to `path` atomically: temp file in the same folder, flush + fsync, copy the
-/// original's permissions, then replace the target. On any failure the temp file is removed and the
-/// original is untouched.
+/// Replace an existing file keeping its attributes (Hidden/System), ACL and alternate data streams.
+#[cfg(windows)]
+fn replace_existing(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (to_w, from_w) = (wide(to), wide(from));
+    // SAFETY: both buffers are NUL-terminated and live for the call; the optional pointers are null.
+    let ok = unsafe { ReplaceFileW(to_w.as_ptr(), from_w.as_ptr(), std::ptr::null(), 0, std::ptr::null(), std::ptr::null()) };
+    if ok == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// Write `bytes` to `path` atomically: temp file in the same folder, flush + fsync, then replace the
+/// target (`ReplaceFileW` on Windows for an existing file, so attributes, ACL and streams survive;
+/// rename elsewhere). A symlink is followed and the real target is replaced. On any failure the temp
+/// file is removed and the original is untouched. Note: replacing detaches hard links, since the
+/// target name then points at a new file.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), DocError> {
+    let resolved;
+    let path = if std::fs::symlink_metadata(path).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+        resolved = std::fs::canonicalize(path).map_err(map_io)?;
+        resolved.as_path()
+    } else {
+        path
+    };
     let parent = match path.parent() {
         Some(p) if !p.as_os_str().is_empty() => p,
         _ => Path::new("."),
@@ -88,12 +115,17 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), DocError> {
     tmp.write_all(bytes).map_err(map_io)?;
     tmp.flush().map_err(map_io)?;
     tmp.as_file().sync_all().map_err(map_io)?;
-    if let Some(m) = existing {
+    if let Some(m) = &existing {
         std::fs::set_permissions(tmp.path(), m.permissions()).map_err(map_io)?;
     }
-    // On failure the returned PersistError owns the temp file; dropping it deletes the file.
-    tmp.persist(path).map_err(|e| refine_replace_error(path, e.error))?;
-    Ok(())
+    // Close the handle but keep the guard: dropping the TempPath deletes the temp file on every error path.
+    let (file, temp_path) = tmp.into_parts();
+    drop(file);
+    #[cfg(windows)]
+    if existing.is_some() {
+        return replace_existing(&temp_path, path).map_err(|e| refine_replace_error(path, e));
+    }
+    temp_path.persist(path).map_err(|e| refine_replace_error(path, e.error))
 }
 
 pub fn open(path: &Path) -> Result<LoadedDoc, DocError> {
@@ -107,6 +139,7 @@ pub fn open(path: &Path) -> Result<LoadedDoc, DocError> {
         bom: d.bom,
         eol: d.eol,
         mixed_eol: d.mixed_eol,
+        lossy: d.lossy,
         mtime,
     })
 }

@@ -199,3 +199,53 @@ fn doc_error_serialises_kind_and_message() {
     assert!(v["message"].as_str().unwrap().len() > 3);
     assert_eq!(serde_json::to_value(DocError::Io("x".into())).unwrap()["kind"], "Io");
 }
+
+#[test]
+fn clean_fixtures_are_not_lossy() {
+    for n in ["utf8.md", "utf8-bom.md", "utf16le-bom.md", "utf16be-bom.md", "windows1252.md", "crlf.md", "mixed.md", "no-final-newline.md"] {
+        assert!(!open(&fixture(n)).unwrap().lossy, "{n}");
+    }
+}
+
+#[test]
+fn malformed_bytes_are_flagged_lossy() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("bad.md");
+    std::fs::write(&p, [0xEF, 0xBB, 0xBF, b'a', 0xFF, b'b']).unwrap();
+    assert!(open(&p).unwrap().lossy);
+    std::fs::write(&p, [0xFF, 0xFE, 0x00, 0xD8, 0x41, 0x00]).unwrap();
+    assert!(open(&p).unwrap().lossy);
+}
+
+#[test]
+fn save_through_symlink_keeps_the_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real.md");
+    let link = dir.path().join("link.md");
+    std::fs::write(&real, b"old\n").unwrap();
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(&real, &link);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&real, &link);
+    if let Err(e) = made {
+        eprintln!("skipping symlink test: cannot create symlink ({e})");
+        return;
+    }
+    save(&link, "new\n", &Enc::Utf8, false, Eol::Lf).unwrap();
+    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    assert_eq!(std::fs::read(&real).unwrap(), b"new\n");
+    assert_eq!(entries(dir.path()), vec!["link.md".to_string(), "real.md".to_string()]);
+}
+
+#[cfg(windows)]
+#[test]
+fn save_keeps_hidden_attribute() {
+    use std::os::windows::fs::MetadataExt;
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("h.md");
+    std::fs::write(&p, b"old\n").unwrap();
+    assert!(std::process::Command::new("attrib").arg("+H").arg(&p).status().unwrap().success());
+    save(&p, "new\n", &Enc::Utf8, false, Eol::Lf).unwrap();
+    assert_ne!(std::fs::metadata(&p).unwrap().file_attributes() & 0x2, 0, "Hidden lost");
+    assert_eq!(std::fs::read(&p).unwrap(), b"new\n");
+}

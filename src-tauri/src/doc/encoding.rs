@@ -70,6 +70,8 @@ pub struct Decoded {
     pub bom: bool,
     pub eol: Eol,
     pub mixed_eol: bool,
+    /// True when saving the decoded text would change bytes beyond line endings (malformed input).
+    pub lossy: bool,
 }
 
 /// Count line endings; returns the majority (ties prefer CRLF, then LF) and whether several kinds occur.
@@ -123,30 +125,8 @@ fn decode_utf16(bytes: &[u8], le: bool) -> Result<String, DocError> {
     Ok(char::decode_utf16(units).map(|r| r.unwrap_or('\u{FFFD}')).collect())
 }
 
-pub fn decode(bytes: &[u8]) -> Result<Decoded, DocError> {
-    let (encoding, bom, text) = if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        (Enc::Utf8, true, String::from_utf8_lossy(rest).into_owned())
-    } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        (Enc::Utf16Le, true, decode_utf16(rest, true)?)
-    } else if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        (Enc::Utf16Be, true, decode_utf16(rest, false)?)
-    } else if let Ok(s) = std::str::from_utf8(bytes) {
-        (Enc::Utf8, false, s.to_string())
-    } else {
-        let mut det = chardetng::EncodingDetector::new();
-        det.feed(bytes, true);
-        let enc = det.guess(None, true);
-        let (cow, _) = enc.decode_without_bom_handling(bytes);
-        (Enc::from_label(enc.name()), false, cow.into_owned())
-    };
-    let (eol, mixed_eol) = detect_eol(&text);
-    Ok(Decoded { text: normalize_eol(&text), encoding, bom, eol, mixed_eol })
-}
-
-/// Encode text for saving. Errors (rather than silently corrupting) when a character cannot be
-/// represented in the target encoding.
-pub fn encode(text: &str, encoding: &Enc, bom: bool, eol: Eol) -> Result<Vec<u8>, DocError> {
-    let s = apply_eol(text, eol);
+/// Encode text exactly as given (no line-ending changes).
+fn encode_raw(s: &str, encoding: &Enc, bom: bool) -> Result<Vec<u8>, DocError> {
     let mut out = Vec::with_capacity(s.len() + 4);
     match encoding {
         Enc::Utf8 => {
@@ -167,7 +147,7 @@ pub fn encode(text: &str, encoding: &Enc, bom: bool, eol: Eol) -> Result<Vec<u8>
         other => {
             let enc = encoding_rs::Encoding::for_label(other.label().as_bytes())
                 .ok_or_else(|| DocError::InvalidEncoding(format!("Unknown encoding: {}", other.label())))?;
-            let (bytes, used, had_errors) = enc.encode(&s);
+            let (bytes, used, had_errors) = enc.encode(s);
             if had_errors || used != enc {
                 return Err(DocError::InvalidEncoding(format!(
                     "The text contains characters that {} cannot represent. Save as UTF-8 instead.",
@@ -178,6 +158,45 @@ pub fn encode(text: &str, encoding: &Enc, bom: bool, eol: Eol) -> Result<Vec<u8>
         }
     }
     Ok(out)
+}
+
+/// Pick the encoding for bytes that are not valid UTF-8: the detector's guess if it reproduces the
+/// bytes exactly, otherwise windows-1252, which maps every byte both ways.
+pub fn resolve_guess(bytes: &[u8], guess: &'static encoding_rs::Encoding) -> (Enc, String) {
+    let (cow, _) = guess.decode_without_bom_handling(bytes);
+    let enc = Enc::from_label(guess.name());
+    if encode_raw(&cow, &enc, false).map(|b| b == bytes).unwrap_or(false) {
+        return (enc, cow.into_owned());
+    }
+    let (cow, _) = encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes);
+    (Enc::Windows1252, cow.into_owned())
+}
+
+pub fn decode(bytes: &[u8]) -> Result<Decoded, DocError> {
+    let (encoding, bom, text) = if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        (Enc::Utf8, true, String::from_utf8_lossy(rest).into_owned())
+    } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        (Enc::Utf16Le, true, decode_utf16(rest, true)?)
+    } else if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        (Enc::Utf16Be, true, decode_utf16(rest, false)?)
+    } else if let Ok(s) = std::str::from_utf8(bytes) {
+        (Enc::Utf8, false, s.to_string())
+    } else {
+        let mut det = chardetng::EncodingDetector::new();
+        det.feed(bytes, true);
+        let (enc, text) = resolve_guess(bytes, det.guess(None, true));
+        (enc, false, text)
+    };
+    // Line endings are compared as found, so mixed endings alone never count as lossy.
+    let lossy = encode_raw(&text, &encoding, bom).map(|b| b != bytes).unwrap_or(true);
+    let (eol, mixed_eol) = detect_eol(&text);
+    Ok(Decoded { text: normalize_eol(&text), encoding, bom, eol, mixed_eol, lossy })
+}
+
+/// Encode text for saving. Errors (rather than silently corrupting) when a character cannot be
+/// represented in the target encoding.
+pub fn encode(text: &str, encoding: &Enc, bom: bool, eol: Eol) -> Result<Vec<u8>, DocError> {
+    encode_raw(&apply_eol(text, eol), encoding, bom)
 }
 
 #[cfg(test)]
@@ -214,5 +233,36 @@ mod tests {
     #[test]
     fn stray_cr_is_normalised_before_applying_eol() {
         assert_eq!(apply_eol("a\rb\n", Eol::Crlf), "a\r\nb\r\n");
+    }
+
+    #[test]
+    fn invalid_byte_after_utf8_bom_is_lossy() {
+        let d = decode(&[0xEF, 0xBB, 0xBF, b'a', 0xFF, b'b']).unwrap();
+        assert!(d.lossy);
+    }
+
+    #[test]
+    fn lone_utf16_surrogate_is_lossy() {
+        let d = decode(&[0xFF, 0xFE, 0x00, 0xD8, 0x41, 0x00]).unwrap();
+        assert!(d.lossy);
+    }
+
+    #[test]
+    fn clean_and_mixed_eol_inputs_are_not_lossy() {
+        assert!(!decode(b"a\r\nb\nc\r").unwrap().lossy);
+        assert!(!decode(&[0xFF, 0xFE, 0x41, 0x00]).unwrap().lossy);
+        assert!(!decode(b"").unwrap().lossy);
+    }
+
+    #[test]
+    fn non_round_tripping_guess_falls_back_to_windows_1252() {
+        // 0x81 0x20 is a malformed Shift_JIS sequence: decoding it loses the original bytes.
+        let bytes = [b'a', 0x81, 0x20, 0x82, b'b'];
+        let (enc, text) = resolve_guess(&bytes, encoding_rs::SHIFT_JIS);
+        assert_eq!(enc, Enc::Windows1252);
+        assert_eq!(encode_raw(&text, &enc, false).unwrap(), bytes);
+        // A guess that does round-trip is kept.
+        let sjis = [0x93, 0xfa];
+        assert_eq!(resolve_guess(&sjis, encoding_rs::SHIFT_JIS).0, Enc::Other("Shift_JIS".into()));
     }
 }
