@@ -82,6 +82,15 @@ describe('writeFrontMatter', () => {
     }
   });
 
+  it('a cleared string value is written as an empty string, not null', () => {
+    const text = '---\na: x\nb: "y"\nc:\n---\n';
+    const r = rows(text);
+    r[0]!.value = '';
+    r[1]!.value = '';
+    expect(writeFrontMatter(text, r)).toBe('---\na: ""\nb: ""\nc:\n---\n');
+    expect(writeFrontMatter('---\n---\n', [{ key: 'k', value: '' }])).toBe('---\nk:\n---\n');
+  });
+
   it('reads and adds keys with letters from any language', () => {
     const text = '---\ntítulo: Hola\n作者: 李\n---\n';
     expect(rows(text).map((x) => x.key)).toEqual(['título', '作者']);

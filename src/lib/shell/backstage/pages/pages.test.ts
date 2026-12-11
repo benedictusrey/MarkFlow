@@ -263,6 +263,21 @@ describe('Properties page', () => {
     expect(documents.active.text).toBe('---\ntitle: Two\ndraft: false\n---\nBody\n');
   });
 
+  it('writes a pending edit to the document it was typed in, even when another is active at unmount', async () => {
+    mockBackend();
+    const first = documents.active.id;
+    documents.setText(first, '---\ntitle: One\n---\nBody\n');
+    const { unmount } = render(PropertiesPage);
+    await settle();
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Value of title' }), { target: { value: 'Typed' } });
+    const second = documents.newUntitled();
+    documents.setText(second, '---\ntitle: Other\n---\nBody\n');
+    expect(documents.active.id).toBe(second);
+    unmount();
+    expect(documents.list.find((d) => d.id === first)!.text).toBe('---\ntitle: Typed\n---\nBody\n');
+    expect(documents.list.find((d) => d.id === second)!.text).toBe('---\ntitle: Other\n---\nBody\n');
+  });
+
   it('writes a typed value after a short pause', async () => {
     vi.useFakeTimers();
     try {

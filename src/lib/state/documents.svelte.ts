@@ -494,6 +494,11 @@ class Documents {
     const path = await dialogSave(this.#defaultName(doc), this.#defaultDir(doc));
     if (!path) return false;
     if (this.#blockedByOtherTab(id, path)) return false;
+    const refusal = this.validateWrite?.(path, doc.text);
+    if (refusal) {
+      this.bar = { tone: 'error', message: refusal, docId: doc.id };
+      return false;
+    }
     const [encoding, bom] = doc.lossy && !doc.encodingChosen ? ['utf-8', false] : [doc.encoding, doc.bom];
     return (await this.#write(doc, path, encoding, bom)) !== null;
   }

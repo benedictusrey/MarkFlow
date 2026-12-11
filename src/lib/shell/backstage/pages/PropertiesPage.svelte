@@ -31,55 +31,58 @@
   let newValue = $state('');
   let problem = $state('');
 
+  const textOf = (id: string): string => documents.list.find((d) => d.id === id)?.text ?? '';
+
   /** The document's text is written through the editor, so it is one step in the undo history. */
-  function apply(rows: FmRow[]) {
+  function apply(id: string, rows: FmRow[]) {
+    if (!documents.list.some((d) => d.id === id)) return;
     documents.beforeRead?.();
-    documents.setText(documents.active.id, writeFrontMatter(documents.active.text, rows));
+    documents.setText(id, writeFrontMatter(textOf(id), rows));
   }
-  const rowsNow = (): FmRow[] => {
-    const m = parseFrontMatter(documents.active.text);
+  const rowsOf = (id: string): FmRow[] => {
+    const m = parseFrontMatter(textOf(id));
     return m.kind === 'rows' ? m.rows.map((r) => ({ ...r })) : [];
   };
 
-  function edit(index: number, value: string) {
-    const rows = rowsNow();
-    if (!rows[index] || rows[index]!.value === value) return;
-    rows[index]!.value = value;
-    apply(rows);
-  }
-
   // A value being typed is written after a short pause, and at once on Esc or when the page goes away, so no edit is lost.
-  let pending: { key: string; value: string } | null = null;
+  // It goes to the document it was typed in, even if another one is active by then.
+  let pending: { id: string; key: string; value: string } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   function flush() {
     clearTimeout(timer);
     const p = pending;
     pending = null;
     if (!p) return;
-    const i = rowsNow().findIndex((r) => !r.fixed && r.key === p.key);
-    if (i >= 0) edit(i, p.value);
+    const rows = rowsOf(p.id);
+    const row = rows.find((r) => !r.fixed && r.key === p.key);
+    if (!row || row.value === p.value) return;
+    row.value = p.value;
+    apply(p.id, rows);
   }
   function typing(key: string, value: string) {
-    pending = { key, value };
+    if (pending && pending.id !== documents.active.id) flush();
+    pending = { id: documents.active.id, key, value };
     clearTimeout(timer);
     timer = setTimeout(flush, 400);
   }
   onDestroy(flush);
   function remove(index: number) {
     flush();
-    const rows = rowsNow();
+    const id = documents.active.id;
+    const rows = rowsOf(id);
     rows.splice(index, 1);
-    apply(rows);
+    apply(id, rows);
   }
   function add(e: SubmitEvent) {
     e.preventDefault();
     const key = newKey.trim();
-    const rows = rowsNow();
+    const id = documents.active.id;
+    const rows = rowsOf(id);
     if (!KEY_NAME.test(key)) problem = t('props.keyInvalid');
     else if (rows.some((r) => !r.fixed && r.key === key)) problem = t('props.keyExists', { key });
     else {
       problem = '';
-      apply([...rows, { key, value: newValue.trim() }]);
+      apply(id, [...rows, { key, value: newValue.trim() }]);
       newKey = '';
       newValue = '';
     }

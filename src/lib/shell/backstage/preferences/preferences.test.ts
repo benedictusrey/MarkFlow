@@ -319,6 +319,41 @@ describe('saving the settings.json tab', () => {
     documents.validateWrite = null;
   });
 
+  it('opened through documents.open, a save is validated and reloaded; Save as and Save a copy onto it are refused too', async () => {
+    const text = '{}';
+    const calls = mockBackend({
+      settings_path: () => file,
+      settings_issues: () => [],
+      doc_open: (a) => ({ path: a.path, text, encoding: 'utf-8', bom: false, eol: 'lf', lossy: false, mixedEol: false, mtime: 1 }),
+      doc_save: () => ({ mtime: 2, size: 2 }),
+      dialog_save: () => file,
+      recent_add: () => null,
+    });
+    await initSettingsFile();
+    documents.afterSave = (doc) => void reloadAfterSave(doc);
+    documents.validateWrite = validateSettingsWrite;
+    const id = await documents.open(file.toLowerCase());
+    expect(id).not.toBeNull();
+    documents.setText(id!, '{ nope');
+    expect(await documents.save(id!)).toBe(false);
+    expect(calls.of('doc_save')).toHaveLength(0);
+    expect(documents.isDirty(id!)).toBe(true);
+    expect(documents.bar?.message).toContain("isn't valid JSON");
+    // Another document, saved or copied onto the settings path.
+    const other = documents.newUntitled();
+    documents.setText(other, 'not json');
+    expect(await documents.saveCopy(other)).toBe(false);
+    expect(await documents.saveAs(other)).toBe(false);
+    expect(calls.of('doc_save')).toHaveLength(0);
+    documents.setText(id!, '{ "editor": {} }');
+    expect(await documents.save(id!)).toBe(true);
+    await settle();
+    expect(calls.of('doc_save')).toHaveLength(1);
+    expect(calls.of('settings_get')).toHaveLength(1);
+    documents.afterSave = null;
+    documents.validateWrite = null;
+  });
+
   it('leaves every other document alone', async () => {
     const calls = mockBackend({ settings_issues: () => [], doc_save: () => ({ mtime: 2, size: 2 }), recent_add: () => null });
     noteSettingsFile(file);

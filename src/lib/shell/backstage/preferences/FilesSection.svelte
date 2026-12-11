@@ -1,6 +1,6 @@
 <script lang="ts">
   // Nothing here can be changed: this page only describes how saving works today.
-  
+
   import { t } from '../../../i18n/t';
 </script>
 
