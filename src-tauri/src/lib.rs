@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod backstage;
 pub mod commands;
 pub mod doc;
 pub mod error;
@@ -43,6 +44,7 @@ pub fn run() {
             app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()) });
 
             let data = data_dir(app.handle())?;
+            app.manage(backstage::TemplatesState { dir: data.join("templates") });
             let handle = app.handle().clone();
             app.manage(doc::watch::Watcher::new(
                 std::time::Duration::from_millis(200),
@@ -75,6 +77,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             settings::settings_get,
             settings::settings_set,
+            settings::settings_path,
+            settings::settings_issues,
+            backstage::doc_info,
+            backstage::templates_list,
+            backstage::templates_open_folder,
+            backstage::about_info,
             doc::io::doc_open,
             doc::io::doc_reopen,
             doc::io::doc_save,

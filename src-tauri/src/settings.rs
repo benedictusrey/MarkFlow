@@ -17,6 +17,14 @@ pub struct Settings {
     pub suggestions: SuggestionSettings,
     pub preview: PreviewSettings,
     pub appearance: AppearanceSettings,
+    pub keys: KeySettings,
+}
+
+/// Keyboard shortcuts the user changed: command id to its chords (an empty list means no shortcut).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct KeySettings {
+    pub overrides: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -79,6 +87,8 @@ pub struct SuggestionSettings {
 #[serde(rename_all = "camelCase", default)]
 pub struct PreviewSettings {
     pub font: PreviewFont,
+    /// Load http and https images in the preview and the editor. Off: a placeholder with a Load image button.
+    pub remote_images: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +133,7 @@ impl Default for Settings {
             suggestions: SuggestionSettings::default(),
             preview: PreviewSettings::default(),
             appearance: AppearanceSettings::default(),
+            keys: KeySettings::default(),
         }
     }
 }
@@ -153,7 +164,7 @@ impl Default for FileSettings {
 }
 impl Default for PreviewSettings {
     fn default() -> Self {
-        Self { font: PreviewFont::Sans }
+        Self { font: PreviewFont::Sans, remote_images: true }
     }
 }
 impl Default for SuggestionSettings {
@@ -222,7 +233,38 @@ pub fn typed(raw: &Value) -> Settings {
         suggestions: section(&m, "suggestions"),
         preview: section(&m, "preview"),
         appearance: section(&m, "appearance"),
+        keys: section(&m, "keys"),
     }
+}
+
+/// The sections of the stored file that are not valid, by the name they have in `settings.json`. Those sections
+/// run on their defaults. `["json"]` when the file is not valid JSON at all.
+pub fn issues(dir: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(path_of(dir)) else { return Vec::new() };
+    let Ok(raw) = serde_json::from_str::<Value>(&text) else { return vec!["json".into()] };
+    if !raw.is_object() {
+        return vec!["json".into()];
+    }
+    let mut raw = raw;
+    migrate(&mut raw);
+    let m = merged_over_defaults(&raw);
+    fn bad<T: serde::de::DeserializeOwned>(m: &Value, key: &str, out: &mut Vec<String>) {
+        if let Some(v) = m.get(key) {
+            if serde_json::from_value::<T>(v.clone()).is_err() {
+                out.push(key.to_string());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    bad::<ThemeSettings>(&m, "theme", &mut out);
+    bad::<EditorSettings>(&m, "editor", &mut out);
+    bad::<UiSettings>(&m, "ui", &mut out);
+    bad::<FileSettings>(&m, "files", &mut out);
+    bad::<SuggestionSettings>(&m, "suggestions", &mut out);
+    bad::<PreviewSettings>(&m, "preview", &mut out);
+    bad::<AppearanceSettings>(&m, "appearance", &mut out);
+    bad::<KeySettings>(&m, "keys", &mut out);
+    out
 }
 
 fn path_of(dir: &Path) -> std::path::PathBuf {
@@ -290,6 +332,22 @@ pub struct SettingsState {
 pub fn settings_get(state: tauri::State<'_, SettingsState>) -> Result<Settings, SettingsError> {
     let _g = state.lock.lock().map_err(|_| SettingsError::State("settings lock poisoned".into()))?;
     load(&state.dir)
+}
+
+/// Where `settings.json` lives (the Advanced page opens it as a document).
+#[tauri::command]
+pub fn settings_path(state: tauri::State<'_, SettingsState>) -> Result<String, SettingsError> {
+    let _g = state.lock.lock().map_err(|_| SettingsError::State("settings lock poisoned".into()))?;
+    // Written with its defaults when it does not exist yet, so the document opens.
+    load_raw(&state.dir)?;
+    Ok(path_of(&state.dir).to_string_lossy().into_owned())
+}
+
+/// The sections of `settings.json` that are not valid (see `issues`); reads the file and changes nothing.
+#[tauri::command]
+pub fn settings_issues(state: tauri::State<'_, SettingsState>) -> Result<Vec<String>, SettingsError> {
+    let _g = state.lock.lock().map_err(|_| SettingsError::State("settings lock poisoned".into()))?;
+    Ok(issues(&state.dir))
 }
 
 #[tauri::command]
@@ -458,5 +516,41 @@ mod tests {
         assert_eq!(s.ui.hints_seen, vec!["nonPortable".to_string()]);
         assert!(set(d.path(), json!({"editor":{"focusMode":"yes"}})).is_err());
         assert!(set(d.path(), json!({"ui":{"hintsSeen":"x"}})).is_err());
+    }
+
+    #[test]
+    fn remote_images_default_on_and_validate() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(load(d.path()).unwrap().preview.remote_images);
+        let s = set(d.path(), json!({"preview":{"remoteImages":false}})).unwrap();
+        assert!(!s.preview.remote_images);
+        assert_eq!(s.preview.font, PreviewFont::Sans);
+        assert!(set(d.path(), json!({"preview":{"remoteImages":"no"}})).is_err());
+    }
+
+    #[test]
+    fn key_overrides_store_chords_and_null_removes_one() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(load(d.path()).unwrap().keys.overrides.is_empty());
+        let s = set(d.path(), json!({"keys":{"overrides":{"file.save":["Mod-Alt-s"],"edit.undo":[]}}})).unwrap();
+        assert_eq!(s.keys.overrides["file.save"], ["Mod-Alt-s"]);
+        assert!(s.keys.overrides["edit.undo"].is_empty());
+        let s = set(d.path(), json!({"keys":{"overrides":{"file.save":null}}})).unwrap();
+        assert!(!s.keys.overrides.contains_key("file.save"));
+        assert!(s.keys.overrides.contains_key("edit.undo"));
+        assert!(set(d.path(), json!({"keys":{"overrides":{"file.save":"Mod-s"}}})).is_err());
+    }
+
+    #[test]
+    fn issues_names_invalid_sections_and_leaves_the_file_alone() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(issues(d.path()).is_empty());
+        let text = r#"{"version":1,"ui":{"ribbonMode":"bogus"},"editor":{"fontSize":"big"},"theme":{"id":"dawn"}}"#;
+        write(d.path(), text);
+        assert_eq!(issues(d.path()), ["editor", "ui"]);
+        assert_eq!(std::fs::read_to_string(d.path().join("settings.json")).unwrap(), text);
+        write(d.path(), "{ nope");
+        assert_eq!(issues(d.path()), ["json"]);
+        assert_eq!(std::fs::read_to_string(d.path().join("settings.json")).unwrap(), "{ nope");
     }
 }
