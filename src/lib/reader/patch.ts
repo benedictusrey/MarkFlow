@@ -35,6 +35,11 @@ export function contentKey(el: Element): string | null {
 
 /** Morph the children of `container` into `html`. */
 export function patchPreview(container: HTMLElement, html: string): void {
+  // Nothing to preserve in an empty page (a fresh switch to Preview): the browser's own parser is the fastest way in.
+  if (!container.firstChild) {
+    container.innerHTML = html;
+    return;
+  }
   Idiomorph.morph(container, html, {
     morphStyle: 'innerHTML',
     callbacks: {

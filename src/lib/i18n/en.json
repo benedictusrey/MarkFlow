@@ -92,5 +92,17 @@
   "preview.label": "Preview",
   "preview.properties": "Properties",
   "preview.mathError": "This formula couldn't be drawn.",
-  "preview.diagramError": "This diagram couldn't be drawn."
+  "preview.diagramError": "This diagram couldn't be drawn.",
+  "preview.largeNotice": "This document is large. Rendering the preview may take a moment.",
+  "preview.render": "Render preview",
+  "view.toggleMode": "Switch between Markdown and Preview",
+  "view.split": "Split view",
+  "view.lock": "Lock editing",
+  "view.locked": "Editing is locked. Unlock",
+  "view.unlock": "Unlock editing",
+  "mode.label": "View mode",
+  "mode.markdown": "Markdown",
+  "mode.preview": "Preview",
+  "split.toggle": "Split view",
+  "split.resize": "Resize editor and preview"
 }

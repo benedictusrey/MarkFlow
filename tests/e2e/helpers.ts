@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { $, browser } from '@wdio/globals';
 
 /** Where debug builds keep recovery snapshots and history during e2e runs (set in wdio.conf.ts). */
@@ -23,4 +24,30 @@ export async function typeInDoc(text: string): Promise<void> {
   await browser.keys(['Control', 'End']);
   await browser.releaseActions();
   await area.addValue(text);
+}
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const application = path.join(root, 'src-tauri', 'target', 'debug', 'markflow.exe');
+
+/** Restart the app and open `file` through the real Open command (scripted dialog answer). */
+export async function launchWith(file: string): Promise<void> {
+  fs.writeFileSync(process.env.MARKFLOW_TEST_DIALOG!, JSON.stringify([[file]]));
+  wipeRecovery();
+  await browser.reloadSession({ 'tauri:options': { application } } as WebdriverIO.Capabilities);
+  await docArea().waitForExist();
+  await browser.keys(['Control', 'o']);
+  await browser.releaseActions();
+  await $('[role="tab"][aria-selected="true"]').waitForExist();
+  await browser.waitUntil(async () => (await $('[role="tab"][aria-selected="true"]').getText()) === path.basename(file));
+}
+
+/** Press a chord, then release every modifier. */
+export async function chord(...keys: string[]): Promise<void> {
+  await browser.keys(keys);
+  await browser.releaseActions();
+}
+
+/** Wait until at least one element matches (the strict `$` refuses selectors that match many). */
+export async function waitForAny(selector: string, timeout = 10000): Promise<void> {
+  await browser.waitUntil(() => browser.execute((s) => document.querySelector(s) !== null, selector), { timeout, timeoutMsg: `nothing matched ${selector}` });
 }

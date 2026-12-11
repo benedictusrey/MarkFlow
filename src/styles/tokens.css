@@ -18,6 +18,7 @@
   --brand-violet: #9b6bde;
 
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 1px rgb(255 255 255 / 0.03);
   --scrim: rgb(4 8 16 / 0.55);
   --selection: rgb(109 139 255 / 0.32);
 
@@ -50,6 +51,7 @@
   --brand-violet: #7a4fc4;
 
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
+  --shadow-raised: 0 1px 2px rgb(16 24 40 / 0.16), 0 0 0 1px rgb(16 24 40 / 0.04);
   --scrim: rgb(16 24 40 / 0.32);
   --selection: rgb(58 91 217 / 0.24);
 

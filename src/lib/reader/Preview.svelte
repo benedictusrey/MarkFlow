@@ -1,6 +1,18 @@
+<script module lang="ts">
+  import type { RenderOut } from '../ipc/api';
+
+  /** The last render, kept so that switching back to Preview shows an unchanged document without asking Rust again. */
+  let last: { md: string; out: RenderOut } | null = null;
+
+  /** Drop the kept render (tests). */
+  export function forgetRender(): void {
+    last = null;
+  }
+</script>
+
 <script lang="ts">
   // The reader: the active document rendered in Rust, sanitised, and patched into the page.
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { t } from '../i18n/t';
   import { dirOf } from '../editor/imageSrc';
   import { openExternal, renderMarkdown } from '../ipc/api';
@@ -13,6 +25,8 @@
 
   /** A pause this long after the last change triggers a render (architecture A3). */
   const RENDER_DELAY_MS = 150;
+  /** Above this many characters (5 MB) the preview renders only when asked (architecture A10). */
+  const LARGE_DOC = 5_000_000;
 
   interface Props {
     /** Defaults to the active document. */
@@ -26,6 +40,10 @@
   const sourcePath = $derived(path !== undefined ? path : documents.active.path);
   const sourceId = $derived(docId ?? documents.active.id);
 
+  /** The document the reader asked to render although it is large. */
+  let approved = $state<string | null>(null);
+  const gated = $derived(source.length > LARGE_DOC && approved !== sourceId);
+
   let body: HTMLElement;
   let seq = 0;
   let alive = true;
@@ -34,16 +52,30 @@
   async function run(markdown: string, docPath: string | null): Promise<void> {
     const mine = ++seq;
     const forDoc = sourceId;
-    let out;
-    try {
-      out = await renderMarkdown(markdown);
-    } catch {
-      return; // keep what is on screen
+    let out: RenderOut;
+    if (last && last.md === markdown) {
+      // Nothing changed since it was last drawn: no round trip, so the first patch lands in this very task.
+      out = last.out;
+    } else {
+      try {
+        out = await renderMarkdown(markdown);
+      } catch {
+        return; // keep what is on screen
+      }
+      // A newer request has been made (or the preview is gone): this answer is stale.
+      if (mine !== seq || !alive || forDoc !== sourceId) return;
+      last = { md: markdown, out };
     }
-    // A newer request has been made (or the preview is gone): this answer is stale.
-    if (mine !== seq || !alive || forDoc !== sourceId) return;
     patchPreview(body, prepareHtml(out, dirOf(docPath)));
-    await enhance(body, out, () => mine === seq && alive && forDoc === sourceId);
+    announce(false);
+    const current = () => mine === seq && alive && forDoc === sourceId;
+    await enhance(body, out, current);
+    if (current()) announce(true);
+  }
+
+  /** Tell the shell the page changed: `enhanced` once math, diagrams and code have been drawn as well. */
+  function announce(enhanced: boolean) {
+    body.dispatchEvent(new CustomEvent('mf-patched', { bubbles: true, detail: { enhanced } }));
   }
 
   $effect(() => {
@@ -52,9 +84,14 @@
     const id = sourceId;
     // Anything still in flight belongs to the previous text or document.
     seq++;
+    if (gated) return () => void seq++;
     // First paint and a switch to another document do not wait; typing does.
     const delay = id === shownId ? RENDER_DELAY_MS : 0;
     shownId = id;
+    if (delay === 0) {
+      untrack(() => void run(md, p));
+      return () => void seq++;
+    }
     const timer = setTimeout(() => void run(md, p), delay);
     return () => {
       clearTimeout(timer);
@@ -81,6 +118,16 @@
     },
   };
 
+  /** The caret goes to the block that was double clicked: the shell reads its first source line. */
+  function onDblClick(e: MouseEvent) {
+    if (!(e.target instanceof Element)) return;
+    const block = e.target.closest('[data-sourcepos]');
+    const line = Number(block?.getAttribute('data-sourcepos')?.split(':')[0]);
+    if (!block || !Number.isInteger(line) || line < 1) return;
+    getSelection()?.removeAllRanges();
+    body.dispatchEvent(new CustomEvent('mf-edit-at', { bubbles: true, detail: { line } }));
+  }
+
   function onClick(e: MouseEvent) {
     if (e.target instanceof Element) routeLink(e, e.target, body, dirOf(sourcePath), deps);
   }
@@ -93,6 +140,42 @@
 <!-- A scroll container must be focusable so the keyboard can scroll it. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div class="mf-preview" class:serif={settings.preview.font === 'serif'} role="region" aria-label={t('preview.label')} tabindex="0">
+  {#if gated}
+    <div class="large" role="status">
+      <p>{t('preview.largeNotice')}</p>
+      <button type="button" onclick={() => (approved = sourceId)}>{t('preview.render')}</button>
+    </div>
+  {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <article class="mf-prose" bind:this={body} onclick={onClick} onauxclick={onAuxClick}></article>
+  <article class="mf-prose" bind:this={body} hidden={gated} onclick={onClick} onauxclick={onAuxClick} ondblclick={onDblClick}></article>
 </div>
+
+<style>
+  .large {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-5);
+    padding: var(--space-11) var(--space-8);
+    color: var(--text-muted);
+    text-align: center;
+  }
+  .large p {
+    max-inline-size: 36ch;
+    margin: 0;
+  }
+  .large button {
+    padding: var(--space-3) var(--space-6);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font: inherit;
+    cursor: default;
+  }
+  .large button:hover {
+    border-color: var(--accent);
+  }
+  .large button:active {
+    opacity: 0.7;
+  }
+</style>

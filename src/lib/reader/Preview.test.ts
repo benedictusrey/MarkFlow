@@ -29,7 +29,7 @@ vi.mock('@tauri-apps/api/core', async (orig) => ({
   convertFileSrc: (p: string) => `asset://${p.replace(/\\/g, '/')}`,
 }));
 
-import Preview from './Preview.svelte';
+import Preview, { forgetRender } from './Preview.svelte';
 import { documents } from '../state/documents.svelte';
 import type { RenderOut } from '../ipc/api';
 
@@ -44,6 +44,7 @@ const settle = async () => {
 
 beforeEach(() => {
   h.render.mockReset();
+  forgetRender();
   h.openExternal.mockReset().mockResolvedValue(undefined);
   h.renderMath.mockClear();
   h.renderMermaid.mockClear();
@@ -280,5 +281,55 @@ describe('Preview', () => {
     await vi.waitFor(() => expect(body().textContent).toBe('x'));
     expect(document.querySelector('[contenteditable]')).toBeNull();
     expect(document.querySelector('.mf-preview')!.getAttribute('contenteditable')).toBeNull();
+  });
+
+  it('shows a calm panel instead of rendering a document over 5 MB, until asked', async () => {
+    vi.useFakeTimers();
+    h.render.mockImplementation(async (t: string) => out(`<p>${t.length}</p>`));
+    const big = 'a'.repeat(5_000_001);
+    const { rerender } = render(Preview, { text: big, path: null, docId: 'big' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(h.render).not.toHaveBeenCalled();
+    const panel = document.querySelector('.large')!;
+    expect(panel.textContent).toContain('This document is large. Rendering the preview may take a moment.');
+    const button = panel.querySelector('button') as HTMLButtonElement;
+    expect(button.textContent).toBe('Render preview');
+
+    button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.render).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.large')).toBeNull();
+    expect(body().textContent).toBe('5000001');
+
+    // After that it follows changes with the normal pause.
+    await rerender({ text: big + 'b', path: null, docId: 'big' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(h.render).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(h.render).toHaveBeenCalledTimes(2);
+  });
+
+  it('paints a render it already has at once, without asking Rust again', async () => {
+    h.render.mockResolvedValue(out('<p>cached</p>'));
+    const first = render(Preview, { text: 'same text', path: null, docId: 'c' });
+    await vi.waitFor(() => expect(body().textContent).toBe('cached'));
+    first.unmount();
+    expect(h.render).toHaveBeenCalledTimes(1);
+
+    render(Preview, { text: 'same text', path: null, docId: 'c' });
+    await tick();
+    // No wait on IPC: the first patch lands in the same task as the mount.
+    expect(body().textContent).toBe('cached');
+    expect(h.render).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces every patch so the shell can restore the reading position', async () => {
+    h.render.mockResolvedValue(out('<p>x</p>'));
+    const seen = vi.fn();
+    document.addEventListener('mf-patched', seen);
+    render(Preview, { text: 'x', path: null, docId: 'p' });
+    await vi.waitFor(() => expect(seen).toHaveBeenCalled());
+    expect(seen.mock.calls[0]![0].detail).toEqual({ enhanced: false });
+    document.removeEventListener('mf-patched', seen);
   });
 });

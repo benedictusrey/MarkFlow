@@ -1,12 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { execute } from '../commands/registry';
+  import { effectiveKeys, formatKeys } from '../commands/keymap';
+  import { execute, getContext } from '../commands/registry';
   import { t } from '../i18n/t';
+  import ModeSwitch from '../reader/ModeSwitch.svelte';
   import { documents } from '../state/documents.svelte';
+  import { ui } from '../state/ui.svelte';
 
   const DRAG_THRESHOLD = 4;
 
   let strip: HTMLDivElement;
+
+  const splitKeys = $derived(formatKeys(effectiveKeys('view.split'), getContext().platform));
+  const splitName = $derived(splitKeys ? `${t('split.toggle')} (${splitKeys})` : t('split.toggle'));
 
   // Drag-to-reorder state. Tabs move with transforms only; the order changes once, on drop.
   let drag = $state<{ id: string; from: number; to: number; dx: number; width: number } | null>(null);
@@ -111,6 +117,7 @@
   });
 </script>
 
+<div class="bar">
 <div class="strip" bind:this={strip} role="tablist" aria-label={t('tabs.label')}>
   {#each documents.list as doc, i (doc.id)}
     {@const active = doc.id === documents.activeId}
@@ -152,14 +159,74 @@
     <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" /></svg>
   </button>
 </div>
+<div class="tools">
+  {#if ui.locked}
+    <button type="button" class="tool lock" aria-label={t('view.locked')} title={t('view.unlock')} onclick={() => void execute('view.lock')}>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+    </button>
+  {/if}
+  <ModeSwitch />
+  <button type="button" class="tool" aria-pressed={ui.split} aria-label={splitName} title={splitName} onclick={() => void execute('view.split')}>
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M12 3v18" /></svg>
+  </button>
+</div>
+</div>
 
 <style>
-  .strip {
+  .bar {
     display: flex;
     align-items: stretch;
     height: 34px;
     background: var(--bg-chrome);
     border-bottom: 1px solid var(--border-subtle);
+  }
+  .tools {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding-inline: var(--space-4);
+    border-inline-start: 1px solid var(--border-subtle);
+  }
+  .tool {
+    display: grid;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: default;
+  }
+  .tool svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .tool:hover {
+    color: var(--text-primary);
+    background: var(--bg-panel);
+  }
+  .tool:active {
+    opacity: 0.7;
+  }
+  .tool[aria-pressed='true'] {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  .tool.lock {
+    color: var(--signal-amber);
+  }
+  .strip {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: stretch;
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;

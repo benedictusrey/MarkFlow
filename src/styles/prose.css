@@ -13,7 +13,9 @@
   --preview-font: var(--font-preview-serif);
 }
 .mf-preview:focus-visible {
-  outline-offset: -2px;
+  /* The reader is focused after a switch from the keyboard: a quiet inset line, not a frame around the page. */
+  outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: -1px;
 }
 
 .mf-prose {
@@ -323,6 +325,9 @@
 .mf-prose .markdown-alert > * + * {
   margin-block-start: 0.6em;
 }
+.mf-prose .markdown-alert > * {
+  margin-block-end: 0;
+}
 .mf-prose .markdown-alert-title {
   margin: 0;
   font-family: var(--font-ui);
@@ -399,6 +404,8 @@
 .mf-prose [data-math-style='display'] {
   display: block;
   overflow-x: auto;
+  /* Setting one axis makes the other scroll too; the tall glyphs of a formula must not show a scrollbar. */
+  overflow-y: hidden;
   text-align: center;
   margin-block: 1.2em;
 }
@@ -414,6 +421,7 @@
   background: none;
   font-family: inherit;
   overflow-x: auto;
+  overflow-y: hidden;
 }
 .mf-prose .katex-display {
   margin: 0;

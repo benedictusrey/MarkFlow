@@ -16,6 +16,8 @@ export interface EditorOpts {
   label?: string;
   lineNumbers?: boolean;
   wordWrap?: boolean;
+  /** The lock: no edits, no editing caret. */
+  readOnly?: boolean;
   /** Documents longer than this (characters) get large-file mode. Default 5 MB. */
   largeFileThreshold?: number;
   /** From this many characters pushes are debounced instead of immediate. Default 1 MB. */
@@ -41,7 +43,7 @@ export interface EditorHandle {
   flush(): void;
   /** Called after the user's own edits; never for `setText` / `setDocument`. Returns an unsubscribe function. */
   onChange(cb: ChangeListener): () => void;
-  setOptions(next: Pick<EditorOpts, 'lineNumbers' | 'wordWrap'>): void;
+  setOptions(next: Pick<EditorOpts, 'lineNumbers' | 'wordWrap' | 'readOnly'>): void;
   /** Look at image lines again (the document moved folder, or the asset scope just opened). */
   refreshImages(): void;
   focus(): void;
@@ -72,10 +74,16 @@ const isHighSurrogate = (c: number) => c >= 0xd800 && c < 0xdc00;
 const isLowSurrogate = (c: number) => c >= 0xdc00 && c < 0xe000;
 
 export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts = {}): EditorHandle {
-  const options = { lineNumbers: false, wordWrap: true, ...opts };
+  const options = { lineNumbers: false, wordWrap: true, readOnly: false, ...opts };
   const numbers = new Compartment();
   const wrap = new Compartment();
-  const configs = (): Extension[] => [numbers.of(options.lineNumbers ? lineNumbers() : []), wrap.of(options.wordWrap ? EditorView.lineWrapping : [])];
+  const lock = new Compartment();
+  const locked = (): Extension => (options.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []);
+  const configs = (): Extension[] => [
+    numbers.of(options.lineNumbers ? lineNumbers() : []),
+    wrap.of(options.wordWrap ? EditorView.lineWrapping : []),
+    lock.of(locked()),
+  ];
 
   const states = new Map<string, EditorState>();
   const scrolls = new Map<string, number>();
@@ -183,7 +191,11 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
 
   const applyOptions = () => {
     view.dispatch({
-      effects: [numbers.reconfigure(options.lineNumbers ? lineNumbers() : []), wrap.reconfigure(options.wordWrap ? EditorView.lineWrapping : [])],
+      effects: [
+        numbers.reconfigure(options.lineNumbers ? lineNumbers() : []),
+        wrap.reconfigure(options.wordWrap ? EditorView.lineWrapping : []),
+        lock.reconfigure(locked()),
+      ],
     });
     configVersion.set(currentId, version);
   };
@@ -237,7 +249,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     },
     setOptions(next) {
       let changed = false;
-      for (const k of ['lineNumbers', 'wordWrap'] as const) {
+      for (const k of ['lineNumbers', 'wordWrap', 'readOnly'] as const) {
         if (next[k] !== undefined && next[k] !== options[k]) {
           options[k] = next[k];
           changed = true;

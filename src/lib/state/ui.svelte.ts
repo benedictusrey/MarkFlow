@@ -1,1 +1,37 @@
-export {};
+// Window-level view state. Lives in memory only: the app always opens in Markdown.
+
+export type Mode = 'markdown' | 'preview';
+
+export const SPLIT_MIN = 30;
+export const SPLIT_MAX = 70;
+
+export const ui = $state({
+  mode: 'markdown' as Mode,
+  /** Editor and preview side by side. */
+  split: false,
+  /** The editor is read-only. */
+  locked: false,
+  /** The last mode change came from a keyboard shortcut: the switch shows it without sliding. */
+  instant: false,
+  /** Width of the editor pane in split view, percent. */
+  splitPct: 50,
+  /** Source line a change of mode should put the caret on (a double click in the preview). */
+  caretLine: null as number | null,
+});
+
+export function setMode(mode: Mode, opts: { instant?: boolean } = {}): void {
+  ui.instant = opts.instant ?? false;
+  ui.mode = mode;
+}
+
+export function toggleMode(opts: { instant?: boolean } = {}): void {
+  setMode(ui.mode === 'markdown' ? 'preview' : 'markdown', opts);
+}
+
+export function setSplit(on: boolean): void {
+  ui.split = on;
+}
+
+export function setSplitPct(pct: number): void {
+  ui.splitPct = Math.round(Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, pct)) * 10) / 10;
+}

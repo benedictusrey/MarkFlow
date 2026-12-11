@@ -6,6 +6,7 @@
   import { t } from '../i18n/t';
   import { documents } from '../state/documents.svelte';
   import { settings } from '../state/settings.svelte';
+  import { ui } from '../state/ui.svelte';
   import { setActiveEditor } from './active';
   import { createEditor, type EditorHandle } from './createEditor';
   import { dirOf, resolveImageSrc } from './imageSrc';
@@ -22,6 +23,7 @@
       label: t('doc.label'),
       lineNumbers: settings.editor.lineNumbers,
       wordWrap: settings.editor.wordWrap,
+      readOnly: ui.locked,
       resolveImage: (src) => resolveImageSrc(src, dirOf(documents.active.path)),
     });
     handle = h;
@@ -80,6 +82,11 @@
   $effect(() => {
     const { lineNumbers, wordWrap } = settings.editor;
     untrack(() => handle?.setOptions({ lineNumbers, wordWrap }));
+  });
+
+  $effect(() => {
+    const readOnly = ui.locked;
+    untrack(() => handle?.setOptions({ readOnly }));
   });
 
   // The backend opens the asset scope to a document's folder when it opens or saves it; a document that

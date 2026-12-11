@@ -12,7 +12,7 @@ export function activeEditor(): EditorHandle | null {
   return current;
 }
 
-/** True when an editor is mounted and accepts edits (the read-only lock arrives with the reader). */
+/** True when an editor is mounted and accepts edits (not locked). */
 export function editorEditable(): boolean {
   return current !== null && !current.view.state.readOnly;
 }
