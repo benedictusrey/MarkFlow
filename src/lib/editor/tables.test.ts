@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { exec, make, show } from './editorTestUtil';
-import { displayWidth, formatTable, insertTable, tableNext, tablePrev } from './tables';
+import {
+  alignColumn,
+  deleteColumn,
+  deleteRow,
+  deleteTable,
+  displayWidth,
+  formatTable,
+  insertColumn,
+  insertRow,
+  insertTable,
+  insertTableRows,
+  sortColumn,
+  tableCsv,
+  tableNext,
+  tablePrev,
+} from './tables';
 
 type Cmd = Parameters<typeof exec>[1];
 const text = (spec: string, cmd: Cmd) => exec(make(spec), cmd).state.doc.toString();
@@ -111,5 +126,64 @@ describe('Tab and Shift-Tab in tables', () => {
   it('declines outside a table', () => {
     expect(exec(make('plain|'), tableNext).ok).toBe(false);
     expect(exec(make('- a|'), tablePrev).ok).toBe(false);
+  });
+});
+
+describe('table commands for the Table tab', () => {
+  const T = '| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |';
+  const lines = (spec: string, cmd: Cmd) => text(spec, cmd).split('\n');
+
+  it('inserts a row below or above the caret row, with the caret in it', () => {
+    expect(lines(T.replace('| 1 |', '| ‸1 |'), insertRow('below'))).toEqual([
+      '| a   | b   |', '| --- | --- |', '| 1   | 2   |', '|     |     |', '| 3   | 4   |',
+    ]);
+    const s = exec(make(T.replace('| 3 |', '| ‸3 |')), insertRow('above')).state;
+    expect(s.doc.line(4).text).toBe('|     |     |');
+    expect(s.selection.main.from).toBe(s.doc.line(4).from + 2);
+  });
+  it('puts a row below the header from the header, and declines above it', () => {
+    expect(lines(T.replace('| a |', '| ‸a |'), insertRow('below'))[2]).toBe('|     |     |');
+    expect(exec(make(T.replace('| a |', '| ‸a |')), insertRow('above')).ok).toBe(false);
+  });
+  it('inserts a column to the left or right of the caret column', () => {
+    expect(lines(T.replace('| 1 |', '| ‸1 |'), insertColumn('right'))).toEqual([
+      '| a   |     | b   |', '| --- | --- | --- |', '| 1   |     | 2   |', '| 3   |     | 4   |',
+    ]);
+    expect(lines(T.replace('| 2 |', '| ‸2 |'), insertColumn('left'))[0]).toBe('| a   |     | b   |');
+  });
+  it('deletes the row or the column at the caret, but not the header row or the last column', () => {
+    expect(lines(T.replace('| 1 |', '| ‸1 |'), deleteRow)).toEqual(['| a   | b   |', '| --- | --- |', '| 3   | 4   |']);
+    expect(lines(T.replace('| 2 |', '| ‸2 |'), deleteColumn)).toEqual(['| a   |', '| --- |', '| 1   |', '| 3   |']);
+    expect(exec(make(T.replace('| a |', '| ‸a |')), deleteRow).ok).toBe(false);
+    expect(exec(make('| a |\n| - |\n| ‸1 |'), deleteColumn).ok).toBe(false);
+  });
+  it('deletes the whole table and the blank line after it', () => {
+    expect(text('before\n\n' + T.replace('| 1 |', '| ‸1 |') + '\n\nafter', deleteTable)).toBe('before\n\nafter');
+  });
+  it('aligns the column at the caret', () => {
+    expect(lines(T.replace('| 2 |', '| ‸2 |'), alignColumn('right'))).toEqual(['| a   |   b |', '| --- | --: |', '| 1   |   2 |', '| 3   |   4 |']);
+    expect(lines(T.replace('| 1 |', '| ‸1 |'), alignColumn('center'))[1]).toBe('| :-: | --- |');
+    expect(lines('| a | b |\n| :- | -: |\n| 1‸ | 2 |', alignColumn('none'))[1]).toBe('| --- | --: |');
+  });
+  it('sorts the body rows by the column at the caret, numbers as numbers', () => {
+    const N = '| n | w |\n| - | - |\n| 10 | b |\n| 9 | C |\n| 2 | a |';
+    const rows = (src: string, cmd: Cmd) => lines(src, cmd).slice(2).map((l) => l.split('|')[1]!.trim());
+    expect(rows(N.replace('| 10 |', '| ‸10 |'), sortColumn('asc'))).toEqual(['2', '9', '10']);
+    expect(rows(N.replace('| 10 |', '| ‸10 |'), sortColumn('desc'))).toEqual(['10', '9', '2']);
+    const byWord = lines(N.replace('| b |', '| ‸b |'), sortColumn('asc')).slice(2).map((l) => l.split('|')[2]!.trim());
+    expect(byWord).toEqual(['a', 'b', 'C']);
+  });
+  it('turns the table into CSV', () => {
+    expect(tableCsv(make('| a | b |\n| - | - |\n| x, y | "q" |‸'))).toBe('a,b\n"x, y","""q"""');
+    expect(tableCsv(make('plain‸'))).toBeNull();
+  });
+  it('inserts rows read from CSV as a table', () => {
+    expect(text('|', insertTableRows([['n', 'v'], ['1', 'x, y']]))).toBe('| n   | v    |\n| --- | ---- |\n| 1   | x, y |');
+    expect(exec(make('|'), insertTableRows([])).ok).toBe(false);
+  });
+  it('every one is a single transaction', () => {
+    for (const cmd of [insertRow('below'), insertColumn('left'), deleteRow, deleteColumn, alignColumn('left'), sortColumn('asc')]) {
+      expect(exec(make('| a | b |\n| - | - |\n| 1 | 2 |\n| ‸3 | 4 |'), cmd).transactions).toBe(1);
+    }
   });
 });

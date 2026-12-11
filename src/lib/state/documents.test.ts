@@ -365,3 +365,38 @@ describe('save targets and in-flight edits', () => {
     expect(documents.bar).toBeNull();
   });
 });
+
+describe('generated content on save', () => {
+  it('asks the editor to bring generated content up to date before the text is read for writing', async () => {
+    files['C:/n/t.md'] = { text: 'x' };
+    const id = (await documents.open('C:/n/t.md'))!;
+    let asked = '';
+    documents.beforeSave = async (docId) => {
+      asked = docId;
+      await Promise.resolve();
+      documents.setText(docId, 'x\nregenerated');
+    };
+    try {
+      expect(await documents.save(id)).toBe(true);
+    } finally {
+      documents.beforeSave = null;
+    }
+    expect(asked).toBe(id);
+    expect(calls.saves[0]!.text).toBe('x\nregenerated');
+  });
+
+  it('saves anyway when that fails', async () => {
+    files['C:/n/u.md'] = { text: 'x' };
+    const id = (await documents.open('C:/n/u.md'))!;
+    documents.setText(id, 'y');
+    documents.beforeSave = async () => {
+      throw new Error('boom');
+    };
+    try {
+      expect(await documents.save(id)).toBe(true);
+    } finally {
+      documents.beforeSave = null;
+    }
+    expect(calls.saves[0]!.text).toBe('y');
+  });
+});

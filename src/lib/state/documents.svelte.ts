@@ -65,6 +65,8 @@ export interface Bar {
   docId?: string;
   /** When set, the document changed on disk while it had unsaved edits: the bar offers the three ways out. */
   conflictDocId?: string;
+  /** An extra button that runs a command (it is dimmed while the command cannot run). */
+  action?: { label: string; command: string };
 }
 /** The Compare dialog: my text against what is on disk. */
 export interface CompareState {
@@ -104,6 +106,8 @@ class Documents {
 
   /** Set by the editor: hands over typing it has not pushed yet (large documents are debounced). */
   beforeRead: (() => void) | null = null;
+  /** Set by the editor: brings generated content (the table of contents) up to date before a document is written. */
+  beforeSave: ((id: string) => Promise<void>) | null = null;
   #seq = 0;
   #redirtied = false;
   #quitting: Promise<boolean> | null = null;
@@ -375,8 +379,20 @@ class Documents {
     }
   }
 
-  async save(id: string): Promise<boolean> {
+  /** Let the editor refresh generated content; a failure there never stops the save. */
+  #prepare(id: string): Promise<void> | void {
     this.beforeRead?.();
+    if (!this.beforeSave) return;
+    return this.beforeSave(id).then(
+      () => this.beforeRead?.(),
+      // The file is written as it is.
+      () => this.beforeRead?.(),
+    );
+  }
+
+  async save(id: string): Promise<boolean> {
+    const ready = this.#prepare(id);
+    if (ready) await ready;
     const doc = this.list.find((d) => d.id === id);
     if (!doc) return false;
     if (doc.path === null) return this.saveAs(id);
@@ -421,7 +437,8 @@ class Documents {
   }
 
   async saveAs(id: string): Promise<boolean> {
-    this.beforeRead?.();
+    const ready = this.#prepare(id);
+    if (ready) await ready;
     const doc = this.list.find((d) => d.id === id);
     if (!doc) return false;
     const path = await dialogSave(this.#defaultName(doc), this.#defaultDir(doc));
@@ -453,7 +470,8 @@ class Documents {
   }
 
   async saveCopy(id: string): Promise<boolean> {
-    this.beforeRead?.();
+    const ready = this.#prepare(id);
+    if (ready) await ready;
     const doc = this.list.find((d) => d.id === id);
     if (!doc) return false;
     const path = await dialogSave(this.#defaultName(doc), this.#defaultDir(doc));

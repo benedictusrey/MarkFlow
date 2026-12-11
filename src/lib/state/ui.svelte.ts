@@ -1,6 +1,30 @@
 // Window-level view state. Lives in memory only: the app always opens in Markdown.
 
 export type Mode = 'markdown' | 'preview';
+export type PopupKind = 'table' | 'codeLanguage' | 'headings' | 'symbols' | 'emoji';
+/** A small panel opened by a command and drawn by the shell next to the button that opened it. */
+export interface Popup {
+  kind: PopupKind;
+  /** The language picker: pick the language of an existing fence instead of starting a new block. */
+  forFence?: boolean;
+}
+export interface InputField {
+  id: string;
+  label: string;
+  value: string;
+  placeholder?: string;
+}
+/** A bar under the tabs asking for one or two short values. */
+export interface InputBarSpec {
+  kind: string;
+  title: string;
+  submitLabel: string;
+  fields: InputField[];
+  /** What is wrong with the values, or null. */
+  validate?: (values: Record<string, string>) => string | null;
+  submit: (values: Record<string, string>) => void | Promise<void>;
+}
+export type DialogKind = 'guide' | 'shortcuts' | 'whatsnew' | 'privacy';
 export type StatusMenu = 'stats' | 'encoding' | 'eol';
 /** What made the change: the shortcut (no slide, focus follows), a click or command (focus follows), or the arrow keys on the switch (focus stays on it). */
 export type Source = 'shortcut' | 'pointer' | 'keyboard-radio';
@@ -27,7 +51,32 @@ export const ui = $state({
   statusMenu: null as StatusMenu | null,
   /** The Mica backdrop is showing behind the title bar. */
   mica: false,
+  /** Zen: title bar, ribbon, tabs and status bar are hidden. */
+  zen: false,
+  /** The panel a command opened (table size, language, headings, symbols, emoji). */
+  popup: null as Popup | null,
+  /** The bar asking for a value (image address, alt text, link). */
+  inputBar: null as InputBarSpec | null,
+  /** The dialog that is open (Help). */
+  dialog: null as DialogKind | null,
+  /** Code blocks wrap long lines (off: they scroll sideways). */
+  codeWrap: true,
 });
+
+export function openPopup(kind: PopupKind, opts: { forFence?: boolean } = {}): void {
+  ui.popup = { kind, ...opts };
+}
+
+/** Ask for a value in the bar; submitting it closes the bar first. */
+export function openInputBar(spec: InputBarSpec): void {
+  ui.inputBar = {
+    ...spec,
+    submit: async (values) => {
+      ui.inputBar = null;
+      await spec.submit(values);
+    },
+  };
+}
 
 export function setMode(mode: Mode, source: Source = 'pointer'): void {
   ui.source = source;

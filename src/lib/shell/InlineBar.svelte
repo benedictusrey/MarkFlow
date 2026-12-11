@@ -2,6 +2,9 @@
   export interface BarAction {
     label: string;
     run: () => void;
+    /** Shown dimmed and not clickable (a way forward that is not there yet). */
+    disabled?: boolean;
+    title?: string;
   }
   interface Props {
     tone: 'info' | 'warning' | 'error';
@@ -15,7 +18,7 @@
   <p class="message">{message}</p>
   <div class="actions">
     {#each actions as action (action.label)}
-      <button type="button" onclick={action.run}>{action.label}</button>
+      <button type="button" disabled={action.disabled} title={action.title} onclick={action.run}>{action.label}</button>
     {/each}
   </div>
 </div>
@@ -47,6 +50,10 @@
   .actions {
     display: flex;
     gap: var(--space-2);
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   button {
     padding: var(--space-2) var(--space-4);

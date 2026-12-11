@@ -235,14 +235,14 @@ export const formatTable: StateCommand = ({ state, dispatch }) => {
   return true;
 };
 
-/** Insert an empty table: a header row of `Column n`, an alignment row and `rows - 1` body rows. */
-export function insertTable(rows: number, cols: number): StateCommand {
+/** Put `text` (a table) on its own paragraph at the caret; the caret goes `caret` characters into it. */
+function placeTable(text: string, caret: number, replaceSelection = false): StateCommand {
   return ({ state, dispatch }) => {
-    const nRows = Math.max(1, Math.floor(rows));
-    const nCols = Math.max(1, Math.floor(cols));
-    const grid = [Array.from({ length: nCols }, (_, c) => `Column ${c + 1}`)];
-    for (let r = 1; r < nRows; r++) grid.push(Array(nCols).fill(''));
-    const out = render('', Array<Align>(nCols).fill('none'), grid);
+    const sel = state.selection.main;
+    if (replaceSelection && !sel.empty) {
+      dispatch(state.update({ changes: { from: sel.from, to: sel.to, insert: text }, selection: EditorSelection.cursor(sel.from + caret), userEvent: 'input.format', scrollIntoView: true }));
+      return true;
+    }
     const line = state.doc.lineAt(state.selection.main.head);
     let at: number;
     let before = '';
@@ -255,12 +255,10 @@ export function insertTable(rows: number, cols: number): StateCommand {
       at = line.from;
       if (line.number > 1 && state.doc.line(line.number - 1).text.trim()) before = '\n';
     }
-    const base = at + before.length;
-    const target = out.cells[nRows > 1 ? 1 : 0]![0]!;
     dispatch(
       state.update({
-        changes: { from: at, insert: before + out.text + after },
-        selection: EditorSelection.cursor(base + target.from),
+        changes: { from: at, insert: before + text + after },
+        selection: EditorSelection.cursor(at + before.length + caret),
         userEvent: 'input.format',
         scrollIntoView: true,
       }),
@@ -268,6 +266,163 @@ export function insertTable(rows: number, cols: number): StateCommand {
     return true;
   };
 }
+
+/** Insert an empty table: a header row of `Column n`, an alignment row and `rows - 1` body rows. */
+export function insertTable(rows: number, cols: number): StateCommand {
+  const nRows = Math.max(1, Math.floor(rows));
+  const nCols = Math.max(1, Math.floor(cols));
+  const grid = [Array.from({ length: nCols }, (_, c) => `Column ${c + 1}`)];
+  for (let r = 1; r < nRows; r++) grid.push(Array(nCols).fill(''));
+  const out = render('', Array<Align>(nCols).fill('none'), grid);
+  return placeTable(out.text, out.cells[nRows > 1 ? 1 : 0]![0]!.from);
+}
+
+/** A formatted table from rows of cell text; the first row is the header. */
+export function formatRows(rows: string[][]): string {
+  const n = Math.max(1, ...rows.map((r) => r.length));
+  return render('', Array<Align>(n).fill('none'), rows.map((r) => Array.from({ length: n }, (_, c) => r[c] ?? ''))).text;
+}
+
+/** Insert a table made of `rows` (CSV read from the clipboard, say), the first row being the header. */
+export function insertTableRows(rows: string[][], replaceSelection = false): StateCommand {
+  return (target) => {
+    if (rows.length === 0) return false;
+    const text = formatRows(rows);
+    const lines = text.split('\n');
+    // The caret goes to the first body cell, or the first header cell of a table with no body.
+    const at = lines.length > 2 ? lines[0]!.length + 1 + lines[1]!.length + 1 + 2 : 2;
+    return placeTable(text, at, replaceSelection)(target);
+  };
+}
+
+// --- Commands of the Table tab -------------------------------------------------------------------------
+
+const unescapeCell = (s: string) => s.replace(/<br\s*\/?>/gi, '\n').replace(/\\\|/g, '|');
+const csvField = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+/** CSV text of rows of fields. */
+export const rowsToCsv = (rows: string[][]): string => rows.map((r) => r.map(csvField).join(',')).join('\n');
+
+/** The table at the caret as CSV (header first), or null away from a table. */
+export function tableCsv(state: EditorState): string | null {
+  const table = findTable(state, state.selection.main.head);
+  return table ? rowsToCsv(table.rows.map((r) => r.map(unescapeCell))) : null;
+}
+
+interface Edited {
+  align: Align[];
+  rows: string[][];
+  /** Where the caret goes, as a row of `rows` (0 is the header) and a column. */
+  row: number;
+  col: number;
+}
+
+/** Rewrite the table at the caret as one transaction, formatted, with the caret in the cell `change` names. */
+function rewrite(change: (t: TableModel, row: number) => Edited | null): StateCommand {
+  return ({ state, dispatch }) => {
+    const table = findTable(state, state.selection.main.head);
+    if (!table) return false;
+    // The alignment row counts as the header for what is above and below it.
+    const next = change(table, Math.max(0, table.row));
+    if (!next) return false;
+    const out = render(table.indent, next.align, next.rows);
+    const row = Math.max(0, Math.min(next.row, next.rows.length - 1));
+    const span = out.cells[row]![Math.max(0, Math.min(next.col, next.align.length - 1))]!;
+    dispatch(
+      state.update({
+        changes: { from: table.from, to: table.to, insert: out.text },
+        selection: EditorSelection.cursor(table.from + span.from),
+        userEvent: 'input.format',
+        scrollIntoView: true,
+      }),
+    );
+    return true;
+  };
+}
+
+const blankRow = (n: number): string[] => Array<string>(n).fill('');
+
+export function insertRow(where: 'above' | 'below'): StateCommand {
+  return rewrite((t, r) => {
+    // Nothing goes above the header.
+    if (where === 'above' && r === 0) return null;
+    const at = where === 'above' ? r : r + 1;
+    const rows = t.rows.map((x) => x.slice());
+    rows.splice(at, 0, blankRow(t.align.length));
+    return { align: t.align, rows, row: at, col: t.col };
+  });
+}
+
+export function insertColumn(where: 'left' | 'right'): StateCommand {
+  return rewrite((t, r) => {
+    const at = where === 'left' ? t.col : t.col + 1;
+    const align = t.align.slice();
+    align.splice(at, 0, 'none');
+    const rows = t.rows.map((x) => {
+      const copy = x.slice();
+      copy.splice(at, 0, '');
+      return copy;
+    });
+    return { align, rows, row: r, col: at };
+  });
+}
+
+/** The header row stays: delete the table to be rid of it. */
+export const deleteRow: StateCommand = rewrite((t, r) => {
+  if (r === 0) return null;
+  const rows = t.rows.map((x) => x.slice());
+  rows.splice(r, 1);
+  return { align: t.align, rows, row: Math.min(r, rows.length - 1), col: t.col };
+});
+
+/** The last column stays: delete the table to be rid of it. */
+export const deleteColumn: StateCommand = rewrite((t, r) => {
+  if (t.align.length < 2) return null;
+  const align = t.align.slice();
+  align.splice(t.col, 1);
+  const rows = t.rows.map((x) => {
+    const copy = x.slice();
+    copy.splice(t.col, 1);
+    return copy;
+  });
+  return { align, rows, row: r, col: Math.min(t.col, align.length - 1) };
+});
+
+export function alignColumn(to: Align): StateCommand {
+  return rewrite((t, r) => {
+    const align = t.align.slice();
+    align[t.col] = to;
+    return { align, rows: t.rows, row: r, col: t.col };
+  });
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+function compareCells(a: string, b: string): number {
+  const x = Number(a.replace(/,/g, ''));
+  const y = Number(b.replace(/,/g, ''));
+  if (a.trim() !== '' && b.trim() !== '' && Number.isFinite(x) && Number.isFinite(y)) return x - y;
+  return collator.compare(a, b);
+}
+
+/** Sort the body rows by the column at the caret. Numbers sort as numbers, words without regard to case. */
+export function sortColumn(dir: 'asc' | 'desc'): StateCommand {
+  return rewrite((t, r) => {
+    if (t.rows.length < 2) return null;
+    const [head, ...body] = t.rows.map((x) => x.slice());
+    body.sort((p, q) => (dir === 'asc' ? 1 : -1) * compareCells(p![t.col] ?? '', q![t.col] ?? ''));
+    return { align: t.align, rows: [head!, ...body as string[][]], row: r, col: t.col };
+  });
+}
+
+/** Remove the table at the caret, and the blank line after it. */
+export const deleteTable: StateCommand = ({ state, dispatch }) => {
+  const table = findTable(state, state.selection.main.head);
+  if (!table) return false;
+  let end = table.to;
+  if (state.doc.sliceString(end, end + 1) === '\n') end++;
+  if (state.doc.sliceString(end, end + 1) === '\n') end++;
+  dispatch(state.update({ changes: { from: table.from, to: end }, selection: EditorSelection.cursor(table.from), userEvent: 'delete', scrollIntoView: true }));
+  return true;
+};
 
 /** Move to a cell, reformatting the table; `step` is +1 for Tab and -1 for Shift-Tab. */
 function move(step: 1 | -1): StateCommand {
