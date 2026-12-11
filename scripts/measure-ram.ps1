@@ -37,16 +37,30 @@ try {
 
   $totalCommitted = 0
   $totalWsPrivate = 0
-  foreach ($id in Get-Descendants $proc.Id) {
+  $measureErrors = 0
+  $ids = Get-Descendants $proc.Id
+  $perfById = @{}
+  foreach ($row in Get-CimInstance Win32_PerfRawData_PerfProc_Process) { $perfById[[int]$row.IDProcess] = $row }
+  foreach ($id in $ids) {
     $p = Get-Process -Id $id -ErrorAction SilentlyContinue
-    if ($p) {
-      $perf = Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess = $($p.Id)" -ErrorAction SilentlyContinue
-      $ws = 0
-      if ($perf) { $ws = [double]$perf.WorkingSetPrivate }
-      $totalWsPrivate += $ws
-      $totalCommitted += $p.PrivateMemorySize64
-      Write-Host ("  {0,-24} pid {1,-6} {2,8} MB private working set" -f $p.ProcessName, $p.Id, [math]::Round($ws / 1MB, 1))
+    if (-not $p) {
+      Write-Host "  WARNING: pid $id exited before it could be read; skipped"
+      continue
     }
+    $perf = $perfById[[int]$id]
+    if (-not $perf) {
+      if (-not (Get-Process -Id $id -ErrorAction SilentlyContinue)) {
+        Write-Host "  WARNING: pid $id ($($p.ProcessName)) exited before it could be read; skipped"
+        continue
+      }
+      Write-Host "  MEASUREMENT ERROR: cannot read WorkingSetPrivate for pid $id ($($p.ProcessName))"
+      $measureErrors++
+      continue
+    }
+    $ws = [double]$perf.WorkingSetPrivate
+    $totalWsPrivate += $ws
+    $totalCommitted += $p.PrivateMemorySize64
+    Write-Host ("  {0,-24} pid {1,-6} {2,8} MB private working set" -f $p.ProcessName, $p.Id, [math]::Round($ws / 1MB, 1))
   }
   $totalMb = [math]::Round($totalWsPrivate / 1MB, 1)
   Write-Host "Total private working set: $totalMb MB"
@@ -56,6 +70,10 @@ finally {
   if ($proc) { & taskkill.exe /PID $proc.Id /T /F | Out-Null }
 }
 
+if ($measureErrors -gt 0) {
+  Write-Host "ERROR: measurement incomplete ($measureErrors process(es) unreadable); the total above is not valid"
+  exit 1
+}
 if ($BudgetMb -gt 0 -and $totalMb -gt $BudgetMb) {
   Write-Host "FAIL: $totalMb MB exceeds budget of $BudgetMb MB"
   exit 1
