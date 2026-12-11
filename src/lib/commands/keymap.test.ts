@@ -123,6 +123,38 @@ describe('bindKeys', () => {
   });
 });
 
+describe('physical key matching', () => {
+  const cases: Array<[string, KeyboardEventInit, boolean?]> = [
+    ['Mod-Shift-8', { key: '*', code: 'Digit8', ctrlKey: true, shiftKey: true }],
+    ['Mod-Shift-.', { key: '>', code: 'Period', ctrlKey: true, shiftKey: true }],
+    ['Mod-`', { key: '`', code: 'Backquote', ctrlKey: true }],
+    ['Mod-=', { key: '=', code: 'Equal', ctrlKey: true }],
+    ['Mod-Alt-0', { key: '0', code: 'Digit0', ctrlKey: true, altKey: true }],
+    ['Mod-Space', { key: ' ', code: 'Space', ctrlKey: true }],
+  ];
+  for (const [k, init] of cases) {
+    it(`fires ${k}`, () => {
+      const run = cmd('t.p', [k]);
+      const off = bindKeys(window);
+      press(document.body, init);
+      expect(run).toHaveBeenCalledTimes(1);
+      off();
+    });
+  }
+  it('fires Alt-q on mac where e.key is a composed character', () => {
+    setContextProvider(() => ({ platform: 'mac' }));
+    const run = cmd('t.q', ['Alt-q']);
+    const off = bindKeys(window);
+    press(document.body, { key: 'œ', code: 'KeyQ', altKey: true });
+    expect(run).toHaveBeenCalledTimes(1);
+    off();
+  });
+  it('formats shifted and space bindings', () => {
+    expect(formatKeys(['Mod-Shift-8'], 'win')).toBe('Ctrl+Shift+8');
+    expect(formatKeys(['Mod-Space'], 'win')).toBe('Ctrl+Space');
+  });
+});
+
 describe('overrides and conflicts', () => {
   it('user override replaces default; conflict detection returns both ids', () => {
     const a = cmd('t.a', ['Mod-b']);

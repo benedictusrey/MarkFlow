@@ -49,6 +49,19 @@ function normalise(keys: string): string {
   return parts.join('-');
 }
 
+const PUNCT_CODES: Record<string, string> = {
+  '.': 'Period', ',': 'Comma', '`': 'Backquote', '=': 'Equal', '-': 'Minus', '\\': 'Backslash',
+  '/': 'Slash', ';': 'Semicolon', "'": 'Quote', '[': 'BracketLeft', ']': 'BracketRight', space: 'Space',
+};
+
+// Layout-independent match against the physical key, for shifted/Alt combos where e.key changes.
+function matchesCode(key: string, e: KeyboardEvent): boolean {
+  if (/^[a-z]$/.test(key)) return !/^[a-z]$/i.test(e.key) && e.code === 'Key' + key.toUpperCase();
+  if (/^[0-9]$/.test(key)) return e.code === 'Digit' + key;
+  const code = PUNCT_CODES[key];
+  return code !== undefined && e.code === code;
+}
+
 function matches(c: Chord, e: KeyboardEvent, platform: Platform): boolean {
   const wantCtrl = c.ctrl || (c.mod && platform === 'win');
   const wantMeta = c.meta || (c.mod && platform === 'mac');
@@ -57,7 +70,7 @@ function matches(c: Chord, e: KeyboardEvent, platform: Platform): boolean {
     e.metaKey === wantMeta &&
     e.altKey === c.alt &&
     e.shiftKey === c.shift &&
-    e.key.toLowerCase() === c.key
+    (e.key.toLowerCase() === c.key || (c.key === 'space' && e.key === ' ') || matchesCode(c.key, e))
   );
 }
 
