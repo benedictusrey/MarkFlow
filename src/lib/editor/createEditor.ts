@@ -5,6 +5,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { Annotation, Compartment, EditorState, type Extension } from '@codemirror/state';
 import { drawSelection, EditorView, keymap, lineNumbers, type KeyBinding } from '@codemirror/view';
 import { suggestKeymap } from '../suggest/surfaces';
+import { completions } from './completions';
 import { diagnostics } from './diagnostics';
 import { alwaysMarks, liveStyle, refreshImages } from './liveStyle';
 import { markdownKeymap, renumberOnDelete } from './mdCommands';
@@ -216,6 +217,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
           resolveImage: (src) => (opts.resolveImage ? opts.resolveImage(src) : src),
         }),
         diagnostics({ docId: id, largeFile: text.length > (opts.largeFileThreshold ?? LARGE_FILE) }),
+        completions({ docId: id, largeFile: text.length > (opts.largeFileThreshold ?? LARGE_FILE) }),
       ],
     });
 

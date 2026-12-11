@@ -9,7 +9,7 @@ import { t } from '../i18n/t';
 import { docPath, diagnosticAllowed, ignores, onSuggestionSettings, published, suggestionConfigKey, suggestionEnabled } from '../suggest/engine.svelte';
 import { createPolicy, QUIET_MS, wordAt, type Policy } from '../suggest/policy';
 import { diagnosticSources, subscribeSources } from '../suggest/sources';
-import { visibleSurface } from '../suggest/surfaces';
+import { subscribeSurface, visibleSurface } from '../suggest/surfaces';
 import type { DiagKind, Diagnostic, Fix, TextChange, TextRange } from '../suggest/types';
 import { openQuickFixAt } from '../suggest/quickfix.svelte';
 
@@ -429,6 +429,15 @@ export function canOpenQuickFix(view: EditorView): boolean {
   return scanner ? scanner.canOpenQuickFix() : !view.composing;
 }
 
+/**
+ * May a completion popover open now? The policy decides (A7 rules 1 and 2): the Completions kind is on, no
+ * composition or drag, no other floating surface, and typing has paused unless the user asked (Ctrl+Space).
+ */
+export function completionAllowed(view: EditorView, explicit: boolean): boolean {
+  const scanner = scanners.get(view);
+  return scanner ? scanner.canOpenCompletion(explicit) : !view.composing;
+}
+
 interface ScanOptions {
   docId: string;
   /** Holds the gutter, which is only in the editor while there is something to mark. */
@@ -477,6 +486,7 @@ class Scanner implements PluginValue {
       onSuggestionSettings(() => this.refilter()),
       subscribeSources(() => this.rescanAll()),
       ignores.subscribe(() => this.refilter()),
+      subscribeSurface(() => this.surfaceChanged()),
     );
     view.dom.ownerDocument.addEventListener('mouseup', this.onUp, true);
     view.dom.ownerDocument.addEventListener('dragend', this.onUp, true);
@@ -514,6 +524,25 @@ class Scanner implements PluginValue {
     if (this.syncComposition()) return false;
     this.policy.setSurface(visibleSurface()?.kind ?? null);
     return this.policy.canShow('quickfix', { explicit: true });
+  }
+
+  canOpenCompletion(explicit: boolean): boolean {
+    if (this.syncComposition()) return false;
+    this.policy.setSurface(visibleSurface()?.kind ?? null);
+    return this.policy.canShow('completion', { explicit });
+  }
+
+  /** A floating surface came or went. A popover takes the lightbulb off the page; whatever it held back is let out when it is gone. */
+  private surfaceChanged(): void {
+    if (this.destroyed) return;
+    if (visibleSurface()?.kind === 'completion') {
+      // Not inside the update that announced it.
+      queueMicrotask(() => {
+        const cur = this.destroyed ? null : this.view.state.field(diagField, false);
+        if (cur && cur.bulb !== null && visibleSurface()?.kind === 'completion') this.view.dispatch({ effects: setBulb.of(null) });
+      });
+    }
+    this.schedule();
   }
 
   update(u: ViewUpdate): void {

@@ -10,7 +10,7 @@ export function slugify(text: string): string {
   return text
     .trim()
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M} _-]/gu, '')
+    .replace(/[^\p{L}\p{N}\p{M}\p{Pc} -]/gu, '')
     .replace(/ /g, '-');
 }
 

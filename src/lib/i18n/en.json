@@ -785,5 +785,9 @@
   "prefs.suggestionKinds": "Kinds of suggestion",
   "prefs.turnedOffRules": "Rules turned off",
   "prefs.noTurnedOffRules": "No rules are turned off.",
-  "prefs.turnBackOn": "Turn back on"
+  "prefs.turnBackOn": "Turn back on",
+  "completions.label": "Completions",
+  "completions.none": "No matches",
+  "completions.heading": "Heading {level}",
+  "completions.usedBeside": "Used beside this document"
 }

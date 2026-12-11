@@ -62,3 +62,12 @@ export const workspaceDelete = (path: string) => invoke<void>('workspace_delete'
 export const WORKSPACE_CHANGED = 'workspace://changed';
 /** The folders (and entries) that changed under the root, 200 ms after the last change. */
 export const onWorkspaceChanged = (fn: (paths: string[]) => void) => listen<string[]>(WORKSPACE_CHANGED, (e) => fn(e.payload));
+
+export interface PathEntry {
+  name: string;
+  dir: boolean;
+}
+/** The entries of the folder that `partial` (the text typed after `](`) names, relative to the folder of the document. At most 200. */
+export const completePaths = (docPath: string, partial: string) => invoke<PathEntry[]>('complete_paths', { docPath, partial });
+/** The front matter keys the other documents in the folder of `docPath` use. */
+export const completeFrontMatterKeys = (docPath: string) => invoke<string[]>('complete_front_matter_keys', { docPath });
