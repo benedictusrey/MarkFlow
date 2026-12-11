@@ -104,21 +104,29 @@ pub fn paths_from_args<I: IntoIterator<Item = String>>(args: I, cwd: Option<&std
         .collect()
 }
 
-/// Opens the asset protocol to a folder (and below) so the editor can preview the images next to a document.
-/// The static scope in tauri.conf.json is empty; folders are added here as documents become active.
-pub fn check_asset_dir(dir: &std::path::Path) -> Result<(), String> {
-    if dir.is_absolute() && dir.is_dir() {
-        Ok(())
-    } else {
-        Err("Not an existing absolute folder.".into())
+/// The folder of `file` that may be opened to the asset protocol so a document's images preview: its
+/// canonical parent, unless that is a drive root or the user's profile folder itself (too broad).
+pub fn asset_dir_for(file: &std::path::Path, profile: Option<&std::path::Path>) -> Option<PathBuf> {
+    let dir = file.parent()?.canonicalize().ok()?;
+    if dir.parent().is_none() {
+        return None;
     }
+    if let Some(p) = profile.and_then(|p| p.canonicalize().ok()) {
+        if dir == p {
+            return None;
+        }
+    }
+    Some(dir)
 }
 
-#[tauri::command]
-pub fn asset_allow_dir(app: tauri::AppHandle, dir: PathBuf) -> Result<(), String> {
+/// Open the asset protocol to the folder of a document the user opened or saved. The static scope in
+/// tauri.conf.json is empty; the backend adds folders itself, so the webview cannot ask for arbitrary ones.
+pub fn grant_asset_dir(app: &tauri::AppHandle, file: &std::path::Path) {
     use tauri::Manager;
-    check_asset_dir(&dir)?;
-    app.asset_protocol_scope().allow_directory(dir, true).map_err(|e| e.to_string())
+    let profile = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    if let Some(dir) = asset_dir_for(file, profile.as_deref()) {
+        let _ = app.asset_protocol_scope().allow_directory(dir, true);
+    }
 }
 
 /// Files named on the command line when the app was launched.
@@ -132,14 +140,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn asset_dir_must_be_an_existing_absolute_folder() {
+    fn asset_dir_is_the_canonical_parent_but_never_a_root_or_the_profile() {
         let d = tempfile::tempdir().unwrap();
-        assert!(check_asset_dir(d.path()).is_ok());
-        assert!(check_asset_dir(&d.path().join("missing")).is_err());
-        assert!(check_asset_dir(std::path::Path::new("relative")).is_err());
-        let f = d.path().join("f.txt");
-        std::fs::write(&f, "x").unwrap();
-        assert!(check_asset_dir(&f).is_err());
+        let sub = d.path().join("notes");
+        std::fs::create_dir(&sub).unwrap();
+        let file = sub.join("a.md");
+        assert_eq!(asset_dir_for(&file, None), Some(sub.canonicalize().unwrap()));
+        // A file straight in the profile folder would open the whole profile.
+        assert_eq!(asset_dir_for(&sub.join("a.md"), Some(&sub)), None);
+        assert_eq!(asset_dir_for(&d.path().join("b.md"), Some(d.path())), None);
+        // A file in a missing folder, or in a drive root, gets nothing.
+        assert_eq!(asset_dir_for(&d.path().join("missing").join("a.md"), None), None);
+        let root = d.path().canonicalize().unwrap().ancestors().last().unwrap().to_path_buf();
+        assert_eq!(asset_dir_for(&root.join("a.md"), None), None);
     }
 
     #[test]

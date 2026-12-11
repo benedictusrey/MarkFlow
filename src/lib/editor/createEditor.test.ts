@@ -135,4 +135,65 @@ describe('createEditor', () => {
     ed.view.contentDOM.dispatchEvent(tab);
     expect(tab.defaultPrevented).toBe(false);
   });
+
+  it('flush() hands over a pending push at once, and destroy() and dropDocument() flush too', () => {
+    vi.useFakeTimers();
+    ed = createEditor(host, 'x'.repeat(50), { debounceFrom: 10, docId: 'a' });
+    const seen: string[] = [];
+    ed.onChange((t, id) => seen.push(`${id}:${t.length}`));
+    type('1');
+    expect(seen).toEqual([]);
+    ed.flush();
+    expect(seen).toEqual(['a:51']);
+    ed.flush();
+    expect(seen).toHaveLength(1);
+    type('2');
+    ed.destroy();
+    expect(seen).toEqual(['a:51', 'a:52']);
+    ed = createEditor(host, 'x'.repeat(50), { debounceFrom: 10, docId: 'b' });
+    ed.onChange((t, id) => seen.push(`${id}:${t.length}`));
+    ed.setDocument('c', 'c');
+    type('!');
+    ed.setDocument('b', 'x'.repeat(50));
+    ed.dropDocument('c');
+    expect(seen.slice(2)).toEqual(['c:2']);
+  });
+
+  it('setText flushes the typing before applying the outside change', () => {
+    vi.useFakeTimers();
+    ed = createEditor(host, 'x'.repeat(50), { debounceFrom: 10 });
+    const seen: string[] = [];
+    ed.onChange((t) => seen.push(t));
+    type('!');
+    ed.setText('replaced');
+    expect(seen).toEqual(['x'.repeat(50) + '!']);
+    expect(ed.getText()).toBe('replaced');
+    vi.advanceTimersByTime(500);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('queues an outside change while an IME composition is open and applies the latest afterwards', () => {
+    vi.useFakeTimers();
+    ed = createEditor(host, 'abc', {});
+    const input = (ed.view as unknown as { inputState: { composing: number } }).inputState;
+    input.composing = 1;
+    expect(ed.view.composing).toBe(true);
+    ed.setText('first');
+    ed.setText('second');
+    expect(ed.getText()).toBe('abc');
+    input.composing = -1;
+    ed.view.contentDOM.dispatchEvent(new Event('compositionend'));
+    vi.advanceTimersByTime(10);
+    expect(ed.getText()).toBe('second');
+  });
+
+  it('does not make a spurious undo step for text with CR line endings', () => {
+    ed = createEditor(host, 'a\r\nb\rc', { docId: 'a' });
+    expect(ed.getText()).toBe('a\nb\nc');
+    ed.setDocument('b', 'x');
+    ed.setDocument('a', 'a\r\nb\rc');
+    expect(undo(ed.view)).toBe(false);
+    ed.setText('a\r\nb\rc');
+    expect(undo(ed.view)).toBe(false);
+  });
 });

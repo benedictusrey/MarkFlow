@@ -4,7 +4,6 @@
   // Load from disk, revert, recovery) is applied to the view as one undoable change.
   import { onMount, untrack } from 'svelte';
   import { t } from '../i18n/t';
-  import { assetAllowDir } from '../ipc/api';
   import { documents } from '../state/documents.svelte';
   import { settings } from '../state/settings.svelte';
   import { createEditor, type EditorHandle } from './createEditor';
@@ -31,7 +30,10 @@
       documents.setText(id, text);
     });
     h.focus();
+    // Anything that reads document text from the store first asks the editor to hand over pending typing.
+    documents.beforeRead = () => h.flush();
     return () => {
+      documents.beforeRead = null;
       off();
       h.destroy();
       handle = undefined;
@@ -51,6 +53,8 @@
       } else if (text !== agreed) {
         h.setText(text);
         agreed = text;
+        // Handing over pending typing wrote that typing to the store; the outside text is what both now show.
+        if (documents.active.text !== text) documents.setText(id, text);
       }
     });
   });
@@ -75,22 +79,15 @@
     untrack(() => handle?.setOptions({ lineNumbers, wordWrap }));
   });
 
-  // Local images load through the asset protocol, which needs the document's folder allowed first.
-  const allowed = new Set<string>();
+  // The backend opens the asset scope to a document's folder when it opens or saves it; a document that
+  // moved to another folder (Save as) needs its relative images looked at again.
   let shown = '';
   $effect(() => {
     const { id, path } = documents.active;
-    const dir = dirOf(path);
     untrack(() => {
       const key = `${id}|${path}`;
-      // Saved under a new name or folder: relative images mean something else now.
       if (shown.split('|')[0] === id && shown !== key) handle?.refreshImages();
       shown = key;
-      if (!dir || allowed.has(dir)) return;
-      allowed.add(dir);
-      assetAllowDir(dir)
-        .then(() => documents.activeId === id && handle?.refreshImages())
-        .catch(() => allowed.delete(dir));
     });
   });
 </script>

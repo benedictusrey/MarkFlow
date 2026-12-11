@@ -211,14 +211,16 @@ pub fn save_tracked(path: &Path, text: &str, encoding: &Enc, bom: bool, eol: Eol
 }
 
 #[tauri::command]
-pub async fn doc_open(path: PathBuf, watch: tauri::State<'_, Watcher>) -> Result<LoadedDoc, DocError> {
+pub async fn doc_open(app: tauri::AppHandle, path: PathBuf, watch: tauri::State<'_, Watcher>) -> Result<LoadedDoc, DocError> {
     let doc = open(&path)?;
     watch.record(&path);
+    crate::commands::grant_asset_dir(&app, &path);
     Ok(doc)
 }
 
 #[tauri::command]
 pub async fn doc_save(
+    app: tauri::AppHandle,
     path: PathBuf,
     text: String,
     encoding: Enc,
@@ -227,7 +229,9 @@ pub async fn doc_save(
     watch: tauri::State<'_, Watcher>,
     history: tauri::State<'_, History>,
 ) -> Result<SaveInfo, DocError> {
-    save_tracked(&path, &text, &encoding, bom, eol, &watch, &history)
+    let info = save_tracked(&path, &text, &encoding, bom, eol, &watch, &history)?;
+    crate::commands::grant_asset_dir(&app, &path);
+    Ok(info)
 }
 
 #[cfg(test)]

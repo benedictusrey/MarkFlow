@@ -81,9 +81,6 @@ export const onCloseRequested = (fn: () => Promise<boolean>) =>
 
 export const closeWindow = () => getCurrentWindow().destroy();
 
-/** Let the webview load local images from `dir` (and below) through the asset protocol. */
-export const assetAllowDir = (dir: string) => invoke<void>('asset_allow_dir', { dir });
-
 export async function setWindowTitle(title: string): Promise<void> {
   try {
     await getCurrentWindow().setTitle(title);

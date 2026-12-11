@@ -89,6 +89,8 @@ class Documents {
   /** Folder chosen with Open folder; the sidebar reads it in a later task. */
   folder: string | null = $state(null);
 
+  /** Set by the editor: hands over typing it has not pushed yet (large documents are debounced). */
+  beforeRead: (() => void) | null = null;
   #seq = 0;
   #redirtied = false;
   #quitting: Promise<boolean> | null = null;
@@ -291,6 +293,7 @@ class Documents {
   }
 
   async save(id: string): Promise<boolean> {
+    this.beforeRead?.();
     const doc = this.list.find((d) => d.id === id);
     if (!doc) return false;
     if (doc.path === null) return this.saveAs(id);
@@ -329,6 +332,7 @@ class Documents {
   }
 
   async saveAs(id: string): Promise<boolean> {
+    this.beforeRead?.();
     const doc = this.list.find((d) => d.id === id);
     if (!doc) return false;
     const path = await dialogSave(this.#defaultName(doc), this.#defaultDir(doc));
@@ -354,6 +358,7 @@ class Documents {
   }
 
   async saveCopy(id: string): Promise<boolean> {
+    this.beforeRead?.();
     const doc = this.list.find((d) => d.id === id);
     if (!doc) return false;
     const path = await dialogSave(this.#defaultName(doc), this.#defaultDir(doc));
@@ -364,6 +369,7 @@ class Documents {
   }
 
   async saveAll(): Promise<boolean> {
+    this.beforeRead?.();
     let ok = true;
     for (const d of [...this.dirtyDocs]) if (!(await this.save(d.id))) ok = false;
     return ok;
@@ -371,6 +377,7 @@ class Documents {
 
   /** Reload from disk. Asks first when there are unsaved changes. */
   async revert(id: string): Promise<boolean> {
+    this.beforeRead?.();
     const doc = this.list.find((d) => d.id === id);
     if (!doc || doc.path === null) return false;
     if (this.isDirty(id) && (await this.#ask({ kind: 'revert', docId: id })) !== 'discard') return false;
@@ -429,6 +436,7 @@ class Documents {
 
   /** Close a tab, asking first if it has unsaved changes. True when it closed. */
   async close(id: string): Promise<boolean> {
+    this.beforeRead?.();
     if (!this.list.some((d) => d.id === id)) return false;
     if (this.isDirty(id)) {
       const answer = await this.#ask({ kind: 'close', docId: id });
@@ -448,6 +456,7 @@ class Documents {
 
   /** Close every tab, one at a time; stops when the user cancels. */
   async closeAll(): Promise<boolean> {
+    this.beforeRead?.();
     for (const d of [...this.list]) {
       if (!this.list.some((x) => x.id === d.id)) continue;
       this.activeId = d.id;
@@ -458,6 +467,7 @@ class Documents {
 
   /** Ask what to do with unsaved work before the app exits. True when it may exit. */
   requestQuit(): Promise<boolean> {
+    this.beforeRead?.();
     this.#quitting ??= this.#runQuit()
       .then(async (ok) => {
         if (ok) await this.#endSession();
@@ -533,6 +543,7 @@ class Documents {
 
   /** React to `doc://changed`. */
   async handleExternal(path: string, kind: 'modified' | 'deleted'): Promise<void> {
+    this.beforeRead?.();
     const found = this.#byPath(path);
     if (!found) return;
     if (kind === 'deleted') return this.#markMissing(found);
@@ -637,6 +648,7 @@ class Documents {
 
   /** Everything unsaved, in the form the backend keeps for the next launch. */
   snapshot(): SnapshotDoc[] {
+    this.beforeRead?.();
     return this.dirtyDocs.map((d) => ({
       id: d.id,
       path: d.path,

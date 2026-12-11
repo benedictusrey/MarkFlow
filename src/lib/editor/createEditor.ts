@@ -16,6 +16,8 @@ export interface EditorOpts {
   wordWrap?: boolean;
   /** Documents longer than this (characters) get large-file mode. Default 5 MB. */
   largeFileThreshold?: number;
+  /** From this many characters pushes are debounced instead of immediate. Default 1 MB. */
+  debounceFrom?: number;
   /** Maps an image URL from the Markdown to one the webview can load. */
   resolveImage?: (src: string) => string;
 }
@@ -33,6 +35,8 @@ export interface EditorHandle {
   setDocument(id: string, text: string): void;
   /** Forget a closed document's state. */
   dropDocument(id: string): void;
+  /** Hand any debounced (large document) push to the listeners now. */
+  flush(): void;
   /** Called after the user's own edits; never for `setText` / `setDocument`. Returns an unsubscribe function. */
   onChange(cb: ChangeListener): () => void;
   setOptions(next: Pick<EditorOpts, 'lineNumbers' | 'wordWrap'>): void;
@@ -61,6 +65,7 @@ export function minimalChange(a: string, b: string): { from: number; to: number;
   if (end > 0 && isLowSurrogate(a.charCodeAt(a.length - end))) end--;
   return { from: start, to: a.length - end, insert: b.slice(start, b.length - end) };
 }
+const normalise = (text: string) => text.replace(/\r\n?/g, '\n');
 const isHighSurrogate = (c: number) => c >= 0xd800 && c < 0xdc00;
 const isLowSurrogate = (c: number) => c >= 0xdc00 && c < 0xe000;
 
@@ -85,6 +90,20 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     scrolls.delete(id);
     configVersion.delete(id);
   };
+  // An external change that arrived while an IME composition was open; the latest one wins.
+  let queued: string | null = null;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  const applyQueued = () => {
+    retry = undefined;
+    if (queued === null) return;
+    if (view.composing) {
+      retry = setTimeout(applyQueued, 30);
+      return;
+    }
+    const text = queued;
+    queued = null;
+    handle.setText(text);
+  };
   const emit = (id: string, text: string) => listeners.forEach((cb) => cb(text, id));
   const flush = () => {
     if (timer === undefined) return;
@@ -107,9 +126,15 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
       autocorrect: 'off',
       autocapitalize: 'off',
     }),
+    EditorView.domEventHandlers({
+      compositionend: () => {
+        if (queued !== null && retry === undefined) retry = setTimeout(applyQueued, 0);
+        return false;
+      },
+    }),
     EditorView.updateListener.of((u) => {
       if (!u.docChanged || u.transactions.every((tr) => tr.annotation(fromStore))) return;
-      if (u.state.doc.length >= DEBOUNCE_FROM) {
+      if (u.state.doc.length >= (opts.debounceFrom ?? DEBOUNCE_FROM)) {
         clearTimeout(timer);
         timerId = currentId;
         timer = setTimeout(flush, DEBOUNCE_MS);
@@ -139,8 +164,9 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
   configVersion.set(currentId, version);
   const view = new EditorView({ state: first, parent });
 
-  const external = (state: EditorState, text: string) => {
+  const external = (state: EditorState, raw: string) => {
     const old = state.doc.toString();
+    const text = normalise(raw);
     if (old === text) return state;
     return state.update({ changes: minimalChange(old, text), userEvent: 'external', annotations: fromStore.of(true) }).state;
   };
@@ -152,19 +178,26 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     configVersion.set(currentId, version);
   };
 
-  return {
+  const handle: EditorHandle = {
     view,
     get docId() {
       return currentId;
     },
     getText: () => view.state.doc.toString(),
-    setText(text) {
-      clearTimeout(timer);
-      timer = undefined;
+    setText(raw) {
+      // The store sees what the user typed before the outside change lands.
+      flush();
+      if (view.composing) {
+        queued = raw;
+        return;
+      }
+      queued = null;
       const old = view.state.doc.toString();
+      const text = normalise(raw);
       if (old === text) return;
       view.dispatch({ changes: minimalChange(old, text), userEvent: 'external', annotations: fromStore.of(true) });
     },
+    flush,
     setDocument(id, text) {
       if (id === currentId) return this.setText(text);
       flush();
@@ -182,6 +215,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
       view.scrollDOM.scrollTop = scrolls.get(id) ?? 0;
     },
     dropDocument(id) {
+      flush();
       // The shown document goes as soon as another one takes its place.
       if (id === currentId) closing.add(id);
       else forget(id);
@@ -205,9 +239,11 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     refreshImages: () => view.dispatch({ effects: refreshImages }),
     focus: () => view.focus(),
     destroy() {
-      clearTimeout(timer);
+      flush();
+      clearTimeout(retry);
       listeners.clear();
       view.destroy();
     },
   };
+  return handle;
 }

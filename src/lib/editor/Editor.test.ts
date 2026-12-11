@@ -76,10 +76,42 @@ describe('Editor', () => {
     expect(view().state.doc.toString()).toBe('B');
   });
 
-  it('asks the backend to allow the document folder for images', async () => {
-    documents.list[0]!.path = 'C:\\notes\\a.md';
+  it('saves the last keystroke of a debounced (1 MB) document even when saved at once', async () => {
+    const saved: string[] = [];
+    mockIPC((cmd, args) => {
+      if (cmd === 'doc_save') {
+        saved.push((args as { text: string }).text);
+        return { mtime: 1, size: 1 };
+      }
+      return null;
+    });
+    const d = documents.list[0]!;
+    d.path = 'C:\\notes\\big.md';
+    d.text = 'x'.repeat(1_000_001);
+    d.savedText = d.text;
     render(Editor);
+    view().dispatch({ changes: { from: 0, insert: 'LAST' }, userEvent: 'input.type' });
+    expect(documents.active.text.startsWith('LAST')).toBe(false); // still pending
+    await documents.save(d.id);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.startsWith('LAST')).toBe(true);
+  });
+
+  it('a store reload right after typing in a debounced document sees the typing first', async () => {
+    const d = documents.list[0]!;
+    d.text = 'x'.repeat(1_000_001);
+    render(Editor);
+    view().dispatch({ changes: { from: 0, insert: 'T' }, userEvent: 'input.type' });
+    const seen: string[] = [];
+    const real = documents.setText.bind(documents);
+    documents.setText = (id, text) => {
+      seen.push(text);
+      real(id, text);
+    };
+    documents.list[0]!.text = 'reloaded'; // external change arrives before the 150 ms pause
     await tick();
-    expect(calls).toContain('asset_allow_dir');
+    expect(seen[0]!.startsWith('T')).toBe(true);
+    expect(documents.active.text).toBe('reloaded');
+    expect(view().state.doc.toString()).toBe('reloaded');
   });
 });

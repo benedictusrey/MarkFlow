@@ -63,7 +63,6 @@ pub fn run() {
             commands::dialog_open,
             commands::dialog_save,
             commands::startup_paths,
-            commands::asset_allow_dir,
             doc::watch::watch_set,
             doc::recovery::recovery_push,
             doc::recovery::recovery_flush,
