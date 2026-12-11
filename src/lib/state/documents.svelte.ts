@@ -84,6 +84,8 @@ class Documents {
   compare: CompareState | null = $state(null);
   /** Set once a quit has completed: nothing more is snapshotted for the next launch. */
   exiting = false;
+  /** The last session could not be checked: the saved snapshot is left alone until the user edits. */
+  recoveryFailed = false;
   /** Folder chosen with Open folder; the sidebar reads it in a later task. */
   folder: string | null = $state(null);
 
@@ -111,6 +113,7 @@ class Documents {
     this.bar = null;
     this.compare = null;
     this.exiting = false;
+    this.recoveryFailed = false;
     this.#conflicts.clear();
     this.folder = null;
     this.newUntitled();
@@ -137,6 +140,7 @@ class Documents {
     const d = this.list.find((x) => x.id === id);
     if (!d) return;
     d.text = text;
+    this.recoveryFailed = false;
     // An untitled document is named after its first heading.
     if (d.path === null) d.name = headingTitle(text) ?? d.untitledName;
   }
@@ -651,6 +655,8 @@ class Documents {
     try {
       snaps = await recoveryList();
     } catch {
+      this.recoveryFailed = true;
+      this.bar = { tone: 'error', message: t('bar.recoveryFailed') };
       return 0;
     }
     if (snaps.length === 0) return 0;
@@ -659,14 +665,18 @@ class Documents {
     // The untouched starter tab gives way to what was recovered.
     if (replace) this.list = this.list.filter((d) => d.id !== replace);
     let first: string | null = null;
+    let conflictId: string | null = null;
     for (const s of snaps) {
       let saved = '';
       let mtime = s.savedMtime ?? 0;
+      let disk: LoadedDoc | null = null;
       if (s.path !== null) {
         try {
           const l = await docOpen(s.path);
           saved = l.text;
           mtime = l.mtime;
+          // The file changed since the snapshot was taken: not a plain edit of what is on disk now.
+          if (s.savedMtime !== null && s.savedMtime !== l.mtime && l.text !== s.text) disk = l;
         } catch {
           // The file is gone: the recovered text stays unsaved and saving recreates it.
         }
@@ -687,12 +697,17 @@ class Documents {
         missing: false,
       });
       first ??= id;
+      if (disk) {
+        this.#conflicts.set(id, disk);
+        conflictId ??= id;
+      }
     }
     if (first) this.activeId = first;
     this.bar = {
       tone: 'info',
       message: t(snaps.length === 1 ? 'bar.recoveredOne' : 'bar.recovered', { count: snaps.length }),
     };
+    if (conflictId) this.#showConflict(conflictId);
     return snaps.length;
   }
 }

@@ -21,6 +21,7 @@ let pushes: Snap[][];
 let clears: number;
 let watched: string[][];
 let disk: Record<string, string>;
+let diskMtime: Record<string, number>;
 
 beforeEach(() => {
   stored = [];
@@ -28,6 +29,7 @@ beforeEach(() => {
   clears = 0;
   watched = [];
   disk = {};
+  diskMtime = {};
   mockIPC((cmd, args) => {
     const a = args as Record<string, any>;
     switch (cmd) {
@@ -44,7 +46,7 @@ beforeEach(() => {
         return null;
       case 'doc_open':
         if (!(a.path in disk)) throw { kind: 'NotFound', message: 'gone' };
-        return { path: a.path, text: disk[a.path], encoding: 'utf-8', bom: false, eol: 'lf', mixedEol: false, lossy: false, mtime: 4000 };
+        return { path: a.path, text: disk[a.path], encoding: 'utf-8', bom: false, eol: 'lf', mixedEol: false, lossy: false, mtime: diskMtime[a.path] ?? 4000 };
       case 'recent_add':
         return null;
       default:
@@ -64,7 +66,7 @@ describe('restoring the last session', () => {
     disk['C:/n/a.md'] = 'on disk';
     stored = [
       snap({ id: 'u1', text: 'a draft with no heading' }),
-      snap({ id: 'p1', path: 'C:/n/a.md', name: 'a.md', text: 'edited text', eol: 'crlf', savedMtime: 3000 }),
+      snap({ id: 'p1', path: 'C:/n/a.md', name: 'a.md', text: 'edited text', eol: 'crlf', savedMtime: 4000 }),
     ];
     expect(await documents.recoverSession()).toBe(2);
     expect(documents.list.map((d) => d.name)).toEqual(['Untitled', 'a.md']);
@@ -97,11 +99,49 @@ describe('restoring the last session', () => {
     expect(documents.bar).toBeNull();
   });
 
-  it('a failing recovery_list is not fatal', async () => {
-    mockIPC(() => {
+  it('a failing recovery_list is not fatal: error bar, and the saved snapshot is not overwritten until an edit', async () => {
+    mockIPC((cmd, args) => {
+      if (cmd === 'recovery_push') {
+        pushes.push((args as any).docs);
+        return null;
+      }
+      if (cmd === 'watch_set') return null;
       throw new Error('boom');
     });
     expect(await documents.recoverSession()).toBe(0);
+    expect(documents.bar).toMatchObject({ tone: 'error', message: "Couldn't check for unsaved documents from your last session." });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const stop = startPersistence();
+    flushSync();
+    vi.advanceTimersByTime(1000);
+    expect(pushes).toEqual([]);
+    documents.setText(documents.active.id, 'typing');
+    flushSync();
+    vi.advanceTimersByTime(400);
+    expect(pushes).toHaveLength(1);
+    stop();
+  });
+
+  it('a file changed since the snapshot raises the conflict bar instead of adopting the disk text', async () => {
+    disk['C:/n/a.md'] = 'theirs';
+    diskMtime['C:/n/a.md'] = 2000;
+    stored = [snap({ path: 'C:/n/a.md', name: 'a.md', text: 'mine', savedMtime: 1000 })];
+    await documents.recoverSession();
+    const d = documents.active;
+    expect(d.text).toBe('mine');
+    expect(documents.isDirty(d.id)).toBe(true);
+    expect(documents.bar).toMatchObject({ tone: 'warning', message: 'a.md changed on disk.', conflictDocId: d.id });
+    await documents.loadFromDisk(d.id);
+    expect(documents.active).toMatchObject({ text: 'theirs', savedText: 'theirs' });
+  });
+
+  it('a file whose mtime still matches the snapshot raises no conflict', async () => {
+    disk['C:/n/a.md'] = 'theirs';
+    diskMtime['C:/n/a.md'] = 1000;
+    stored = [snap({ path: 'C:/n/a.md', name: 'a.md', text: 'mine', savedMtime: 1000 })];
+    await documents.recoverSession();
+    expect(documents.bar?.conflictDocId).toBeUndefined();
+    expect(documents.bar?.message).toBe('Recovered 1 unsaved document from your last session.');
   });
 });
 

@@ -78,8 +78,10 @@ impl Recovery {
             if st.dirty && wait.is_zero() {
                 st.dirty = false;
                 let docs = st.docs.clone().unwrap_or_default();
-                drop(st);
+                // The lock is held across the write so a clear() cannot slip in between and have
+                // the file recreated after a clean quit.
                 inner.write(&docs);
+                drop(st);
                 continue;
             }
             // Wake at least once a second so a dropped Recovery lets the worker end.

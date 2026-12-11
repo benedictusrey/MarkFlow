@@ -19,7 +19,7 @@ export function startPersistence(): () => void {
       void documents.snapshot();
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (!documents.exiting) recoveryPush(documents.snapshot()).catch(() => {});
+        if (!documents.exiting && !documents.recoveryFailed) recoveryPush(documents.snapshot()).catch(() => {});
       }, PUSH_DELAY_MS);
     });
   });
