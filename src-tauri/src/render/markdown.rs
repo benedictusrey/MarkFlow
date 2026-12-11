@@ -167,11 +167,115 @@ fn plain_text<'a>(node: &'a comrak::nodes::AstNode<'a>, out: &mut String) {
     }
 }
 
+/// Most block quotes and list levels one line may open. Deeper markers are escaped, so they show as text.
+const MAX_NESTING: usize = 100;
+/// Indentation kept in front of a container marker; the rest is dropped.
+const MAX_INDENT: usize = 200;
+
+/// Length of the container marker at `b[i..]` and the offset inside it where an escape goes.
+fn marker_at(b: &[u8], i: usize) -> Option<(usize, usize)> {
+    let blank = |j: usize| j >= b.len() || b[j] == b' ' || b[j] == b'\t' || b[j] == b'\r' || b[j] == b'\n';
+    match *b.get(i)? {
+        b'>' => Some((1, 0)),
+        b'-' | b'*' | b'+' if blank(i + 1) => Some((1, 0)),
+        b'0'..=b'9' => {
+            let digits = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+            (digits <= 9 && matches!(b.get(i + digits), Some(b'.' | b')')) && blank(i + digits + 1)).then_some((digits + 1, digits))
+        }
+        _ => None,
+    }
+}
+
+fn cap_line(line: &str) -> Option<String> {
+    let b = line.as_bytes();
+    let (mut i, mut depth, mut done) = (0, 0, 0);
+    let mut out = String::new();
+    let mut changed = false;
+    loop {
+        let ws = i;
+        while i < b.len() && (b[i] == b' ' || b[i] == b'\t') {
+            i += 1;
+        }
+        let Some((len, esc)) = marker_at(b, i) else { break };
+        if i - ws > MAX_INDENT {
+            out.push_str(&line[done..ws + MAX_INDENT]);
+            done = i;
+            changed = true;
+        }
+        depth += 1;
+        if depth > MAX_NESTING {
+            out.push_str(&line[done..i + esc]);
+            out.push('\\');
+            done = i + esc;
+            changed = true;
+            break;
+        }
+        i += len;
+    }
+    changed.then(|| {
+        out.push_str(&line[done..]);
+        out
+    })
+}
+
+/// Bound how deep one line can nest containers. Pathological input (100 000 `>` in a row) otherwise
+/// costs minutes of parsing; with `panic = "abort"` a stack overflow would end the session.
+/// Newlines are untouched, so source lines stay true.
+pub fn limit_nesting(text: &str) -> std::borrow::Cow<'_, str> {
+    let mut out: Option<String> = None;
+    let mut copied = 0;
+    let mut pos = 0;
+    for line in text.split_inclusive('\n') {
+        if let Some(fixed) = cap_line(line) {
+            let o = out.get_or_insert_with(|| String::with_capacity(text.len()));
+            o.push_str(&text[copied..pos]);
+            o.push_str(&fixed);
+            copied = pos + line.len();
+        }
+        pos += line.len();
+    }
+    match out {
+        Some(mut o) => {
+            o.push_str(&text[copied..]);
+            o.into()
+        }
+        None => text.into(),
+    }
+}
+
+/// Element depth past which raw HTML is not passed on: deeply nested markup makes the sanitiser's parser crawl.
+const MAX_HTML_DEPTH: usize = 600;
+
+/// Deepest element nesting in `html`, counted from its tags (an upper-bound estimate, linear time).
+fn html_depth(html: &str) -> usize {
+    const VOID: [&str; 14] = ["br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed", "source", "track", "wbr", "param"];
+    let b = html.as_bytes();
+    let (mut depth, mut max, mut i) = (0usize, 0usize, 0usize);
+    while let Some(off) = b[i..].iter().position(|&c| c == b'<') {
+        i += off + 1;
+        match b.get(i) {
+            Some(b'/') => depth = depth.saturating_sub(1),
+            Some(c) if c.is_ascii_alphabetic() => {
+                let end = b[i..].iter().position(|&c| !c.is_ascii_alphanumeric()).map_or(b.len(), |n| i + n);
+                let name = html[i..end].to_ascii_lowercase();
+                let close = b[end..].iter().position(|&c| c == b'>').map_or(b.len(), |n| end + n);
+                if !VOID.contains(&name.as_str()) && b.get(close.wrapping_sub(1)) != Some(&b'/') {
+                    depth += 1;
+                    max = max.max(depth);
+                }
+            }
+            _ => {}
+        }
+    }
+    max
+}
+
 /// Render `text` to sanitised HTML and collect the outline, in one pass over the document.
 pub fn render(text: &str, opts: &RenderOpts) -> RenderOut {
     let (front_matter, body) = if opts.front_matter { split_front_matter(text) } else { (None, text.to_owned()) };
-    let options = comrak_options(opts);
+    let mut options = comrak_options(opts);
     let arena = Arena::new();
+    let body = limit_nesting(&body);
     let root = parse_document(&arena, &body, &options);
 
     let mut headings = Vec::new();
@@ -202,6 +306,12 @@ pub fn render(text: &str, opts: &RenderOpts) -> RenderOut {
     let mut raw = String::with_capacity(body.len() * 2);
     // Writing to a String cannot fail.
     let _ = comrak::format_html(root, &options, &mut raw);
+    if html_depth(&raw) > MAX_HTML_DEPTH {
+        // Raw HTML this deep is an attack or an accident; keep the Markdown and leave the HTML out.
+        options.render.r#unsafe = false;
+        raw.clear();
+        let _ = comrak::format_html(root, &options, &mut raw);
+    }
     let html = sanitize_html(&raw);
     RenderOut { html, headings, has_math, has_mermaid, front_matter }
 }
@@ -239,7 +349,7 @@ mod tests {
         assert_eq!(out.headings[1].level, 2);
         assert_eq!(out.headings[1].line, 3);
         assert_eq!(out.headings[4].text, "code & em");
-        assert!(out.html.contains("id=\"intro\"") && out.html.contains("id=\"intro-1\"") && out.html.contains("id=\"intro-2\""), "{}", out.html);
+        assert!(out.html.contains("id=\"user-content-intro\"") && out.html.contains("id=\"user-content-intro-1\"") && out.html.contains("id=\"user-content-intro-2\""), "{}", out.html);
     }
 
     #[test]
@@ -360,5 +470,63 @@ mod tests {
         if d100.as_millis() > 150 {
             eprintln!("WARNING: 100 KB render exceeded the 150 ms budget (expected in unoptimised builds)");
         }
+    }
+
+    /// Render on a thread with the stack size of a Tokio blocking thread (2 MiB).
+    fn render_small_stack(text: String) -> RenderOut {
+        std::thread::Builder::new().stack_size(2 * 1024 * 1024).spawn(move || render(&text, &RenderOpts::default())).unwrap().join().unwrap()
+    }
+
+    #[test]
+    fn pathological_nesting_does_not_crash() {
+        let n = 100_000;
+        let cases: Vec<(&str, String)> = vec![
+            ("blockquotes", ">".repeat(n)),
+            ("spaced blockquotes", "> ".repeat(n)),
+            ("divs", "<div>".repeat(n)),
+            ("list items", (0..50_000).map(|i| format!("{}- x\n", " ".repeat(i.min(2000)))).collect()),
+            ("nested bullets", "- ".repeat(50_000)),
+            ("brackets", "[".repeat(n)),
+            ("emphasis", "*a ".repeat(n)),
+            ("link parens", "[a](".repeat(n / 4)),
+        ];
+        for (name, text) in cases {
+            eprintln!("start {name}");
+            let t = std::time::Instant::now();
+            let out = render_small_stack(text);
+            eprintln!("{name}: ok in {:?}, {} bytes", t.elapsed(), out.html.len());
+        }
+    }
+
+    #[test]
+    fn ids_get_the_user_content_prefix() {
+        let out = r("# Intro\n\n[go](#intro)\n\n<a id=\"app\"></a>\n\nNote[^1]\n\n[^1]: n\n");
+        assert!(out.html.contains("id=\"user-content-intro\""), "{}", out.html);
+        assert!(out.html.contains("href=\"#user-content-intro\""), "{}", out.html);
+        assert!(out.html.contains("id=\"user-content-app\""), "{}", out.html);
+        assert!(out.html.contains("href=\"#user-content-fn-1\"") && out.html.contains("id=\"user-content-fn-1\""), "{}", out.html);
+        assert_eq!(out.headings[0].slug, "intro");
+    }
+
+    #[test]
+    fn nesting_limit_only_touches_extreme_lines() {
+        let normal = "> quote\n> > deeper\n\n- a\n  - b\n    1. c\n\n1) x\n";
+        assert!(matches!(limit_nesting(normal), std::borrow::Cow::Borrowed(_)));
+        let deep = format!("{}x\nnext\n", "> ".repeat(150));
+        let capped = limit_nesting(&deep);
+        assert_eq!(capped.matches('\n').count(), 2);
+        assert_eq!(capped.matches('\\').count(), 1);
+        assert!(capped.starts_with(&"> ".repeat(100)));
+        assert!(capped.contains("\\>") && capped.ends_with("next\n"));
+        let wide = format!("{}- x\n", " ".repeat(5000));
+        assert!(limit_nesting(&wide).len() < 300);
+    }
+
+    #[test]
+    fn very_deep_raw_html_is_left_out_but_the_text_stays() {
+        let out = r(&format!("hello\n\n{}", "<div>".repeat(700)));
+        assert!(out.html.contains("hello") && !out.html.contains("<div"), "{}", out.html.len());
+        let ok = r(&format!("{}text{}", "<div>".repeat(50), "</div>".repeat(50)));
+        assert!(ok.html.contains("text") && ok.html.contains("<div"));
     }
 }

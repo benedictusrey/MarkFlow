@@ -2350,6 +2350,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tempfile",
  "thiserror 2.0.21",
+ "url",
  "windows-sys 0.61.2",
 ]
 

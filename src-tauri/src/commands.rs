@@ -130,20 +130,29 @@ pub fn grant_asset_dir(app: &tauri::AppHandle, file: &std::path::Path) {
 }
 
 /// Schemes a link in a document may open outside the app.
-pub fn external_url_ok(url: &str) -> bool {
+pub fn external_url(url: &str) -> Option<String> {
     let u = url.trim();
-    let lower = u.to_ascii_lowercase();
-    !u.chars().any(char::is_control) && ["http://", "https://", "mailto:"].iter().any(|s| lower.starts_with(s))
+    if u.chars().any(char::is_control) {
+        return None;
+    }
+    let parsed = url::Url::parse(u).ok()?;
+    let ok = match parsed.scheme() {
+        "http" | "https" => parsed.host_str().is_some_and(|h| !h.is_empty()),
+        "mailto" => true,
+        _ => false,
+    };
+    // The string that was checked is the string that gets opened.
+    ok.then(|| parsed.into())
 }
 
 /// Open a link from the preview in the default browser or mail client, after re-checking its scheme.
 #[tauri::command]
 pub fn open_external(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    if !external_url_ok(&url) {
+    let Some(checked) = external_url(&url) else {
         return Err("This kind of link cannot be opened.".into());
-    }
+    };
     use tauri_plugin_opener::OpenerExt;
-    app.opener().open_url(url.trim(), None::<&str>).map_err(|e| e.to_string())
+    app.opener().open_url(checked, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Files named on the command line when the app was launched.
@@ -158,11 +167,13 @@ mod tests {
 
     #[test]
     fn external_scheme_allow_list() {
-        assert!(external_url_ok("https://example.com/a?b=1"));
-        assert!(external_url_ok("HTTP://example.com"));
-        assert!(external_url_ok("mailto:a@b.co"));
-        for bad in ["javascript:alert(1)", "file:///c:/x", "data:text/html,x", "vbscript:x", "ftp://x", "ms-settings:", "\\\\host\\share", "https://x\n.com", ""] {
-            assert!(!external_url_ok(bad), "{bad}");
+        assert!(external_url("https://example.com/a?b=1").is_some());
+        assert_eq!(external_url("HTTPS://x.y").as_deref(), Some("https://x.y/"));
+        assert_eq!(external_url("  https://x.y/a  ").as_deref(), Some("https://x.y/a"));
+        assert_eq!(external_url("mailto:a@b.c").as_deref(), Some("mailto:a@b.c"));
+        assert!(external_url("HTTP://example.com").is_some());
+        for bad in ["https://", "http:///", "https:", "custom://x", "file:x", "javascript:alert(1)", "file:///c:/x", "data:text/html,x", "vbscript:x", "ftp://x", "ms-settings:", "\\\\host\\share", "https://x\n.com", ""] {
+            assert!(external_url(bad).is_none(), "{bad}");
         }
     }
 

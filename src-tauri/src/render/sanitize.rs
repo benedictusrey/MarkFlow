@@ -24,6 +24,9 @@ fn class_ok(tag: &str, class: &str) -> bool {
     }
 }
 
+/// Every id from the document is namespaced so it cannot shadow the app's own elements or globals.
+const ID_PREFIX: &str = "user-content-";
+
 fn builder() -> &'static Builder<'static> {
     static B: OnceLock<Builder<'static>> = OnceLock::new();
     B.get_or_init(|| {
@@ -57,6 +60,10 @@ fn builder() -> &'static Builder<'static> {
                     (!kept.is_empty()).then(|| Cow::Owned(kept.join(" ")))
                 }
                 "href" | "src" => {
+                    // In-document links follow the prefixed ids below.
+                    if attr == "href" && value.len() > 1 && value.starts_with('#') {
+                        return Some(Cow::Owned(format!("#{ID_PREFIX}{}", &value[1..])));
+                    }
                     let v = value.trim_start();
                     let is_data = v.len() >= 5 && v[..5].eq_ignore_ascii_case("data:");
                     if !is_data {
@@ -71,7 +78,7 @@ fn builder() -> &'static Builder<'static> {
                 "type" if tag == "input" => (value == "checkbox").then(|| Cow::Borrowed(value)),
                 "align" => matches!(value, "left" | "center" | "right").then(|| Cow::Borrowed(value)),
                 "width" | "height" => (!value.is_empty() && value.len() < 8 && value.chars().all(|c| c.is_ascii_digit())).then(|| Cow::Borrowed(value)),
-                "id" => (value.len() < 256 && !value.chars().any(char::is_whitespace)).then(|| Cow::Borrowed(value)),
+                "id" => (value.len() < 256 && !value.chars().any(char::is_whitespace)).then(|| Cow::Owned(format!("{ID_PREFIX}{value}"))),
                 "data-math-style" => matches!(value, "inline" | "display").then(|| Cow::Borrowed(value)),
                 _ => Some(Cow::Borrowed(value)),
             }

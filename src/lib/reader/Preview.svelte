@@ -33,6 +33,7 @@
 
   async function run(markdown: string, docPath: string | null): Promise<void> {
     const mine = ++seq;
+    const forDoc = sourceId;
     let out;
     try {
       out = await renderMarkdown(markdown);
@@ -40,20 +41,25 @@
       return; // keep what is on screen
     }
     // A newer request has been made (or the preview is gone): this answer is stale.
-    if (mine !== seq || !alive) return;
+    if (mine !== seq || !alive || forDoc !== sourceId) return;
     patchPreview(body, prepareHtml(out, dirOf(docPath)));
-    await enhance(body, out, () => mine === seq && alive);
+    await enhance(body, out, () => mine === seq && alive && forDoc === sourceId);
   }
 
   $effect(() => {
     const md = source;
     const p = sourcePath;
     const id = sourceId;
+    // Anything still in flight belongs to the previous text or document.
+    seq++;
     // First paint and a switch to another document do not wait; typing does.
     const delay = id === shownId ? RENDER_DELAY_MS : 0;
     shownId = id;
     const timer = setTimeout(() => void run(md, p), delay);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      seq++;
+    };
   });
 
   onDestroy(() => {

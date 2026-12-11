@@ -90,6 +90,39 @@ describe('Preview', () => {
     expect(body().textContent).toBe('new');
   });
 
+  it('does not patch a response for the previous document into the new one', async () => {
+    vi.useFakeTimers();
+    const pending: Array<(o: RenderOut) => void> = [];
+    h.render.mockImplementation(() => new Promise<RenderOut>((r) => pending.push(r)));
+    const { rerender } = render(Preview, { text: 'a', path: null, docId: 'A' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pending).toHaveLength(1);
+    // Switch to B, and let A's answer land before B's own render has started.
+    await rerender({ text: 'other', path: null, docId: 'B' });
+    pending[0]!(out('<p>stale A</p>'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(body().textContent).toBe('');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pending).toHaveLength(2);
+    pending[1]!(out('<p>B text</p>'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(body().textContent).toBe('B text');
+  });
+
+  it('a text change invalidates the render already in flight', async () => {
+    vi.useFakeTimers();
+    const pending: Array<(o: RenderOut) => void> = [];
+    h.render.mockImplementation(() => new Promise<RenderOut>((r) => pending.push(r)));
+    const { rerender } = render(Preview, { text: 'a', path: null, docId: 'A' });
+    await vi.advanceTimersByTimeAsync(0);
+    await rerender({ text: 'b', path: null, docId: 'A' });
+    // The old request answers before the 150 ms pause is over.
+    pending[0]!(out('<p>old</p>'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(body().textContent).toBe('');
+  });
+
   it('switching document renders immediately', async () => {
     vi.useFakeTimers();
     h.render.mockImplementation(async (t: string) => out(`<p>${t}</p>`));
