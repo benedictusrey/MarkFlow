@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Launches an exe, waits, and reports the private memory of its whole process tree
+  Launches an exe, waits, and reports the summed private working set of its whole process tree
   (including WebView2 children). Exits 1 if above -BudgetMb.
 #>
 param(
@@ -35,21 +35,22 @@ try {
   Start-Sleep -Seconds $Seconds
   if ($proc.HasExited) { throw "Process exited early with code $($proc.ExitCode)" }
 
-  $totalBytes = 0
+  $totalCommitted = 0
   $totalWsPrivate = 0
   foreach ($id in Get-Descendants $proc.Id) {
     $p = Get-Process -Id $id -ErrorAction SilentlyContinue
     if ($p) {
       $perf = Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess = $($p.Id)" -ErrorAction SilentlyContinue
-      if ($perf) { $totalWsPrivate += $perf.WorkingSetPrivate }
-      $mb = [math]::Round($p.PrivateMemorySize64 / 1MB, 1)
-      Write-Host ("  {0,-24} pid {1,-6} {2,8} MB" -f $p.ProcessName, $p.Id, $mb)
-      $totalBytes += $p.PrivateMemorySize64
+      $ws = 0
+      if ($perf) { $ws = [double]$perf.WorkingSetPrivate }
+      $totalWsPrivate += $ws
+      $totalCommitted += $p.PrivateMemorySize64
+      Write-Host ("  {0,-24} pid {1,-6} {2,8} MB private working set" -f $p.ProcessName, $p.Id, [math]::Round($ws / 1MB, 1))
     }
   }
-  $totalMb = [math]::Round($totalBytes / 1MB, 1)
-  Write-Host "Total private memory: $totalMb MB"
-  Write-Host ("(informational) Total private working set: {0} MB" -f [math]::Round($totalWsPrivate / 1MB, 1))
+  $totalMb = [math]::Round($totalWsPrivate / 1MB, 1)
+  Write-Host "Total private working set: $totalMb MB"
+  Write-Host ("(informational) Total private memory (committed, PrivateMemorySize64): {0} MB" -f [math]::Round($totalCommitted / 1MB, 1))
 }
 finally {
   if ($proc) { & taskkill.exe /PID $proc.Id /T /F | Out-Null }

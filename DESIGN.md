@@ -105,14 +105,11 @@ no jokes in errors.
 
 ### 2026-12-11: empty shell RAM baseline
 
-Release build of the Task 1 shell (`npm run ram`, 10 s after launch, `scripts/measure-ram.ps1`), WebView2 158.0.4370.61,
-Windows 11, process tree of `markflow.exe` plus six `msedgewebview2.exe` children.
+Release build of the Task 1 shell (`npm run ram -- -BudgetMb 120`, 10 s after launch, `scripts/measure-ram.ps1`),
+WebView2 158.0.4370.61, Windows 11, process tree of `markflow.exe` plus six `msedgewebview2.exe` children.
 
 | Metric | Result |
 |---|---|
-| Total private memory (`PrivateMemorySize64`, the gated figure) | 176.5 to 205 MB over two runs |
-| Total private working set (`WorkingSetPrivate`, informational) | 82.1 MB |
-| Budget gate used in Task 1 | 120 MB on private memory: **fails** (see report) |
-
-`PrivateMemorySize64` is committed private bytes, which includes WebView2's reserved GPU and renderer commit, so
-it reads about 2x the true private working set. The budget metric needs a decision before later tasks rely on it.
+| Total private working set (`WorkingSetPrivate`, the gated figure, per A2) | 70.5 MB (82.1 MB in an earlier run) |
+| Total private memory (committed, `PrivateMemorySize64`, reference only) | 153.3 MB (176.5 to 205 MB in earlier runs) |
+| Budget | 120 MB on private working set: passes |
