@@ -1,5 +1,6 @@
 //! The opened folder: a lazy tree, a quick-open index, folder search and the file operations of the Explorer.
 //! Every command works from the root that `workspace_open` recorded and refuses any path that resolves outside it.
+pub mod complete;
 pub mod confine;
 pub mod index;
 pub mod ops;

@@ -103,6 +103,8 @@ pub fn run() {
             workspace::index::workspace_list,
             workspace::index::workspace_index,
             workspace::index::workspace_headings,
+            workspace::complete::complete_paths,
+            workspace::complete::complete_front_matter_keys,
             workspace::search::workspace_search,
             workspace::ops::workspace_create,
             workspace::ops::workspace_rename,
