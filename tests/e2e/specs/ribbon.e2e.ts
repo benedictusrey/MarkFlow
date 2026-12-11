@@ -42,6 +42,20 @@ describe('ribbon', () => {
     await expect($('.ribbon [role="toolbar"]')).toExist();
   });
 
+  it('a click at the bottom edge of a stacked small button lands on that button', async () => {
+    const hits = await browser.execute(() => {
+      const out: Array<[string | undefined, string | undefined]> = [];
+      for (const el of document.querySelectorAll<HTMLElement>('.ribbon [data-group="text"] .btn.small')) {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.bottom - 1.5)?.closest<HTMLElement>('[data-cmd]');
+        out.push([el.dataset.cmd, hit?.dataset.cmd]);
+      }
+      return out;
+    });
+    expect(hits.length).toBeGreaterThan(2);
+    for (const [want, got] of hits) expect(got).toBe(want);
+  });
+
   it('Alt, H, B makes the selection bold', async () => {
     await docArea().click();
     await chord('Control', 'Home');

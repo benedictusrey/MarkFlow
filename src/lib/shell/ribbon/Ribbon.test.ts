@@ -1,5 +1,6 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { readFileSync } from 'node:fs';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerEditCommands } from '../../commands/builtin/edit';
@@ -536,5 +537,14 @@ describe('KeyTips', () => {
     await tapAlt();
     expect(tips()).toEqual([]);
     leave();
+  });
+});
+
+describe('hit areas', () => {
+  it('never lets a small button reach into the one above or below it', () => {
+    const css = readFileSync('src/lib/shell/ribbon/RibbonItem.svelte', 'utf8');
+    expect(css).not.toMatch(/inset-block:\s*-/);
+    expect(css).not.toMatch(/(top|bottom|inset-block-start|inset-block-end):\s*-\d/);
+    expect(css).not.toMatch(/\.btn\.small::after/);
   });
 });

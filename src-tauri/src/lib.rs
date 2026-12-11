@@ -10,7 +10,7 @@ pub mod workspace;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // Registered first: a second launch hands its file arguments to the running window and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             use tauri::{Emitter, Manager};
@@ -20,12 +20,18 @@ pub fn run() {
                 let _ = w.set_focus();
             }
             let _ = app.emit("app://open-paths", paths);
-        }))
+        }));
+    // Remembers the window's size and place in the real config folder; runs that isolate their data skip it.
+    let builder = if window_state_enabled(test_base().is_some()) {
+        builder.plugin(tauri_plugin_window_state::Builder::default().build())
+    } else {
+        builder
+    };
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         // Only the Snap Layouts helper is used (the title bar and its buttons are drawn by the app).
         .plugin(tauri_plugin_decorum::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             use tauri::Manager;
             use tauri::Emitter;
@@ -120,6 +126,11 @@ fn test_base() -> Option<std::path::PathBuf> {
     }
 }
 
+/// Window state is remembered unless the run keeps its data somewhere else (tests).
+fn window_state_enabled(isolated: bool) -> bool {
+    !isolated
+}
+
 fn base_from(var: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
     var.filter(|v| !v.is_empty()).map(|v| std::path::PathBuf::from(v).join("MarkFlow"))
 }
@@ -147,6 +158,12 @@ mod tests {
     #[test]
     fn crate_builds() {
         assert_eq!(env!("CARGO_PKG_NAME"), "markflow");
+    }
+
+    #[test]
+    fn window_state_is_skipped_for_isolated_runs() {
+        assert!(super::window_state_enabled(false));
+        assert!(!super::window_state_enabled(true));
     }
 
     #[test]
