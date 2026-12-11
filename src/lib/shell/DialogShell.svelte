@@ -1,6 +1,7 @@
 <script lang="ts">
   // Modal frame: role=dialog, focus trapped, focus restored on close. Esc cancels, Enter confirms.
   import { onMount, type Snippet } from 'svelte';
+  import { enterModal } from '../state/modal';
 
   interface Props {
     title: string;
@@ -15,44 +16,71 @@
 
   const focusables = () =>
     [...box.querySelectorAll<HTMLElement>('button, input, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.hasAttribute('disabled'));
+  // Save is the default button: it is marked and gets the initial focus.
+  const focusDefault = () => (box.querySelector<HTMLElement>('[data-default]') ?? focusables()[0])?.focus();
 
   onMount(() => {
     const before = document.activeElement as HTMLElement | null;
-    // Save is the default button: it is marked and gets the initial focus.
-    (box.querySelector<HTMLElement>('[data-default]') ?? focusables()[0])?.focus();
-    return () => before?.focus();
+    const leave = enterModal();
+    focusDefault();
+
+    // The window handler (capture) keeps Esc, Enter and Tab working wherever focus has wandered.
+    const onkey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        oncancel();
+      } else if (e.key === 'Enter') {
+        const target = e.target as HTMLElement;
+        // A focused button keeps its own Enter behaviour.
+        if (box.contains(target) && target.tagName === 'BUTTON') return;
+        e.preventDefault();
+        e.stopPropagation();
+        onconfirm();
+      } else if (e.key === 'Tab') {
+        const items = focusables();
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (!first || !last) return;
+        const at = document.activeElement;
+        if (!box.contains(at)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && at === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && at === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    const onfocusout = (e: FocusEvent) => {
+      if (!e.relatedTarget) queueMicrotask(() => box && !box.contains(document.activeElement) && focusDefault());
+    };
+    window.addEventListener('keydown', onkey, true);
+    document.addEventListener('focusout', onfocusout);
+    return () => {
+      window.removeEventListener('keydown', onkey, true);
+      document.removeEventListener('focusout', onfocusout);
+      leave();
+      // The page behind may still be inert for this tick.
+      queueMicrotask(() => before?.focus());
+    };
   });
 
-  function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
+  // A click on the scrim must not take focus away from the dialog.
+  const onbackdropdown = (e: MouseEvent) => {
+    if (e.target === e.currentTarget) {
       e.preventDefault();
-      oncancel();
-    } else if (e.key === 'Enter') {
-      const target = e.target as HTMLElement;
-      // A focused button or checkbox keeps its own Enter/Space behaviour, except that Enter on a
-      // checkbox confirms the default action.
-      if (target.tagName === 'BUTTON') return;
-      e.preventDefault();
-      onconfirm();
-    } else if (e.key === 'Tab') {
-      const items = focusables();
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (!first || !last) return;
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
+      focusDefault();
     }
-  }
+  };
 </script>
 
-<div class="backdrop">
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div bind:this={box} class="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabindex="-1" {onkeydown}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="backdrop" onmousedown={onbackdropdown}>
+  <div bind:this={box} class="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabindex="-1">
     <h2 id={titleId}>{title}</h2>
     {@render children()}
   </div>
@@ -65,7 +93,7 @@
     z-index: 100;
     display: grid;
     place-items: center;
-    background: rgb(0 0 0 / 0.4);
+    background: var(--scrim);
     animation: fade-in var(--motion-fade) var(--ease-enter);
   }
   .dialog {

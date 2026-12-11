@@ -18,6 +18,7 @@
   --brand-violet: #9b6bde;
 
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
+  --scrim: rgb(4 8 16 / 0.55);
 }
 
 [data-theme='dawn'] {
@@ -37,6 +38,7 @@
   --brand-violet: #7a4fc4;
 
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
+  --scrim: rgb(16 24 40 / 0.32);
 }
 
 :root {

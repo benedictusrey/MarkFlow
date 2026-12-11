@@ -41,7 +41,7 @@
   const promptDoc = $derived(documents.prompt ? documents.list.find((d) => d.id === documents.prompt!.docId) : undefined);
 </script>
 
-<div class="app">
+<div class="app" inert={documents.prompt !== null || documents.quit !== null}>
   <DocTabs />
   {#if documents.bar}
     <InlineBar tone={documents.bar.tone} message={documents.bar.message} actions={barActions} />

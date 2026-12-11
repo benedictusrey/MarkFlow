@@ -63,6 +63,8 @@ class Documents {
   folder: string | null = $state(null);
 
   #seq = 0;
+  #redirtied = false;
+  #quitting: Promise<boolean> | null = null;
   #promptDone: ((a: PromptAnswer) => void) | null = null;
   #quitDone: ((a: PromptAnswer, ids: string[]) => void) | null = null;
 
@@ -252,6 +254,7 @@ class Documents {
     if (!info) return false;
     doc.savedText = text;
     doc.mtime = info.mtime;
+    if (this.bar?.docId === doc.id) this.bar = null;
     void this.#recent(doc.path, 'file');
     return true;
   }
@@ -264,11 +267,20 @@ class Documents {
     return (doc.path && dirname(doc.path)) || this.folder;
   }
 
+  /** True (with an error bar) when `path` is the file of a different open tab. */
+  #blockedByOtherTab(id: string, path: string): boolean {
+    const other = this.list.find((d) => d.id !== id && d.path !== null && samePath(d.path, path));
+    if (!other) return false;
+    this.bar = { tone: 'error', message: t('bar.openElsewhere', { name: other.name }) };
+    return true;
+  }
+
   async saveAs(id: string): Promise<boolean> {
     const doc = this.list.find((d) => d.id === id);
     if (!doc) return false;
     const path = await dialogSave(this.#defaultName(doc), this.#defaultDir(doc));
     if (!path) return false;
+    if (this.#blockedByOtherTab(id, path)) return false;
     // A lossy file would write U+FFFD over its odd bytes in its old encoding; the copy is plain UTF-8.
     const [encoding, bom] = doc.lossy ? ['utf-8', false] : [doc.encoding, doc.bom];
     const text = doc.text;
@@ -291,6 +303,7 @@ class Documents {
     if (!doc) return false;
     const path = await dialogSave(this.#defaultName(doc), this.#defaultDir(doc));
     if (!path) return false;
+    if (this.#blockedByOtherTab(id, path)) return false;
     const [encoding, bom] = doc.lossy ? ['utf-8', false] : [doc.encoding, doc.bom];
     return (await this.#write(doc, path, encoding, bom)) !== null;
   }
@@ -356,7 +369,14 @@ class Documents {
     if (this.isDirty(id)) {
       const answer = await this.#ask({ kind: 'close', docId: id });
       if (answer === 'cancel') return false;
-      if (answer === 'save' && !(await this.save(id))) return false;
+      if (answer === 'save') {
+        if (!(await this.save(id))) return false;
+        // Edited while the save was in flight: keep the tab.
+        if (this.isDirty(id)) {
+          this.#redirtied = true;
+          return false;
+        }
+      }
     }
     this.discard(id);
     return true;
@@ -373,12 +393,21 @@ class Documents {
   }
 
   /** Ask what to do with unsaved work before the app exits. True when it may exit. */
-  async requestQuit(): Promise<boolean> {
+  requestQuit(): Promise<boolean> {
+    this.#quitting ??= this.#runQuit().finally(() => (this.#quitting = null));
+    return this.#quitting;
+  }
+
+  async #runQuit(): Promise<boolean> {
     const dirty = this.dirtyDocs;
     if (dirty.length === 0) return true;
     if (dirty.length === 1) {
       this.activeId = dirty[0]!.id;
-      return this.close(dirty[0]!.id);
+      this.#redirtied = false;
+      const closed = await this.close(dirty[0]!.id);
+      // Edited during the save: ask again about that document.
+      if (!closed && this.#redirtied) return this.#runQuit();
+      return closed;
     }
     const prompt: QuitPrompt = { docs: dirty.map((d) => ({ id: d.id, name: d.name })) };
     const [answer, ids] = await new Promise<[PromptAnswer, string[]]>((resolve) => {
@@ -395,6 +424,7 @@ class Documents {
       this.activeId = id;
       if (!(await this.save(id))) return false;
     }
+    if (ids.some((id) => this.isDirty(id))) return this.#runQuit();
     return true;
   }
 

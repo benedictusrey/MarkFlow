@@ -32,6 +32,7 @@
   "bar.saveAs": "Save as…",
   "bar.saveFailed": "Couldn't save {name}: {reason}. Save a copy somewhere else?",
   "bar.lossy": "This file contains bytes that can't be saved back exactly. Save a copy to keep the original untouched.",
+  "bar.openElsewhere": "{name} is open in another tab. Close it first or choose another name.",
   "bar.notFound": "Couldn't find {path}",
   "bar.openFailed": "Couldn't open {name}: {reason}.",
   "reason.ReadOnly": "the file is read-only",

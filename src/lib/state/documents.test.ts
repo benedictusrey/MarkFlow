@@ -272,3 +272,96 @@ describe('documents store', () => {
     expect(await quitting).toBe(false);
   });
 });
+
+describe('save targets and in-flight edits', () => {
+  it('Save as onto a path open in another tab writes nothing and shows an error', async () => {
+    files['C:/n/a.md'] = { text: 'a' };
+    files['C:/n/b.md'] = { text: 'b' };
+    const a = (await documents.open('C:/n/a.md'))!;
+    await documents.open('C:/n/b.md');
+    saveDialogAnswers = ['c:\\n\\B.md'];
+    expect(await documents.saveAs(a)).toBe(false);
+    expect(calls.saves).toEqual([]);
+    expect(documents.bar?.tone).toBe('error');
+    expect(documents.bar?.message).toBe('b.md is open in another tab. Close it first or choose another name.');
+    expect(documents.list.find((d) => d.id === a)!.path).toBe('C:/n/a.md');
+  });
+
+  it('Save a copy onto a path open in another tab writes nothing; onto its own path it saves', async () => {
+    files['C:/n/a.md'] = { text: 'a' };
+    files['C:/n/b.md'] = { text: 'b' };
+    const a = (await documents.open('C:/n/a.md'))!;
+    await documents.open('C:/n/b.md');
+    saveDialogAnswers = ['C:/n/b.md', 'C:/n/a.md'];
+    expect(await documents.saveCopy(a)).toBe(false);
+    expect(calls.saves).toEqual([]);
+    expect(await documents.saveAs(a)).toBe(true);
+    expect(calls.saves.map((s) => s.path)).toEqual(['C:/n/a.md']);
+  });
+
+  it('an edit made while a close-save is in flight keeps the tab open and dirty', async () => {
+    files['C:/n/a.md'] = { text: 'a' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    documents.setText(id, 'b');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const saving = new Promise<void>((r) => (started = r));
+    mockIPC(async (cmd, args) => {
+      if (cmd === 'doc_save') {
+        started();
+        await gate;
+        return { mtime: 3, size: 1 };
+      }
+      return cmd === 'recent_add' ? null : (args as unknown);
+    });
+    const closing = documents.close(id);
+    documents.answerPrompt('save');
+    await saving;
+    documents.setText(id, 'b plus more');
+    release();
+    expect(await closing).toBe(false);
+    expect(documents.list.some((d) => d.id === id)).toBe(true);
+    expect(documents.isDirty(id)).toBe(true);
+  });
+
+  it('quit asks again when the document was edited during its save', async () => {
+    files['C:/n/a.md'] = { text: 'a' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    documents.setText(id, 'b');
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const saving = new Promise<void>((r) => (started = r));
+    mockIPC(async (cmd) => {
+      if (cmd === 'doc_save') {
+        started();
+        await gate;
+        return { mtime: 3, size: 1 };
+      }
+      return null;
+    });
+    const quitting = documents.requestQuit();
+    expect(documents.requestQuit()).toBe(quitting);
+    documents.answerPrompt('save');
+    await saving;
+    documents.setText(id, 'c');
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(documents.prompt).toMatchObject({ kind: 'close', docId: id });
+    documents.answerPrompt('cancel');
+    expect(await quitting).toBe(false);
+  });
+
+  it('a successful save clears that document\'s stale error bar', async () => {
+    files['C:/n/a.md'] = { text: 'a' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    documents.setText(id, 'b');
+    saveError = { kind: 'ReadOnly', message: 'x' };
+    await documents.save(id);
+    expect(documents.bar).not.toBeNull();
+    saveError = null;
+    await documents.save(id);
+    expect(documents.bar).toBeNull();
+  });
+});

@@ -1,3 +1,4 @@
+import { isModalOpen } from '../state/modal';
 import { all, execute, get, getContext } from './registry';
 
 type Platform = 'win' | 'mac';
@@ -123,7 +124,7 @@ export function formatKeys(keys: string[], platform: Platform): string {
 export function bindKeys(target: HTMLElement | Window): () => void {
   const handler = (ev: Event): void => {
     const e = ev as KeyboardEvent;
-    if (e.defaultPrevented || e.isComposing) return;
+    if (e.defaultPrevented || e.isComposing || isModalOpen()) return;
     const { platform } = getContext();
     for (const cmd of all()) {
       for (const k of effectiveKeys(cmd.id)) {
