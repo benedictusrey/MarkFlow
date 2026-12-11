@@ -3,7 +3,7 @@ import { setKeyOverrides } from '../commands/keymap';
 
 export type RibbonMode = 'classic' | 'simplified' | 'autoHide';
 export type PreviewFont = 'sans' | 'serif';
-export type SidebarPanel = 'explorer' | 'outline' | 'search';
+export type SidebarPanel = 'explorer' | 'outline' | 'search' | 'review';
 export type Intensity = 'off' | 'quiet' | 'helpful';
 
 /** Mirrors the Rust `Settings` schema (src-tauri/src/settings.rs), version 1. */
@@ -24,7 +24,15 @@ export interface Settings {
     typewriter: boolean;
   };
   ui: { ribbonMode: RibbonMode; /** Quick Access Toolbar: command ids, in order. */ qat: string[]; /** One-time hints already shown. */ hintsSeen: string[]; sidebar: { open: boolean; panel: SidebarPanel }; /** Commands run from the palette, newest first (at most 20). */ recentCommands: string[] };
-  suggestions: { intensity: Intensity; spelling: boolean };
+  suggestions: {
+    intensity: Intensity;
+    /** The Review tab's Spelling switch; spelling shows only while this and `kinds.spelling` are both on. */
+    spelling: boolean;
+    /** Rules turned off everywhere (ids such as `hygiene.trailing-spaces`). */
+    disabledRules: string[];
+    /** Each kind of suggestion on or off; the intensity decides which may run at all. */
+    kinds: { spelling: boolean; style: boolean; hygiene: boolean; completions: boolean; ai: boolean };
+  };
   preview: { font: PreviewFont; /** Load http and https images in the preview and the editor. */ remoteImages: boolean };
   appearance: { /** Mica backdrop behind the title bar on Windows 11. */ mica: boolean; /** Show the Snap Layouts flyout when resting on the maximise button. */ snapHover: boolean };
   /** Shortcuts the user changed: command id to its chords; an empty list means no shortcut. */
@@ -39,7 +47,7 @@ export function defaultSettings(): Settings {
     theme: { id: 'dusk', followSystem: true },
     editor: { fontSize: 16, lineHeight: 1.65, readableWidth: true, wordWrap: true, lineNumbers: false, syntaxMarks: false, focusMode: false, typewriter: false },
     ui: { ribbonMode: 'classic', qat: ['file.save', 'edit.undo', 'edit.redo'], hintsSeen: [], sidebar: { open: false, panel: 'explorer' }, recentCommands: [] },
-    suggestions: { intensity: 'quiet', spelling: true },
+    suggestions: { intensity: 'quiet', spelling: true, disabledRules: [], kinds: { spelling: true, style: true, hygiene: true, completions: true, ai: true } },
     preview: { font: 'sans', remoteImages: true },
     appearance: { mica: true, snapHover: true },
     keys: { overrides: {} },

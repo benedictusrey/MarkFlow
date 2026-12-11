@@ -4,6 +4,8 @@ import { history, standardKeymap, undo, redo } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { Annotation, Compartment, EditorState, type Extension } from '@codemirror/state';
 import { drawSelection, EditorView, keymap, lineNumbers, type KeyBinding } from '@codemirror/view';
+import { suggestKeymap } from '../suggest/surfaces';
+import { diagnostics } from './diagnostics';
 import { alwaysMarks, liveStyle, refreshImages } from './liveStyle';
 import { markdownKeymap, renumberOnDelete } from './mdCommands';
 import { smartPaste } from './paste';
@@ -78,7 +80,8 @@ const historyKeys: KeyBinding[] = [
 ];
 
 /** Deliberately small: Enter, Backspace and Tab for lists and tables, then movement, deletion and history. */
-export const editorKeys: KeyBinding[] = [...markdownKeymap, ...standardKeymap, ...historyKeys];
+/** A visible suggestion gets Tab and Esc first; with none showing they fall through to indent and the rest. */
+export const editorKeys: KeyBinding[] = [...suggestKeymap, ...markdownKeymap, ...standardKeymap, ...historyKeys];
 
 /** Marks transactions that come from the store, so they are not echoed back to it. */
 const fromStore = Annotation.define<boolean>();
@@ -202,7 +205,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     }),
   ];
 
-  const makeState = (text: string): EditorState =>
+  const makeState = (text: string, id: string): EditorState =>
     EditorState.create({
       doc: text,
       extensions: [
@@ -212,10 +215,11 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
           largeFile: text.length > (opts.largeFileThreshold ?? LARGE_FILE),
           resolveImage: (src) => (opts.resolveImage ? opts.resolveImage(src) : src),
         }),
+        diagnostics({ docId: id, largeFile: text.length > (opts.largeFileThreshold ?? LARGE_FILE) }),
       ],
     });
 
-  const first = makeState(doc);
+  const first = makeState(doc, currentId);
   states.set(currentId, first);
   configVersion.set(currentId, version);
   const view = new EditorView({ state: first, parent });
@@ -272,7 +276,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
         scrolls.set(currentId, view.scrollDOM.scrollTop);
       }
       const known = states.get(id);
-      const state = known ? external(known, text) : makeState(text);
+      const state = known ? external(known, text) : makeState(text, id);
       currentId = id;
       view.setState(state);
       if ((configVersion.get(id) ?? -1) !== version) applyOptions();

@@ -113,6 +113,33 @@ export const editorTheme = EditorView.theme({
   '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--signal-amber) 30%, transparent)', outline: 'none' },
   '.cm-searchMatch-selected': { backgroundColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' },
 
+  // Suggestions: the underline says the kind (spelling coral and wavy, style teal and dotted, Markdown faint and dotted);
+  // the gutter mark and the lightbulb sit in the left margin without taking any width from the text.
+  '.mf-diag': { textDecorationLine: 'underline', textDecorationThickness: '1px', textUnderlineOffset: '0.22em' },
+  '.mf-diag-spelling': { textDecorationStyle: 'wavy', textDecorationColor: 'var(--signal-coral)' },
+  '.mf-diag-style': { textDecorationStyle: 'dotted', textDecorationColor: 'var(--signal-teal)' },
+  '.mf-diag-hygiene': { textDecorationStyle: 'dotted', textDecorationColor: 'color-mix(in srgb, var(--text-muted) 60%, transparent)' },
+  '.mf-diag-gutter': { inlineSize: '0', overflow: 'visible' },
+  '.mf-diag-gutter .cm-gutterElement': { position: 'relative', overflow: 'visible', padding: '0' },
+  '.mf-gutter-bar': { position: 'absolute', insetInlineStart: '6px', insetBlock: '3px', inlineSize: '2px', borderRadius: '1px' },
+  '.mf-gutter-spelling': { backgroundColor: 'var(--signal-coral)' },
+  '.mf-gutter-style': { backgroundColor: 'var(--signal-teal)' },
+  '.mf-gutter-hygiene': { backgroundColor: 'color-mix(in srgb, var(--text-muted) 60%, transparent)' },
+  '.mf-gutter-bulb': {
+    position: 'absolute',
+    insetInlineStart: '2px',
+    insetBlockStart: '50%',
+    display: 'grid',
+    placeItems: 'center',
+    inlineSize: '18px',
+    blockSize: '18px',
+    marginBlockStart: '-9px',
+    borderRadius: 'var(--radius-control)',
+    color: 'var(--accent)',
+    cursor: 'default',
+  },
+  '.mf-gutter-bulb:hover': { backgroundColor: 'var(--bg-elevated)' },
+
   // Focus mode, typewriter scrolling, and the style preview of the Styles gallery
   '.cm-md-dim': { opacity: '0.38' },
   '.cm-typewriter .cm-scroller': { paddingBottom: '50vh' },

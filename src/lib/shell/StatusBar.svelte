@@ -6,6 +6,7 @@
   import { execute, get, getContext, subscribe } from '../commands/registry';
   import { t } from '../i18n/t';
   import { documents } from '../state/documents.svelte';
+  import { review, startReview, suggestionsOff } from '../suggest/review.svelte';
   import { ui, type StatusMenu } from '../state/ui.svelte';
   import type { Eol } from '../ipc/api';
   import { encodingLabel, reopenChoices, sameChoice, saveChoices } from './encodings';
@@ -60,6 +61,13 @@
     const r = readingTime(stats.words);
     return r.kind === 'none' ? t('stats.readingNone') : r.kind === 'under' ? t('stats.readingUnder') : t('stats.readingMinutes', { n: r.minutes });
   });
+
+  // ---- Suggestions: the count in the Review pane --------------------------------------------------------
+
+  $effect(() => startReview());
+  const suggestionText = $derived(
+    suggestionsOff() ? t('suggest.status.off') : review.items.length === 0 ? t('suggest.status.none') : review.items.length === 1 ? t('suggest.status.one') : t('suggest.status.many', { count: number.format(review.items.length) }),
+  );
 
   // ---- Encoding and line ending ------------------------------------------------------------------------
 
@@ -151,6 +159,10 @@
   </button>
 
   <span class="plain" aria-label={t('status.flavourLabel')}>{t('status.flavour')}</span>
+
+  <button type="button" class="item" aria-label={t('suggest.status.label', { summary: suggestionText })} onclick={() => void execute('review.pane')}>
+    {suggestionText}
+  </button>
 
   <span class="grow"></span>
 

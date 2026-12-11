@@ -169,7 +169,7 @@ describe('what belongs to later tasks', () => {
   const later = [
     'view.themes', 'view.themeStudio', 'edit.copyRich',
     'file.print', 'export.html', 'export.pdf', 'export.docx',
-    'help.checkUpdates', 'help.reportIssue', 'review.pane', 'review.next', 'review.previous', 'review.fixAll',
+    'help.checkUpdates', 'help.reportIssue',
     'review.readability', 'review.outlineCheck', 'review.linkChecker', 'review.compareSnapshot', 'review.language', 'review.addToDictionary', 'review.compareSaved',
   ];
   it.each(later)('%s is registered, disabled, and says why', async (id) => {
@@ -193,7 +193,7 @@ describe('Review', () => {
   it('turns spelling on and off', async () => {
     expect(checked('review.spelling')).toBe(true);
     await execute('review.spelling');
-    expect(patches.at(-1)).toEqual({ suggestions: { spelling: false } });
+    expect(patches.at(-1)).toEqual({ suggestions: { spelling: false, kinds: { spelling: false } } });
     expect(checked('review.spelling')).toBe(false);
   });
 });
@@ -228,29 +228,17 @@ describe('Help', () => {
 });
 
 describe('non-portable syntax', () => {
-  it('shows the "Not supported on GitHub" hint once, then remembers', async () => {
+  it('inserts the syntax without a bar or a remembered hint: the note is a Markdown suggestion on the text', async () => {
     mount('word', 0, 4);
-    await execute('format.highlight');
-    expect(ed!.getText()).toBe('==word==');
-    expect(documents.bar?.message).toContain('Not supported on GitHub');
-    expect(patches.at(-1)).toEqual({ ui: { hintsSeen: ['nonPortable'] } });
-    settings.ui.hintsSeen = ['nonPortable'];
-    documents.bar = null;
-    ed!.view.dispatch({ selection: { anchor: 2 } });
-    await execute('format.superscript');
-    expect(documents.bar).toBeNull();
-    expect(ed!.getText()).toContain('^');
-  });
-  it('does not replace a bar that is already showing, and shows the hint at the next use', async () => {
-    mount('word', 0, 4);
-    documents.bar = { tone: 'error', message: 'Save failed' };
     const before = patches.length;
     await execute('format.highlight');
-    expect(documents.bar?.message).toBe('Save failed');
+    expect(ed!.getText()).toBe('==word==');
+    expect(documents.bar).toBeNull();
     expect(patches.length).toBe(before);
-    documents.bar = null;
-    await execute('format.highlight');
-    expect((documents.bar as unknown as { message?: string } | null)?.message ?? '').toContain('Not supported on GitHub');
+    ed!.view.dispatch({ selection: { anchor: 2 } });
+    await execute('format.superscript');
+    expect(ed!.getText()).toContain('^');
+    expect(documents.bar).toBeNull();
   });
   it('superscript and subscript insert their syntax', async () => {
     mount('x2', 0, 2);

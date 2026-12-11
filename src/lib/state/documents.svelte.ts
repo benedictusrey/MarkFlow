@@ -118,6 +118,8 @@ class Documents {
   beforeSave: ((id: string) => Promise<void>) | null = null;
   /** Called after a document was written to its own file (Save, Save as): the shell reloads settings.json from here. */
   afterSave: ((doc: Doc) => void) | null = null;
+  /** Called when Save as gave a document a new path (things kept per file move with it). */
+  afterSaveAs: ((doc: Doc) => void) | null = null;
   /** Asked before a document is written to `path`: a sentence says why the write is refused, null lets it go ahead. */
   validateWrite: ((path: string, text: string) => string | null) | null = null;
   #seq = 0;
@@ -505,6 +507,7 @@ class Documents {
     doc.path = path;
     doc.name = basename(path);
     doc.missing = false;
+    this.afterSaveAs?.(doc);
     this.#conflicts.delete(doc.id);
     doc.encoding = encoding;
     doc.bom = bom;

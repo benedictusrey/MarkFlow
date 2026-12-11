@@ -26,8 +26,7 @@ describe('preferences section registry', () => {
   it('puts the built-in sections in the order of the File page: General first, Advanced last', async () => {
     const { registerBuiltinSections } = await import('./builtin');
     offs.push(registerBuiltinSections());
-    // Later tasks add Suggestions and AI providers between Preview and Appearance.
-    offs.push(registerPreferencesSection({ id: 'suggestions', title: 'Suggestions', order: 40, component: Stub }));
+    // A later task adds AI providers between Suggestions and Appearance.
     offs.push(registerPreferencesSection({ id: 'ai', title: 'AI providers', order: 50, component: Stub }));
     expect(preferencesSections().map((s) => s.id)).toEqual(['general', 'editor', 'preview', 'suggestions', 'ai', 'appearance', 'files', 'keyboard', 'advanced']);
   });

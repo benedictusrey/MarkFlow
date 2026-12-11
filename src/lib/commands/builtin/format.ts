@@ -10,8 +10,6 @@ import {
   toggleList,
 } from '../../editor/mdCommands';
 import { formatTable } from '../../editor/tables';
-import { documents } from '../../state/documents.svelte';
-import { settings, update } from '../../state/settings.svelte';
 import { insertCallout, type CalloutKind } from '../../editor/inserts';
 import { register, type Command } from '../registry';
 import type { StateCommand } from '@codemirror/state';
@@ -29,28 +27,6 @@ const CALLOUTS: Array<[CalloutKind, string]> = [
   ['caution', 'octagon-alert'],
 ];
 
-/** Syntax that GitHub does not render (A11): the first use per user shows a calm hint, once. */
-function nonPortable(id: string, title: string, icon: string, cmd: StateCommand, keys?: string[]): Command {
-  return {
-    id,
-    title,
-    icon,
-    keys,
-    enabled: editorEditable,
-    run: async () => {
-      runEditorCommand(cmd);
-      // Never over a bar that matters more (a failed save, a conflict); the hint waits for the next use.
-      if (settings.ui.hintsSeen.includes('nonPortable') || documents.bar) return;
-      documents.bar = { tone: 'info', message: t('hint.nonPortable') };
-      try {
-        await update({ ui: { hintsSeen: [...settings.ui.hintsSeen, 'nonPortable'] } });
-      } catch {
-        // The hint may appear again next time; nothing else depends on it.
-      }
-    },
-  };
-}
-
 export function formatCommands(): Command[] {
   const headings: Command[] = ([0, 1, 2, 3, 4, 5, 6] as const).map((level) =>
     onEditor(
@@ -66,9 +42,10 @@ export function formatCommands(): Command[] {
     onEditor('format.italic', t('format.italic'), 'italic', toggleInline('*'), ['Mod-i']),
     onEditor('format.strikethrough', t('format.strikethrough'), 'strikethrough', toggleInline('~~'), ['Mod-Shift-x']),
     onEditor('format.code', t('format.code'), 'code', toggleInline('`'), ['Mod-`']),
-    nonPortable('format.highlight', t('format.highlight'), 'highlighter', toggleInline('=='), ['Mod-Shift-h']),
-    nonPortable('format.superscript', t('format.superscript'), 'superscript', toggleInline('^')),
-    nonPortable('format.subscript', t('format.subscript'), 'subscript', toggleInline('~')),
+    // Highlight, superscript and subscript are not rendered on GitHub: the hygiene suggestion says so on the text.
+    onEditor('format.highlight', t('format.highlight'), 'highlighter', toggleInline('=='), ['Mod-Shift-h']),
+    onEditor('format.superscript', t('format.superscript'), 'superscript', toggleInline('^')),
+    onEditor('format.subscript', t('format.subscript'), 'subscript', toggleInline('~')),
     onEditor('format.clear', t('format.clear'), 'remove-formatting', clearFormatting, ['Mod-Space']),
     ...headings,
     onEditor('format.bulletList', t('format.bulletList'), 'list', toggleList('bullet'), ['Mod-Shift-8']),

@@ -1,0 +1,27 @@
+// Where diagnostics come from. A source registers itself and is asked, after the typing pause, about the blocks
+// that changed. The built-in hygiene source is one; spelling and style (Task 18) are others.
+import type { DiagnosticSource } from './types';
+
+const sources = new Map<string, DiagnosticSource>();
+const listeners = new Set<() => void>();
+
+/** Add a source; the returned function removes it. A second source with the same id is refused. */
+export function registerDiagnosticSource(source: DiagnosticSource): () => void {
+  if (sources.has(source.id)) throw new Error(`Diagnostic source already registered: ${source.id}`);
+  sources.set(source.id, source);
+  listeners.forEach((cb) => cb());
+  return () => {
+    if (sources.get(source.id) === source) {
+      sources.delete(source.id);
+      listeners.forEach((cb) => cb());
+    }
+  };
+}
+
+export const diagnosticSources = (): DiagnosticSource[] => [...sources.values()];
+
+/** Called when a source comes or goes (editors look at their documents again). */
+export function subscribeSources(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}

@@ -12,6 +12,9 @@
   import { setWindowMica, setWindowTitle } from './lib/ipc/api';
   import InputBar from './lib/shell/InputBar.svelte';
   import PopupHost from './lib/shell/PopupHost.svelte';
+  import QuickFixHost from './lib/shell/QuickFixHost.svelte';
+  import { ignores } from './lib/suggest/engine.svelte';
+  import { registerBuiltinSources } from './lib/suggest/hygiene';
   import { registerRibbonGalleries } from './lib/shell/ribbon/galleries';
   import CompareDialog from './lib/shell/CompareDialog.svelte';
   import ConfirmCloseDialog from './lib/shell/ConfirmCloseDialog.svelte';
@@ -31,9 +34,10 @@
   import { ui } from './lib/state/ui.svelte';
 
   onMount(() => {
-    const offs = [registerAllBuiltins(), registerRibbonGalleries(), bindKeys(window)];
+    const offs = [registerAllBuiltins(), registerBuiltinSources(), registerRibbonGalleries(), bindKeys(window)];
     documents.beforeSave = refreshGenerated;
     documents.afterSave = (doc) => void reloadAfterSave(doc);
+    documents.afterSaveAs = (doc) => void ignores.moveTo(doc.id, doc.path);
     documents.validateWrite = validateSettingsWrite;
     void initSettingsFile();
     // The saved settings replace the defaults the first frame was drawn with.
@@ -48,6 +52,7 @@
       stop?.();
       documents.beforeSave = null;
       documents.afterSave = null;
+      documents.afterSaveAs = null;
       documents.validateWrite = null;
       offs.forEach((off) => off());
     };
@@ -144,6 +149,7 @@
   {/if}
 </div>
 <PopupHost />
+<QuickFixHost />
 <!-- The palette and quick open are fetched when first opened. -->
 {#if picker.kind === 'palette'}
   {#await import('./lib/shell/CommandPalette.svelte') then m}<m.default />{/await}

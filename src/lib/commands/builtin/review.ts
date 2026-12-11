@@ -1,11 +1,15 @@
-// The Review tab. Intensity and Spelling are real switches (they write settings); what they switch on arrives
-// with the suggestion engine in later tasks.
+// The Review tab. Intensity and Spelling are real switches (they write settings); the suggestion commands walk,
+// fix and list what the suggestion pipeline found (A7).
 import { t } from '../../i18n/t';
 import { settings, update, type Intensity } from '../../state/settings.svelte';
 import { ui } from '../../state/ui.svelte';
-import { editorShown } from '../../editor/active';
+import { activeEditor, editorEditable, editorShown } from '../../editor/active';
+import { diagnosticAt, walkDiagnostics } from '../../editor/diagnostics';
+import { fixAllOfKind, setKindEnabled } from '../../suggest/actions';
+import { openQuickFixAt } from '../../suggest/quickfix.svelte';
+import { togglePanel } from '../../state/sidebar.svelte';
 import type { Command } from '../registry';
-import { later, registerAll } from './util';
+import { later, notify, registerAll } from './util';
 
 const intensity = (id: string, key: string, level: Intensity, icon: string): Command => ({
   id,
@@ -15,24 +19,65 @@ const intensity = (id: string, key: string, level: Intensity, icon: string): Com
   run: () => update({ suggestions: { intensity: level } }),
 });
 
+function walk(dir: 1 | -1): void {
+  const ed = activeEditor();
+  if (!ed) return;
+  walkDiagnostics(ed.view, dir);
+  // The caret moved onto it: the keys stay in the editor (the menu does not open by itself).
+  ed.focus();
+}
+
+/** Ctrl+.: the fix menu of the diagnostic under the caret, opened by the user (never during IME composition). */
+function openQuickFix(): void {
+  const ed = activeEditor();
+  if (!ed || ed.view.composing) return;
+  const d = diagnosticAt(ed.view.state, ed.view.state.selection.main.head);
+  if (d) openQuickFixAt(ed.view, d.id, null);
+  else notify(t('suggest.menu.none'));
+}
+
 export function reviewCommands(): Command[] {
   return [
     {
       id: 'review.spelling',
       title: t('review.spelling'),
       icon: 'spell-check',
-      checked: () => settings.suggestions.spelling,
-      run: () => update({ suggestions: { spelling: !settings.suggestions.spelling } }),
+      checked: () => settings.suggestions.spelling && settings.suggestions.kinds.spelling,
+      run: () => setKindEnabled('spelling', !(settings.suggestions.spelling && settings.suggestions.kinds.spelling)),
     },
     later('review.language', t('review.language'), 'languages'),
     later('review.addToDictionary', t('review.addToDictionary'), 'book-plus'),
-    later('review.pane', t('review.pane'), 'panel-right', ['Mod-Shift-r']),
+    {
+      id: 'review.pane',
+      title: t('review.pane'),
+      icon: 'panel-right',
+      keys: ['Mod-Shift-r'],
+      checked: () => settings.ui.sidebar.open && settings.ui.sidebar.panel === 'review',
+      run: () => togglePanel('review'),
+    },
     intensity('review.intensityOff', 'review.intensityOff', 'off', 'eye-off'),
     intensity('review.intensityQuiet', 'review.intensityQuiet', 'quiet', 'volume-1'),
     intensity('review.intensityHelpful', 'review.intensityHelpful', 'helpful', 'lightbulb'),
-    later('review.next', t('review.next'), 'chevron-down', ['F8']),
-    later('review.previous', t('review.previous'), 'chevron-up', ['Shift-F8']),
-    later('review.fixAll', t('review.fixAll'), 'wand-sparkles'),
+    { id: 'review.next', title: t('review.next'), icon: 'chevron-down', keys: ['F8'], enabled: editorShown, run: () => walk(1) },
+    { id: 'review.previous', title: t('review.previous'), icon: 'chevron-up', keys: ['Shift-F8'], enabled: editorShown, run: () => walk(-1) },
+    {
+      id: 'review.quickFix',
+      title: t('review.quickFix'),
+      icon: 'lightbulb',
+      keys: ['Mod-.'],
+      enabled: editorEditable,
+      run: openQuickFix,
+    },
+    {
+      id: 'review.fixAll',
+      title: t('review.fixAll'),
+      icon: 'wand-sparkles',
+      enabled: editorEditable,
+      run: () => {
+        // The Markdown issues: every hygiene diagnostic that has a fix, as one undo step.
+        if (fixAllOfKind('hygiene') === 0) notify(t('suggest.menu.none'));
+      },
+    },
     {
       id: 'review.wordCount',
       title: t('review.wordCount'),

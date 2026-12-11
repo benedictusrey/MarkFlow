@@ -6,6 +6,7 @@
   import { t } from '../i18n/t';
   import { documents } from '../state/documents.svelte';
   import { settings } from '../state/settings.svelte';
+  import { setDocPathProvider, ignores } from '../suggest/engine.svelte';
   import { ui } from '../state/ui.svelte';
   import { notifyActiveChanged, setActiveEditor } from './active';
   import { followCaret, readCaret } from './caret.svelte';
@@ -33,6 +34,8 @@
       resolveImage: (src) => (!settings.preview.remoteImages && /^https?:/i.test(src.trim()) ? null : resolveImageSrc(src, dirOf(documents.active.path))),
     });
     handle = h;
+    // A document's ignored rules are kept under its file; an untitled one has none on disk.
+    setDocPathProvider((id) => documents.list.find((x) => x.id === id)?.path ?? null);
     setActiveEditor(h);
     agreed = d.text;
     const off = h.onChange((text, id) => {
@@ -84,6 +87,7 @@
       for (const id of known) {
         if (!ids.has(id)) {
           handle?.dropDocument(id);
+          ignores.forget(id);
           known.delete(id);
         }
       }

@@ -253,3 +253,10 @@ export const aboutInfo = () => invoke<AboutInfo>('about_info');
 export const settingsPath = () => invoke<string>('settings_path');
 /** The sections of `settings.json` that are not valid (they run on their defaults); `["json"]` for a file that is not JSON. */
 export const settingsIssues = () => invoke<string[]>('settings_issues');
+
+/** Rules ignored in one document, kept in the app data folder (never in the file). */
+export interface DocIgnores {
+  rules: string[];
+}
+export const suggestIgnoresGet = (path: string) => invoke<DocIgnores>('suggest_ignores_get', { path });
+export const suggestIgnoresSet = (path: string, ignores: DocIgnores) => invoke<DocIgnores>('suggest_ignores_set', { path, ignores });
