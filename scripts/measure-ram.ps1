@@ -11,6 +11,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $resolved = (Resolve-Path -LiteralPath $Exe).Path
+Import-Module (Join-Path $PSScriptRoot 'ram-tree.psm1') -Force
 
 function Get-Descendants([int]$RootPid) {
   $all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId
@@ -35,36 +36,23 @@ try {
   Start-Sleep -Seconds $Seconds
   if ($proc.HasExited) { throw "Process exited early with code $($proc.ExitCode)" }
 
-  $totalCommitted = 0
-  $totalWsPrivate = 0
-  $measureErrors = 0
   $ids = Get-Descendants $proc.Id
   $perfById = @{}
   foreach ($row in Get-CimInstance Win32_PerfRawData_PerfProc_Process) { $perfById[[int]$row.IDProcess] = $row }
+  $infoById = @{}
   foreach ($id in $ids) {
     $p = Get-Process -Id $id -ErrorAction SilentlyContinue
-    if (-not $p) {
-      Write-Host "  WARNING: pid $id exited before it could be read; skipped"
-      continue
-    }
-    $perf = $perfById[[int]$id]
-    if (-not $perf) {
-      if (-not (Get-Process -Id $id -ErrorAction SilentlyContinue)) {
-        Write-Host "  WARNING: pid $id ($($p.ProcessName)) exited before it could be read; skipped"
-        continue
-      }
-      Write-Host "  MEASUREMENT ERROR: cannot read WorkingSetPrivate for pid $id ($($p.ProcessName))"
-      $measureErrors++
-      continue
-    }
-    $ws = [double]$perf.WorkingSetPrivate
-    $totalWsPrivate += $ws
-    $totalCommitted += $p.PrivateMemorySize64
-    Write-Host ("  {0,-24} pid {1,-6} {2,8} MB private working set" -f $p.ProcessName, $p.Id, [math]::Round($ws / 1MB, 1))
+    if ($p) { $infoById[[int]$id] = @{ Name = $p.ProcessName; PrivateMemorySize64 = $p.PrivateMemorySize64 } }
   }
-  $totalMb = [math]::Round($totalWsPrivate / 1MB, 1)
+  $isAlive = { param($id) [bool](Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue) }
+  $m = Measure-TreeMemory -Ids $ids -PerfById $perfById -InfoById $infoById -IsAlive $isAlive
+  $m.Lines | ForEach-Object { Write-Host $_ }
+  $m.Warnings | ForEach-Object { Write-Host "  WARNING: $_" }
+  $m.Errors | ForEach-Object { Write-Host "  MEASUREMENT ERROR: $_" }
+  $measureErrors = $m.Errors.Count
+  $totalMb = $m.WorkingSetMb
   Write-Host "Total private working set: $totalMb MB"
-  Write-Host ("(informational) Total private memory (committed, PrivateMemorySize64): {0} MB" -f [math]::Round($totalCommitted / 1MB, 1))
+  Write-Host "(informational) Total private memory (committed, PrivateMemorySize64): $($m.CommittedMb) MB"
 }
 finally {
   if ($proc) { & taskkill.exe /PID $proc.Id /T /F | Out-Null }

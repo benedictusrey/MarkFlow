@@ -8,7 +8,7 @@
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "tauri": "tauri",
-    "test": "vitest run && cargo test --manifest-path src-tauri/Cargo.toml",
+    "test": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ram-tree.test.ps1 && vitest run && cargo test --manifest-path src-tauri/Cargo.toml",
     "e2e": "tauri build --debug --no-bundle && wdio run tests/e2e/wdio.conf.ts",
     "ram": "tauri build --no-bundle && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-ram.ps1 -Exe src-tauri/target/release/markflow.exe"
   },
