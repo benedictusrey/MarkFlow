@@ -15,7 +15,7 @@ const ORIGINAL = '# Notes\n\nHello from disk.\n';
 let dir: string;
 let file: string;
 
-const activeTab = () => $('[role="tab"][aria-selected="true"]');
+const activeTab = () => $('[aria-label="Open documents"] [role="tab"][aria-selected="true"]');
 const activeTabItem = () => $('.tab.active');
 
 /** Press a chord, then release every modifier. */
@@ -59,7 +59,7 @@ describe('open, edit, save and close', () => {
     await expect(activeTab()).toHaveText('notes.md');
     await browser.waitUntil(async () => (await browser.getTitle()) === 'notes.md — MarkFlow');
     expect(await docText()).toContain('Hello from disk.');
-    expect(await $$('[role="tab"]')).toHaveLength(1);
+    expect(await $$('[aria-label="Open documents"] [role="tab"]')).toHaveLength(1);
   });
 
   it('a second launch with a file argument opens it in the running window', async () => {
@@ -68,7 +68,7 @@ describe('open, edit, save and close', () => {
     fs.writeFileSync(other, '# Other\n');
     spawn(application, [other], { stdio: 'ignore', detached: true }).unref();
     await expect(activeTab()).toHaveText('other.md');
-    expect(await $$('[role="tab"]')).toHaveLength(1);
+    expect(await $$('[aria-label="Open documents"] [role="tab"]')).toHaveLength(1);
   });
 
   it('Ctrl+S writes the file and clears the unsaved dot', async () => {

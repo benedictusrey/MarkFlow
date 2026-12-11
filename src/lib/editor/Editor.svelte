@@ -9,7 +9,8 @@
   import { ui } from '../state/ui.svelte';
   import { setActiveEditor } from './active';
   import { followCaret, readCaret } from './caret.svelte';
-  import { createEditor, type EditorHandle } from './createEditor';
+  import { refreshContext, trackEditor } from './context';
+import { createEditor, type EditorHandle } from './createEditor';
   import { dirOf, resolveImageSrc } from './imageSrc';
 
   let host: HTMLDivElement;
@@ -36,12 +37,14 @@
     });
     h.focus();
     const stopCaret = followCaret(h.view, h.onSelect);
+    const stopContext = trackEditor(h);
     // Anything that reads document text from the store first asks the editor to hand over pending typing.
     documents.beforeRead = () => h.flush();
     return () => {
       documents.beforeRead = null;
       setActiveEditor(null);
       stopCaret();
+      stopContext();
       off();
       h.destroy();
       handle = undefined;
@@ -58,6 +61,7 @@
         h.setDocument(id, text);
         agreed = text;
         readCaret(h.view);
+        refreshContext(h);
         h.focus();
       } else if (text !== agreed) {
         h.setText(text);

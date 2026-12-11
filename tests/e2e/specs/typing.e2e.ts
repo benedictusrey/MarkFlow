@@ -31,7 +31,7 @@ describe('typing latency on a 100 KB document', () => {
     await docArea().waitForExist();
     await browser.keys(['Control', 'o']);
     await browser.releaseActions();
-    await expect($('[role="tab"][aria-selected="true"]')).toHaveText('big.md');
+    await expect($('[aria-label="Open documents"] [role="tab"][aria-selected="true"]')).toHaveText('big.md');
     await docArea().click();
     await browser.keys(['Control', 'Home']);
     await browser.releaseActions();

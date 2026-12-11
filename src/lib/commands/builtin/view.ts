@@ -1,4 +1,6 @@
 import { t } from '../../i18n/t';
+import { toggleRibbonCollapse } from '../../shell/ribbon/mode';
+import { settings } from '../../state/settings.svelte';
 import { toggleMode, ui } from '../../state/ui.svelte';
 import { register, type Command } from '../registry';
 
@@ -30,6 +32,14 @@ export function viewCommands(): Command[] {
       run: () => {
         ui.locked = !ui.locked;
       },
+    },
+    {
+      id: 'view.toggleRibbon',
+      title: t('view.toggleRibbon'),
+      icon: 'chevron-up',
+      keys: ['Mod-F1'],
+      checked: () => settings.ui.ribbonMode === 'autoHide',
+      run: toggleRibbonCollapse,
     },
   ];
 }

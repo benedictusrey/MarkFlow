@@ -25,7 +25,7 @@ async function launch(open: string | null) {
   await docArea().waitForExist();
   if (open) {
     await chord('Control', 'o');
-    await expect($('[role="tab"][aria-selected="true"]')).toHaveText(path.basename(open));
+    await expect($('[aria-label="Open documents"] [role="tab"][aria-selected="true"]')).toHaveText(path.basename(open));
   }
 }
 

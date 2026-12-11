@@ -20,7 +20,7 @@ async function launchWith(open: string) {
   await docArea().waitForExist();
   await browser.keys(['Control', 'o']);
   await browser.releaseActions();
-  await expect($('[role="tab"][aria-selected="true"]')).toHaveText(path.basename(open));
+  await expect($('[aria-label="Open documents"] [role="tab"][aria-selected="true"]')).toHaveText(path.basename(open));
 }
 
 describe('changes made to an open file by another program', () => {

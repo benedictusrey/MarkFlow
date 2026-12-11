@@ -14,7 +14,7 @@ describe('hot exit', () => {
     await browser.reloadSession({ 'tauri:options': { application } } as WebdriverIO.Capabilities);
     await docArea().waitForExist();
     await typeInDoc('# Field notes\n\nNot saved anywhere.');
-    await expect($('[role="tab"][aria-selected="true"]')).toHaveText(expect.stringContaining('Field notes'));
+    await expect($('[aria-label="Open documents"] [role="tab"][aria-selected="true"]')).toHaveText(expect.stringContaining('Field notes'));
     // Snapshots are written after 5 s without edits.
     await browser.pause(5800);
     expect(fs.existsSync(path.join(dataDir(), 'recovery', 'session.json'))).toBe(true);
@@ -27,7 +27,7 @@ describe('hot exit', () => {
     await docArea().waitForExist();
     await browser.waitUntil(async () => (await docText()).includes('Not saved anywhere.'), { timeoutMsg: 'the text was not restored' });
     await expect($('[role="status"]')).toHaveText(expect.stringContaining('Recovered 1 unsaved document from your last session.'));
-    await expect($('[role="tab"][aria-selected="true"]')).toHaveText(expect.stringContaining('Field notes'));
+    await expect($('[aria-label="Open documents"] [role="tab"][aria-selected="true"]')).toHaveText(expect.stringContaining('Field notes'));
     await expect($('.tab.active')).toHaveAttribute('data-dirty', 'true');
   });
 

@@ -27,3 +27,7 @@ html[data-mica='on'],
 html[data-mica='on'] body {
   background: transparent;
 }
+
+.mf-icon {
+  flex: none;
+}

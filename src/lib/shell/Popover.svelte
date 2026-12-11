@@ -16,10 +16,12 @@
     role: 'menu' | 'dialog';
     label: string;
     onclose: () => void;
+    /** Opens above the button (the status bar) or below it (the ribbon). */
+    placement?: 'above' | 'below';
     /** `close(false)` leaves without taking the focus back to the button. */
     children: Snippet<[(restoreFocus?: boolean) => void]>;
   }
-  let { anchor, role, label, onclose, children }: Props = $props();
+  let { anchor, role, label, onclose, placement = 'above', children }: Props = $props();
 
   let el: HTMLDivElement;
   let open = $state(false);
@@ -62,12 +64,13 @@
   }
 
   onMount(() => {
-    // Above the button, its left edge on the button's, kept inside the window.
+    // Above (or below) the button, its left edge on the button's, kept inside the window.
     const r = anchor.getBoundingClientRect();
     const margin = 8;
     const left = Math.max(margin, Math.min(r.left, window.innerWidth - el.offsetWidth - margin));
     el.style.left = `${left}px`;
-    el.style.bottom = `${Math.max(margin, window.innerHeight - r.top + 4)}px`;
+    if (placement === 'below') el.style.top = `${r.bottom + 4}px`;
+    else el.style.bottom = `${Math.max(margin, window.innerHeight - r.top + 4)}px`;
     (role === 'menu' ? (items()[0] ?? el) : el).focus({ preventScroll: true });
     const frame = requestAnimationFrame(() => (open = true));
     const outside = (e: PointerEvent) => {
@@ -89,7 +92,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="popover" class:open {role} aria-label={label} tabindex="-1" bind:this={el} {onkeydown}>
+<div class="popover" class:open class:below={placement === 'below'} {role} aria-label={label} tabindex="-1" bind:this={el} {onkeydown}>
   {@render children(close)}
 </div>
 
@@ -112,6 +115,9 @@
     transition:
       transform calc(var(--motion-base) * 0.75) var(--ease-exit),
       opacity calc(var(--motion-fade) * 0.75) var(--ease-exit);
+  }
+  .popover.below {
+    transform-origin: left top;
   }
   .popover.open {
     transform: none;

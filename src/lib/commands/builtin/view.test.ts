@@ -37,11 +37,12 @@ afterEach(() => {
 });
 
 describe('view commands', () => {
-  it('registers the mode, split and lock commands with their shortcuts', () => {
+  it('registers the mode, split, lock and ribbon commands with their shortcuts', () => {
     expect(effectiveKeys('view.toggleMode')).toEqual(['Mod-e']);
     expect(effectiveKeys('view.split')).toEqual(['Mod-\\']);
     expect(effectiveKeys('view.lock')).toEqual([]);
-    expect(all().filter((c) => c.id.startsWith('view.'))).toHaveLength(3);
+    expect(effectiveKeys('view.toggleRibbon')).toEqual(['Mod-F1']);
+    expect(all().filter((c) => c.id.startsWith('view.'))).toHaveLength(4);
   });
 
   it('the shortcut starts the mode switch without sliding, a plain run slides', async () => {

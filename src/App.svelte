@@ -15,6 +15,7 @@
   import GotoBar from './lib/shell/GotoBar.svelte';
   import InlineBar from './lib/shell/InlineBar.svelte';
   import QuitDialog from './lib/shell/QuitDialog.svelte';
+import Ribbon from './lib/shell/ribbon/Ribbon.svelte';
   import StatusBar from './lib/shell/StatusBar.svelte';
   import TitleBar from './lib/shell/TitleBar.svelte';
   import Workspace from './lib/shell/Workspace.svelte';
@@ -78,6 +79,7 @@
 
 <div class="app" inert={documents.prompt !== null || documents.quit !== null || documents.compare !== null}>
   <TitleBar />
+  <Ribbon />
   <DocTabs />
   {#if ui.gotoLine}
     <GotoBar />

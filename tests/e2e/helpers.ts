@@ -37,8 +37,8 @@ export async function launchWith(file: string): Promise<void> {
   await docArea().waitForExist();
   await browser.keys(['Control', 'o']);
   await browser.releaseActions();
-  await $('[role="tab"][aria-selected="true"]').waitForExist();
-  await browser.waitUntil(async () => (await $('[role="tab"][aria-selected="true"]').getText()) === path.basename(file));
+  await $('[aria-label="Open documents"] [role="tab"][aria-selected="true"]').waitForExist();
+  await browser.waitUntil(async () => (await $('[aria-label="Open documents"] [role="tab"][aria-selected="true"]').getText()) === path.basename(file));
 }
 
 /** Press a chord, then release every modifier. */
