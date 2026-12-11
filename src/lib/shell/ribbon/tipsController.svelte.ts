@@ -61,15 +61,19 @@ const showTabs = () => show(strip(), 'tabs', () => true);
 const showItems = () => show(panel(), 'items', shownInPanel);
 const showFlyout = () => show(flyout(), 'flyout', () => true);
 
-export function dismissKeyTips(): void {
+export function dismissKeyTips(keepFlyout = false): void {
   if (keyTips.level === 'off') return;
   const wasItems = keyTips.level !== 'tabs';
   keyTips.level = 'off';
   keyTips.badges = [];
   keyTips.typed = '';
   targets.clear();
-  ribbon.flyout = null;
-  if (wasItems && settings.ui.ribbonMode === 'autoHide') ribbon.open = false;
+  if (!keepFlyout) ribbon.flyout = null;
+  if (wasItems && !keepFlyout && settings.ui.ribbonMode === 'autoHide') ribbon.open = false;
+  if (keepFlyout) {
+    returnTo = null;
+    return;
+  }
   // The focus was never taken from the document; it only needs bringing back when a menu or flyout had it.
   if (returnTo?.isConnected && (!document.activeElement || document.activeElement === document.body || document.activeElement.closest('[role="dialog"], [role="menu"]'))) returnTo.focus();
   returnTo = null;
@@ -190,19 +194,27 @@ export function bindKeyTips(win: Window): () => void {
     altTap = false;
     dismissKeyTips();
   };
-  const pointer = () => dismissKeyTips();
+  const pointer = (e: Event) => {
+    // Alt held for a click or a drag is not a tap.
+    altTap = false;
+    // A press inside the open flyout must reach its button: only the badges go.
+    dismissKeyTips(e.target instanceof Element && e.target.closest('[data-keytips="flyout"]') !== null);
+  };
+  const wheel = () => (altTap = false);
 
   win.addEventListener('keydown', keydown, true);
   win.addEventListener('keyup', keyup, true);
   win.addEventListener('blur', lost);
   win.addEventListener('pointerdown', pointer, true);
   win.addEventListener('compositionstart', pointer, true);
+  win.addEventListener('wheel', wheel, true);
   return () => {
     win.removeEventListener('keydown', keydown, true);
     win.removeEventListener('keyup', keyup, true);
     win.removeEventListener('blur', lost);
     win.removeEventListener('pointerdown', pointer, true);
     win.removeEventListener('compositionstart', pointer, true);
+    win.removeEventListener('wheel', wheel, true);
     dismissKeyTips();
   };
 }

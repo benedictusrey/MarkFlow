@@ -1,7 +1,7 @@
 // What the caret is inside (a table, a code block, an image, a link), read from the Markdown syntax tree. The
 // ribbon's contextual tabs ask this. It is looked at at most once per frame and only after the keystroke has
 // been handled, so typing never waits for it; a change is announced only when the answer is different.
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { EditorHandle } from './createEditor';
 
@@ -33,9 +33,8 @@ export function subscribeContext(cb: () => void): () => void {
 /** The kinds of element the main caret of `state` is inside. */
 export function contextOf(state: EditorState): ReadonlySet<ContextKind> {
   const head = state.selection.main.head;
-  let tree = syntaxTree(state);
-  // A caret past what has been parsed so far (a long document just opened): a few milliseconds are enough.
-  if (tree.length < head) tree = ensureSyntaxTree(state, head, 5) ?? tree;
+  // Only what is parsed already: the frame never waits for the parser; an unparsed region reports nothing.
+  const tree = syntaxTree(state);
   const kinds = new Set<ContextKind>();
   for (let node: { name: string; parent: unknown } | null = tree.resolveInner(head, -1); node; node = node.parent as typeof node) {
     const kind = NODE_KIND[node.name];

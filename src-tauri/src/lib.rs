@@ -29,7 +29,7 @@ pub fn run() {
         .setup(|app| {
             use tauri::Manager;
             use tauri::Emitter;
-            let dir = app.path().config_dir()?.join("MarkFlow");
+            let dir = config_dir(app.handle())?;
             app.manage(doc::recent::RecentState { dir: dir.clone(), lock: std::sync::Mutex::new(()) });
             app.manage(doc::image::KnownPaths::default());
             app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()) });
@@ -108,14 +108,38 @@ pub fn run() {
         });
 }
 
-/// `<app local data>/MarkFlow`. Debug builds honour `MARKFLOW_DATA_DIR` so tests never touch real data.
+/// Where debug builds keep everything when `MARKFLOW_DATA_DIR` is set (tests never touch real data); release builds ignore it.
+fn test_base() -> Option<std::path::PathBuf> {
+    #[cfg(debug_assertions)]
+    {
+        base_from(std::env::var_os("MARKFLOW_DATA_DIR"))
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        None
+    }
+}
+
+fn base_from(var: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+    var.filter(|v| !v.is_empty()).map(|v| std::path::PathBuf::from(v).join("MarkFlow"))
+}
+
+/// `<app local data>/MarkFlow`: history and recovery.
 fn data_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
     use tauri::Manager;
-    #[cfg(debug_assertions)]
-    if let Some(base) = std::env::var_os("MARKFLOW_DATA_DIR") {
-        return Ok(std::path::PathBuf::from(base).join("MarkFlow"));
+    if let Some(base) = test_base() {
+        return Ok(base);
     }
     Ok(app.path().app_local_data_dir()?.join("MarkFlow"))
+}
+
+/// `<app config>/MarkFlow`: settings and recent files.
+fn config_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
+    use tauri::Manager;
+    if let Some(base) = test_base() {
+        return Ok(base);
+    }
+    Ok(app.path().config_dir()?.join("MarkFlow"))
 }
 
 #[cfg(test)]
@@ -123,5 +147,20 @@ mod tests {
     #[test]
     fn crate_builds() {
         assert_eq!(env!("CARGO_PKG_NAME"), "markflow");
+    }
+
+    #[test]
+    fn base_dir_follows_the_variable() {
+        assert_eq!(super::base_from(Some("C:\\t".into())), Some(std::path::PathBuf::from("C:\\t").join("MarkFlow")));
+        assert_eq!(super::base_from(None), None);
+        assert_eq!(super::base_from(Some("".into())), None);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn debug_builds_use_the_variable_for_settings_too() {
+        std::env::set_var("MARKFLOW_DATA_DIR", "C:\\iso");
+        assert_eq!(super::test_base(), Some(std::path::PathBuf::from("C:\\iso").join("MarkFlow")));
+        std::env::remove_var("MARKFLOW_DATA_DIR");
     }
 }

@@ -8,7 +8,7 @@ import { registerInsertCommands } from '../../commands/builtin/insert';
 import { registerViewCommands } from '../../commands/builtin/view';
 import { bindKeys } from '../../commands/keymap';
 import { register } from '../../commands/registry';
-import { setActiveEditor } from '../../editor/active';
+import { notifyActiveChanged, setActiveEditor } from '../../editor/active';
 import { editorContext, trackEditor } from '../../editor/context';
 import { createEditor, type EditorHandle } from '../../editor/createEditor';
 import { defaultSettings, settings } from '../../state/settings.svelte';
@@ -323,6 +323,47 @@ describe('tabs', () => {
   });
 });
 
+describe('ribbon state', () => {
+  it('disables Bold when editing is locked, and when the editor goes read-only, with nothing else changing', async () => {
+    await withEditor('text');
+    await mount();
+    const bold = () => screen.getByRole('button', { name: /^Bold/ }) as HTMLButtonElement;
+    expect(bold().disabled).toBe(false);
+    ui.locked = true;
+    await settle();
+    expect(bold().disabled).toBe(true);
+    ui.locked = false;
+    await settle();
+    expect(bold().disabled).toBe(false);
+    ed!.setOptions({ readOnly: true });
+    notifyActiveChanged();
+    await settle();
+    expect(bold().disabled).toBe(true);
+  });
+
+  it('enables the buttons when the editor appears after the ribbon', async () => {
+    await mount();
+    expect((screen.getByRole('button', { name: /^Bold/ }) as HTMLButtonElement).disabled).toBe(true);
+    await withEditor('text');
+    await settle();
+    expect((screen.getByRole('button', { name: /^Bold/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('closes the dropped-down Auto-hide body when focus goes outside the ribbon', async () => {
+    settings.ui.ribbonMode = 'autoHide';
+    await mount();
+    await fireEvent.click(screen.getByRole('tab', { name: 'Home' }));
+    await settle();
+    expect(screen.getByRole('toolbar')).toBeTruthy();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    await fireEvent.focusOut(screen.getByRole('tab', { name: 'Home' }), { relatedTarget: outside });
+    await settle();
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    outside.remove();
+  });
+});
+
 describe('contextual tabs', () => {
   it('shows the Table tab only while the caret is inside a table', async () => {
     const doc = 'Intro\n\n| a | b |\n|---|---|\n| 1 | 2 |\n';
@@ -447,6 +488,38 @@ describe('KeyTips', () => {
     await keyUp('Alt');
     await settle();
     expect(tips()).toEqual([]);
+  });
+
+  it('does not take Alt held for a click or a wheel turn for a tap', async () => {
+    await mount();
+    await key('Alt', { altKey: true });
+    await fireEvent.pointerDown(document.body);
+    await keyUp('Alt');
+    await settle();
+    expect(tips()).toEqual([]);
+    await key('Alt', { altKey: true });
+    await fireEvent.wheel(document.body);
+    await keyUp('Alt');
+    await settle();
+    expect(tips()).toEqual([]);
+  });
+
+  it('keeps the flyout open when the pointer goes down inside it, so the click lands', async () => {
+    await withEditor('text');
+    await mount();
+    await resizeTo(800);
+    await tapAlt();
+    await key('h');
+    await settle();
+    const id = document.querySelector<HTMLElement>('[data-group="editing"] .flyout-btn')!.dataset.tipId!;
+    const letter = [...document.querySelectorAll<HTMLElement>('.keytip')].find((b) => b.dataset.for === id)!.textContent!;
+    await key(letter.toLowerCase());
+    await settle();
+    const item = screen.getByRole('dialog', { name: 'Editing' }).querySelector('[data-cmd]')!;
+    await fireEvent.pointerDown(item);
+    await settle();
+    expect(tips()).toEqual([]);
+    expect(screen.queryByRole('dialog', { name: 'Editing' })).not.toBeNull();
   });
 
   it('ignores the synthetic Alt tap of the Snap Layouts helper', async () => {

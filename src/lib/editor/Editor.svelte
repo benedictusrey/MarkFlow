@@ -7,10 +7,10 @@
   import { documents } from '../state/documents.svelte';
   import { settings } from '../state/settings.svelte';
   import { ui } from '../state/ui.svelte';
-  import { setActiveEditor } from './active';
+  import { notifyActiveChanged, setActiveEditor } from './active';
   import { followCaret, readCaret } from './caret.svelte';
   import { refreshContext, trackEditor } from './context';
-import { createEditor, type EditorHandle } from './createEditor';
+  import { createEditor, type EditorHandle } from './createEditor';
   import { dirOf, resolveImageSrc } from './imageSrc';
 
   let host: HTMLDivElement;
@@ -94,7 +94,10 @@ import { createEditor, type EditorHandle } from './createEditor';
 
   $effect(() => {
     const readOnly = ui.locked;
-    untrack(() => handle?.setOptions({ readOnly }));
+    untrack(() => {
+      handle?.setOptions({ readOnly });
+      notifyActiveChanged();
+    });
   });
 
   // The backend opens the asset scope to a document's folder when it opens or saves it; a document that

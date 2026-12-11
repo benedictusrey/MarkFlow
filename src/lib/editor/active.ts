@@ -4,9 +4,21 @@ import { ui } from '../state/ui.svelte';
 import type { EditorHandle } from './createEditor';
 
 let current: EditorHandle | null = null;
+const listeners = new Set<() => void>();
+
+/** Called when the editor comes or goes, or its read-only state changed: things that show what can be done look again. */
+export function subscribeActive(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+
+export function notifyActiveChanged(): void {
+  [...listeners].forEach((cb) => cb());
+}
 
 export function setActiveEditor(handle: EditorHandle | null): void {
   current = handle;
+  notifyActiveChanged();
 }
 
 export function activeEditor(): EditorHandle | null {

@@ -37,8 +37,6 @@ describe('ribbon', () => {
     fs.writeFileSync(file, 'hello world\n\n| a | b |\n|---|---|\n| 1 | 2 |');
     await launchWith(file);
     await $('.ribbon [role="tablist"]').waitForExist();
-    // A run that stopped half way may have left the ribbon collapsed (the setting is the user's, not the test's).
-    if ((await $('.ribbon').getAttribute('data-mode')) === 'autoHide') await chord('Control', F1);
     await $('.ribbon [role="toolbar"]').waitForExist();
     expect(await tabs()).toEqual(['Home', 'Insert', 'View']);
     await expect($('.ribbon [role="toolbar"]')).toExist();

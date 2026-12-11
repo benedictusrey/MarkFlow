@@ -54,7 +54,7 @@
       data-tip-kind="cmd"
       data-tip-label={text}
       data-tip-pref={pref}
-      aria-label={v.title}
+      aria-label={text}
       aria-pressed={v.checked === undefined ? undefined : v.checked}
       disabled={!v.enabled}
       use:tip={{ title: v.title, keys: v.keys }}
@@ -183,6 +183,13 @@
   }
   .btn.small {
     block-size: 16px;
+  }
+  /* The row is 16 px tall; the target the pointer can hit is 24. */
+  .btn.small::after {
+    content: '';
+    position: absolute;
+    inset-block: -4px;
+    inset-inline: 0;
   }
   .btn.large {
     grid-row: 1 / span 3;

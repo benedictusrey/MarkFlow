@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  import type { GroupFit } from './adapt';
+  /** Measured group widths by tab layout and mode: kept for the life of the window, so a tab is measured once. */
+  const measured = new Map<string, GroupFit[]>();
+</script>
+
 <script lang="ts">
   // One tab's body: its groups in a row. When the row is too wide the groups give way in priority order (labels
   // first, then folding into a flyout button). The widths of every group at every level are measured once per
@@ -7,7 +13,7 @@
   import { t } from '../../i18n/t';
   import Icon from '../Icon.svelte';
   import Popover from '../Popover.svelte';
-  import { fitLevels, LEVELS, type GroupFit, type Level } from './adapt';
+  import { fitLevels, LEVELS, type Level } from './adapt';
   import RibbonItem from './RibbonItem.svelte';
   import { signature, type ResolvedTab } from './resolve';
   import { ribbon } from './state.svelte';
@@ -21,8 +27,6 @@
   let row: HTMLDivElement;
   const flyoutAnchors: Record<string, HTMLButtonElement | undefined> = $state({});
 
-  /** Measured group widths, kept for as long as the layout of the tab is the same. */
-  const measured = new Map<string, GroupFit[]>();
   let width = 0;
 
   const groupEls = () => [...row.querySelectorAll<HTMLElement>(':scope > .group')];

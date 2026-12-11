@@ -4,7 +4,7 @@
   // name commands; what is on screen is whatever of that is registered.
   import { onMount, tick, untrack } from 'svelte';
   import { execute, get, subscribe } from '../../commands/registry';
-  import { activeEditor } from '../../editor/active';
+  import { activeEditor, subscribeActive } from '../../editor/active';
   import { editorContext, subscribeContext } from '../../editor/context';
   import { t } from '../../i18n/t';
   import { documents } from '../../state/documents.svelte';
@@ -43,6 +43,7 @@
   onMount(() => {
     const offs = [
       subscribe(() => touch()),
+      subscribeActive(() => touch()),
       subscribeContext(() => {
         context = editorContext();
         touch();
@@ -151,6 +152,12 @@
     if (mode === 'autoHide' && (e.target as Element).closest('[data-cmd]:not(:disabled)')) queueMicrotask(() => close());
   }
 
+  // Focus going somewhere outside the ribbon puts a dropped-down body away.
+  function onfocusout(e: FocusEvent) {
+    const next = e.relatedTarget as Node | null;
+    if (mode === 'autoHide' && ribbon.open && next && !root.contains(next)) close();
+  }
+
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && !e.defaultPrevented) {
       if (mode === 'autoHide' && ribbon.open) {
@@ -167,7 +174,7 @@
   }
 </script>
 
-<div class="ribbon" class:dropped={mode === 'autoHide' && ribbon.open} data-mode={mode} bind:this={root} {onkeydown} role="presentation">
+<div class="ribbon" class:dropped={mode === 'autoHide' && ribbon.open} data-mode={mode} bind:this={root} {onkeydown} {onfocusout} role="presentation">
   <div class="strip" data-keytips="strip">
     <button
       type="button"
