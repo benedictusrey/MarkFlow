@@ -14,6 +14,9 @@ const tauriDriverExe = fs.existsSync(localDriver)
   ? localDriver
   : path.join(os.homedir(), '.cargo', 'bin', 'tauri-driver.exe');
 
+// Debug builds read scripted file-dialog answers from this file (see src-tauri/src/commands.rs); specs write it.
+process.env.MARKFLOW_TEST_DIALOG ??= path.join(os.tmpdir(), 'markflow-e2e-dialog.json');
+
 let tauriDriver: ChildProcess | undefined;
 
 function stopDriver() {

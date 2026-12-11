@@ -1,0 +1,274 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { documents } from './documents.svelte';
+
+interface Calls {
+  saves: Array<{ path: string; text: string; encoding: string; bom: boolean; eol: string }>;
+  recent: Array<{ path: string; kind: string }>;
+  saveDialogs: number;
+  opens: string[];
+}
+
+let calls: Calls;
+let files: Record<string, Partial<{ text: string; encoding: string; bom: boolean; eol: string; lossy: boolean }>>;
+let saveDialogAnswers: Array<string | null>;
+let saveError: { kind: string; message: string } | null;
+
+function loaded(path: string) {
+  const f = files[path];
+  if (!f) throw { kind: 'NotFound', message: 'The file or folder no longer exists.' };
+  return { path, text: 'text' in f ? f.text : '', encoding: f.encoding ?? 'utf-8', bom: f.bom ?? false, eol: f.eol ?? 'lf', mixedEol: false, lossy: f.lossy ?? false, mtime: 1000 };
+}
+
+beforeEach(() => {
+  calls = { saves: [], recent: [], saveDialogs: 0, opens: [] };
+  files = {};
+  saveDialogAnswers = [];
+  saveError = null;
+  mockIPC((cmd, args) => {
+    const a = args as Record<string, any>;
+    switch (cmd) {
+      case 'doc_open':
+        calls.opens.push(a.path);
+        return loaded(a.path);
+      case 'doc_save':
+        if (saveError) throw saveError;
+        calls.saves.push({ path: a.path, text: a.text, encoding: a.encoding, bom: a.bom, eol: a.eol });
+        return { mtime: 2000, size: a.text.length };
+      case 'dialog_save':
+        calls.saveDialogs++;
+        return saveDialogAnswers.shift() ?? null;
+      case 'recent_add':
+        calls.recent.push({ path: a.path, kind: a.kind });
+        return null;
+      default:
+        throw new Error('unexpected command ' + cmd);
+    }
+  });
+  documents.reset();
+});
+
+afterEach(() => clearMocks());
+
+describe('documents store', () => {
+  it('starts with one Untitled document', () => {
+    expect(documents.list.map((d) => d.name)).toEqual(['Untitled']);
+    expect(documents.active.id).toBe(documents.list[0]!.id);
+  });
+
+  it('dirty flag clears on save and returns on edit', async () => {
+    files['C:/n/a.md'] = { text: 'hello' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    expect(documents.isDirty(id)).toBe(false);
+    documents.setText(id, 'hello world');
+    expect(documents.isDirty(id)).toBe(true);
+    expect(await documents.save(id)).toBe(true);
+    expect(documents.isDirty(id)).toBe(false);
+    expect(calls.saves).toEqual([{ path: 'C:/n/a.md', text: 'hello world', encoding: 'utf-8', bom: false, eol: 'lf' }]);
+    documents.setText(id, 'again');
+    expect(documents.isDirty(id)).toBe(true);
+  });
+
+  it('saves with the document own encoding, bom and eol', async () => {
+    files['C:/n/w.md'] = { text: 'x', encoding: 'utf-16le', bom: true, eol: 'crlf' };
+    const id = (await documents.open('C:/n/w.md'))!;
+    documents.setText(id, 'y');
+    await documents.save(id);
+    expect(calls.saves[0]).toMatchObject({ encoding: 'utf-16le', bom: true, eol: 'crlf' });
+  });
+
+  it('a failed save keeps the document dirty and raises the error bar', async () => {
+    files['C:/n/a.md'] = { text: 'hello' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    documents.setText(id, 'changed');
+    saveError = { kind: 'ReadOnly', message: 'The file is read-only.' };
+    expect(await documents.save(id)).toBe(false);
+    expect(documents.isDirty(id)).toBe(true);
+    expect(documents.bar?.tone).toBe('error');
+    expect(documents.bar?.message).toBe("Couldn't save a.md: the file is read-only. Save a copy somewhere else?");
+    expect(documents.bar?.docId).toBe(id);
+  });
+
+  it('Save on an untitled document routes to Save as', async () => {
+    const id = documents.active.id;
+    documents.setText(id, 'draft');
+    saveDialogAnswers = ['C:/n/draft.md'];
+    expect(await documents.save(id)).toBe(true);
+    expect(calls.saveDialogs).toBe(1);
+    expect(calls.saves[0]).toMatchObject({ path: 'C:/n/draft.md', text: 'draft' });
+    expect(documents.active.name).toBe('draft.md');
+    expect(documents.active.path).toBe('C:/n/draft.md');
+    expect(documents.isDirty(id)).toBe(false);
+    expect(calls.recent).toEqual([{ path: 'C:/n/draft.md', kind: 'file' }]);
+  });
+
+  it('cancelling Save as leaves the document untouched', async () => {
+    const id = documents.active.id;
+    documents.setText(id, 'draft');
+    saveDialogAnswers = [null];
+    expect(await documents.save(id)).toBe(false);
+    expect(calls.saves).toEqual([]);
+    expect(documents.active.path).toBeNull();
+    expect(documents.isDirty(id)).toBe(true);
+  });
+
+  it('Save on a lossy document routes to Save as, writes utf-8 and clears lossy', async () => {
+    files['C:/n/odd.md'] = { text: 'a\uFFFDb', encoding: 'windows-1252', bom: true, lossy: true };
+    const id = (await documents.open('C:/n/odd.md'))!;
+    documents.setText(id, 'a\uFFFDb!');
+    saveDialogAnswers = ['C:/n/copy.md'];
+    expect(await documents.save(id)).toBe(true);
+    expect(calls.saveDialogs).toBe(1);
+    expect(calls.saves[0]).toMatchObject({ path: 'C:/n/copy.md', encoding: 'utf-8', bom: false });
+    const d = documents.list.find((x) => x.id === id)!;
+    expect(d.lossy).toBe(false);
+    expect(d.path).toBe('C:/n/copy.md');
+  });
+
+  it('Save as retitles the tab and keeps encoding, bom and eol', async () => {
+    files['C:/n/a.md'] = { text: 'x', encoding: 'utf-16le', bom: true, eol: 'crlf' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    saveDialogAnswers = ['C:/n/b.md'];
+    expect(await documents.saveAs(id)).toBe(true);
+    expect(documents.list.find((d) => d.id === id)).toMatchObject({ name: 'b.md', path: 'C:/n/b.md', encoding: 'utf-16le', bom: true, eol: 'crlf' });
+  });
+
+  it('saveCopy writes elsewhere without changing the document', async () => {
+    files['C:/n/a.md'] = { text: 'x' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    documents.setText(id, 'y');
+    saveDialogAnswers = ['C:/n/copy.md'];
+    expect(await documents.saveCopy(id)).toBe(true);
+    expect(calls.saves[0]).toMatchObject({ path: 'C:/n/copy.md', text: 'y' });
+    const d = documents.list.find((x) => x.id === id)!;
+    expect(d.path).toBe('C:/n/a.md');
+    expect(documents.isDirty(id)).toBe(true);
+  });
+
+  it('opening an already-open path activates its tab', async () => {
+    files['C:/n/a.md'] = { text: 'a' };
+    files['C:/n/b.md'] = { text: 'b' };
+    const a = (await documents.open('C:/n/a.md'))!;
+    await documents.open('C:/n/b.md');
+    expect(documents.active.path).toBe('C:/n/b.md');
+    expect(await documents.open('c:\\n\\A.md')).toBe(a);
+    expect(documents.activeId).toBe(a);
+    expect(calls.opens).toEqual(['C:/n/a.md', 'C:/n/b.md']);
+  });
+
+  it('opening a file replaces a pristine untitled document', async () => {
+    files['C:/n/a.md'] = { text: 'a' };
+    await documents.open('C:/n/a.md');
+    expect(documents.list.map((d) => d.name)).toEqual(['a.md']);
+  });
+
+  it('opening a missing file shows "Couldn\'t find" and adds no tab', async () => {
+    expect(await documents.open('C:/n/nope.md')).toBeNull();
+    expect(documents.bar?.message).toBe("Couldn't find C:/n/nope.md");
+    expect(documents.list).toHaveLength(1);
+  });
+
+  it('untitled numbering fills the lowest gap', () => {
+    documents.newUntitled();
+    documents.newUntitled();
+    expect(documents.list.map((d) => d.name)).toEqual(['Untitled', 'Untitled 2', 'Untitled 3']);
+    documents.discard(documents.list[1]!.id);
+    documents.newUntitled();
+    expect(documents.list.map((d) => d.name)).toEqual(['Untitled', 'Untitled 3', 'Untitled 2']);
+  });
+
+  it('closing the last tab leaves a fresh Untitled', async () => {
+    const old = documents.active.id;
+    expect(await documents.close(old)).toBe(true);
+    expect(documents.list).toHaveLength(1);
+    expect(documents.active.id).not.toBe(old);
+    expect(documents.active.name).toBe('Untitled');
+  });
+
+  it('closing a dirty document requests the prompt; Cancel keeps it open', async () => {
+    const id = documents.active.id;
+    documents.setText(id, 'unsaved');
+    const closing = documents.close(id);
+    expect(documents.prompt).toMatchObject({ kind: 'close', docId: id });
+    documents.answerPrompt('cancel');
+    expect(await closing).toBe(false);
+    expect(documents.list.some((d) => d.id === id)).toBe(true);
+    expect(documents.prompt).toBeNull();
+  });
+
+  it("Don't save closes a dirty document without writing", async () => {
+    const id = documents.newUntitled();
+    documents.setText(id, 'unsaved');
+    const closing = documents.close(id);
+    documents.answerPrompt('discard');
+    expect(await closing).toBe(true);
+    expect(documents.list.some((d) => d.id === id)).toBe(false);
+    expect(calls.saves).toEqual([]);
+  });
+
+  it('Save in the prompt saves then closes; a failed save keeps it open', async () => {
+    files['C:/n/a.md'] = { text: 'a' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    documents.setText(id, 'b');
+    saveError = { kind: 'DiskFull', message: 'The disk is full.' };
+    const closing = documents.close(id);
+    documents.answerPrompt('save');
+    expect(await closing).toBe(false);
+    expect(documents.list.some((d) => d.id === id)).toBe(true);
+    expect(documents.bar?.message).toContain('the disk is full');
+  });
+
+  it('closing a clean document does not prompt', async () => {
+    const id = documents.newUntitled();
+    expect(await documents.close(id)).toBe(true);
+    expect(documents.prompt).toBeNull();
+  });
+
+  it('revert reloads from disk, confirming only when dirty', async () => {
+    files['C:/n/a.md'] = { text: 'disk' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    documents.setText(id, 'edited');
+    const reverting = documents.revert(id);
+    expect(documents.prompt).toMatchObject({ kind: 'revert', docId: id });
+    documents.answerPrompt('discard');
+    expect(await reverting).toBe(true);
+    expect(documents.list.find((d) => d.id === id)!.text).toBe('disk');
+    expect(documents.isDirty(id)).toBe(false);
+    expect(await documents.revert(id)).toBe(true);
+    expect(documents.prompt).toBeNull();
+  });
+
+  it('quit with one dirty document asks about that document only', async () => {
+    const a = documents.active.id;
+    documents.newUntitled();
+    documents.setText(a, 'x');
+    const quitting = documents.requestQuit();
+    expect(documents.prompt).toMatchObject({ kind: 'close', docId: a });
+    documents.answerPrompt('discard');
+    expect(await quitting).toBe(true);
+  });
+
+  it('quit with several dirty documents shows one list; Save saves the checked ones', async () => {
+    files['C:/n/a.md'] = { text: 'a' };
+    files['C:/n/b.md'] = { text: 'b' };
+    const a = (await documents.open('C:/n/a.md'))!;
+    const b = (await documents.open('C:/n/b.md'))!;
+    documents.setText(a, 'a2');
+    documents.setText(b, 'b2');
+    const quitting = documents.requestQuit();
+    expect(documents.quit?.docs.map((d) => d.id)).toEqual([a, b]);
+    documents.answerQuit('save', [b]);
+    expect(await quitting).toBe(true);
+    expect(calls.saves.map((s) => s.path)).toEqual(['C:/n/b.md']);
+  });
+
+  it('quit Cancel keeps the app open', async () => {
+    const a = documents.active.id;
+    const b = documents.newUntitled();
+    documents.setText(a, 'x');
+    documents.setText(b, 'y');
+    const quitting = documents.requestQuit();
+    documents.answerQuit('cancel');
+    expect(await quitting).toBe(false);
+  });
+});

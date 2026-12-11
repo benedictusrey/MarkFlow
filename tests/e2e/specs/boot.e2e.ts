@@ -9,7 +9,11 @@ describe('boot', () => {
   });
 
   it('focuses the document area on load', async () => {
-    const focusedRole = await browser.execute(() => document.activeElement?.getAttribute('role') ?? null);
-    expect(focusedRole).toBe('textbox');
+    // The document surface is a textarea (implicit textbox role) labelled "Document".
+    const focused = await browser.execute(() => {
+      const el = document.activeElement;
+      return el ? `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label')}` : null;
+    });
+    expect(focused).toBe('textarea:Document');
   });
 });
