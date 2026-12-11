@@ -266,5 +266,105 @@
     "flag": false,
     "stripped": "**bold**\nnext\n",
     "differs": true
+  },
+  {
+    "name": "a line of only a tab",
+    "text": "a\n\t\nb\n",
+    "flag": true,
+    "stripped": "a\n\nb\n"
+  },
+  {
+    "name": "indented code keeps its spaces",
+    "text": "para\n\n    code  \n",
+    "flag": false,
+    "stripped": "para\n\n    code\n",
+    "differs": true
+  },
+  {
+    "name": "inside an HTML block of type 1",
+    "text": "<pre>  \nx\n</pre>\n",
+    "flag": false,
+    "stripped": "<pre>\nx\n</pre>\n"
+  },
+  {
+    "name": "inside an HTML block of type 3",
+    "text": "<?php  \n?>\n",
+    "flag": false,
+    "stripped": "<?php\n?>\n"
+  },
+  {
+    "name": "inside an HTML block of type 4",
+    "text": "<!DOCTYPE x  \n>\n",
+    "flag": false,
+    "stripped": "<!DOCTYPE x\n>\n"
+  },
+  {
+    "name": "inside an HTML block of type 5",
+    "text": "<![CDATA[  \nx]]>\n",
+    "flag": false,
+    "stripped": "<![CDATA[\nx]]>\n"
+  },
+  {
+    "name": "a setext underline with trailing spaces",
+    "text": "Title\n===  \n",
+    "flag": true,
+    "stripped": "Title\n===\n"
+  },
+  {
+    "name": "a setext underline of dashes with trailing spaces",
+    "text": "Title\n---  \n",
+    "flag": true,
+    "stripped": "Title\n---\n"
+  },
+  {
+    "name": "before a one-column delimiter row with no pipe",
+    "text": "text  \n| a |\n---\n",
+    "flag": false,
+    "stripped": "text\n| a |\n---\n",
+    "differs": true
+  },
+  {
+    "name": "before a one-column table with pipes",
+    "text": "text  \n| a |\n| - |\n| 1 |\n",
+    "flag": true,
+    "stripped": "text\n| a |\n| - |\n| 1 |\n"
+  },
+  {
+    "name": "inside a code span over a line end",
+    "text": "`a \nb`\n",
+    "flag": false,
+    "stripped": "`a\nb`\n",
+    "differs": true
+  },
+  {
+    "name": "inside a code span with two backticks",
+    "text": "``a \nb``\n",
+    "flag": false,
+    "stripped": "``a\nb``\n",
+    "differs": true
+  },
+  {
+    "name": "inside an inline math span over a line end",
+    "text": "$a \nb$\n",
+    "flag": false,
+    "stripped": "$a\nb$\n"
+  },
+  {
+    "name": "inside display math",
+    "text": "$$\na \n$$\n",
+    "flag": false,
+    "stripped": "$$\na\n$$\n"
+  },
+  {
+    "name": "after a closed code span",
+    "text": "`a` b \nc\n",
+    "flag": true,
+    "stripped": "`a` b\nc\n"
+  },
+  {
+    "name": "a dollar sign that opens nothing, closed later",
+    "text": "$5 and $6 \nc\n",
+    "flag": true,
+    "stripped": "$5 and $6\nc\n"
   }
 ]

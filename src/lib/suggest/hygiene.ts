@@ -64,7 +64,7 @@ function interrupts(next: string, after: string | null): boolean {
   if (HEADING.test(next) || QUOTE.test(next) || THEMATIC.test(next) || SETEXT.test(next) || OPENING_FENCE.test(next) || INTERRUPTING_ITEM.test(next)) return true;
   if (HTML_UNTIL.some(([start]) => start.test(next)) || HTML_TYPE_6.test(next)) return true;
   // A table takes the paragraph's last line as its header only when the delimiter row follows and the cells agree.
-  return next.includes('|') && after !== null && after.includes('-') && TABLE_DELIM.test(after) && cellCount(next) === cellCount(after);
+  return next.includes('|') && after !== null && after.includes('|') && TABLE_DELIM.test(after) && cellCount(next) === cellCount(after);
 }
 
 /** A line that can hold a hard line break at all: paragraph text, not a heading or a rule. */
@@ -75,7 +75,37 @@ function maskInline(line: string): string {
   return line.replace(/(`+)[^`]*?\1|\$\$[^$]*\$\$|\$[^$\n]+\$/g, (m) => ' '.repeat(m.length));
 }
 
-function lineDiagnostics(text: string, start: number, following: string | null, afterFollowing: string | null, out: Diagnostic[]): void {
+/** An inline code span or a math span that was opened and not yet closed. */
+type Span = { ch: string; len: number } | null;
+
+/**
+ * Which span is still open after `text`, given the one open before it. Whitespace inside a code or math span is
+ * part of the span (it can run over a line end), so it is never trailing whitespace. Deliberately cautious: a
+ * backtick or dollar run with no closer counts as open until the paragraph ends, which only means a miss.
+ */
+function scanSpans(text: string, carry: Span): Span {
+  let open = carry;
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i]!;
+    if (c === '\\' && (open === null || open.ch === '$')) {
+      i += 2;
+      continue;
+    }
+    if (c === '`' || c === '$') {
+      let j = i;
+      while (text[j] === c) j++;
+      if (open === null) open = { ch: c, len: j - i };
+      else if (open.ch === c && open.len === j - i) open = null;
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  return open;
+}
+
+function lineDiagnostics(text: string, start: number, following: string | null, afterFollowing: string | null, inSpan: boolean, out: Diagnostic[]): void {
   // Inside a quote the next lines are judged without their marker: `> a  ` then `> b` is one paragraph.
   const quoted = QUOTE.test(text);
   const unquote = (l: string | null) => (l !== null && quoted && QUOTE.test(l) ? l.replace(/^ {0,3}> ?/, '') : l);
@@ -89,7 +119,7 @@ function lineDiagnostics(text: string, start: number, following: string | null, 
   // really interrupts, the end of the document) is trailing whitespace the renderer drops.
   const hardBreak =
     / {2,}$/.test(trail) && trimmed.length > 0 && isParagraphText(text) && nextLine !== null && nextLine.trim() !== '' && !interrupts(nextLine, after);
-  if (trail.length > 0 && !hardBreak && !trimmed.endsWith('\\')) {
+  if (trail.length > 0 && !hardBreak && !inSpan && !trimmed.endsWith('\\')) {
     const from = start + trimmed.length;
     out.push({
       from,
@@ -132,6 +162,7 @@ export function checkHygiene(doc: Text, ranges: TextRange[]): Diagnostic[] {
   let inCode = false; // inside an indented code block
   let inList = false; // an indented line after a blank is then list content, not code
   let html: HtmlBlock | null = null; // inside an HTML block: its text goes out as written
+  let span: Span = null; // a code or math span left open by the lines above
   for (let n = 1; n <= lastLine; n++) {
     const line = doc.line(n);
     const text = line.text;
@@ -149,9 +180,11 @@ export function checkHygiene(doc: Text, ranges: TextRange[]): Diagnostic[] {
       const blank = text.trim() === '';
       if (html.until === null ? blank : html.until.test(text)) html = null;
       prevBlank = blank;
+      span = null;
       continue;
     }
     if (open) {
+      span = null;
       fence = { ch: open[1]![0]!, len: open[1]!.length };
       prevBlank = false;
       inCode = false;
@@ -159,7 +192,8 @@ export function checkHygiene(doc: Text, ranges: TextRange[]): Diagnostic[] {
     }
     if (text.trim() === '') {
       // A whitespace-only line is trailing whitespace too, except inside indented code.
-      if (!inCode && text.length > 0 && wanted(line.from, line.to)) lineDiagnostics(text, line.from, null, null, out);
+      if (!inCode && text.length > 0 && wanted(line.from, line.to)) lineDiagnostics(text, line.from, null, null, false, out);
+      span = null;
       prevBlank = true;
       continue;
     }
@@ -170,19 +204,22 @@ export function checkHygiene(doc: Text, ranges: TextRange[]): Diagnostic[] {
         prevBlank = false;
         inCode = false;
         html = opens.until && opens.until.test(text) ? null : opens;
+        span = null;
         continue;
       }
     }
     if (indented && !inList && (prevBlank || inCode)) {
       inCode = true;
       prevBlank = false;
+      span = null;
       continue;
     }
     inCode = false;
     if (ANY_ITEM.test(text)) inList = true;
     else if (!indented && prevBlank) inList = false;
     prevBlank = false;
-    if (wanted(line.from, line.to)) lineDiagnostics(text, line.from, lineText(n + 1), lineText(n + 2), out);
+    span = scanSpans(text.replace(/[ \t]+$/, ''), span);
+    if (wanted(line.from, line.to)) lineDiagnostics(text, line.from, lineText(n + 1), lineText(n + 2), span !== null, out);
   }
   return out;
 }

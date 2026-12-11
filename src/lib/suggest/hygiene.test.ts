@@ -120,3 +120,12 @@ describe('only whitespace whose removal keeps the render is flagged', () => {
     expect(applyFixes(c.text, found)).toBe(c.flag ? c.stripped : c.text);
   });
 });
+
+describe('line endings', () => {
+  it('the rule sees what the editor holds: CRLF text is normalised to LF first, and then judged the same', async () => {
+    for (const c of cases) {
+      const held = c.text.replace(/\n/g, '\r\n').replace(/\r\n?/g, '\n');
+      expect((await run(held, TRAILING)).length > 0, c.name).toBe(c.flag);
+    }
+  });
+});

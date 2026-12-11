@@ -390,6 +390,12 @@ mod tests {
             if c["flag"].as_bool().unwrap() {
                 assert!(same, "flagged, but the page changes: {name}\n{}\n{}", page(text), page(stripped));
             }
+            // The editor holds LF (it normalises CRLF on load), so the rule and the preview see LF text. A file that
+            // still reaches the renderer with CRLF must come out the same way.
+            if c["flag"].as_bool().unwrap() {
+                let crlf = |t: &str| t.replace('\n', "\r\n");
+                assert_eq!(page(&crlf(text)), page(&crlf(stripped)), "flagged, but the page changes with CRLF: {name}");
+            }
             if c["differs"].as_bool().unwrap_or(false) {
                 assert!(!same, "listed as changing the page, but it does not: {name}");
                 assert!(!c["flag"].as_bool().unwrap(), "flagged, but the page changes: {name}");
