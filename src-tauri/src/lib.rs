@@ -17,7 +17,12 @@ pub fn run() {
             app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()) });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![settings::settings_get, settings::settings_set])
+        .invoke_handler(tauri::generate_handler![
+            settings::settings_get,
+            settings::settings_set,
+            doc::io::doc_open,
+            doc::io::doc_save
+        ])
         .run(tauri::generate_context!())
         .expect("error while running MarkFlow");
 }

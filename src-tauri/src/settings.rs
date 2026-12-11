@@ -180,15 +180,8 @@ fn path_of(dir: &Path) -> std::path::PathBuf {
 }
 
 fn write_atomic(dir: &Path, raw: &Value) -> Result<(), SettingsError> {
-    use std::io::Write;
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join("settings.json.tmp");
-    let mut f = std::fs::File::create(&tmp)?;
-    f.write_all(serde_json::to_string_pretty(raw)?.as_bytes())?;
-    f.flush()?;
-    f.sync_all()?;
-    drop(f);
-    std::fs::rename(&tmp, path_of(dir))?;
+    crate::doc::io::atomic_write(&path_of(dir), serde_json::to_string_pretty(raw)?.as_bytes())?;
     Ok(())
 }
 
