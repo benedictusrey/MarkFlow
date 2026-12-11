@@ -62,6 +62,7 @@
 
   /* Typography: UI scale */
   --font-ui: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, 'Courier New', monospace;
   --text-xs: 11px;
   --text-sm: 12px;
   --text-base: 13px;

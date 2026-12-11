@@ -25,9 +25,30 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             use tauri::Manager;
+            use tauri::Emitter;
             let dir = app.path().config_dir()?.join("MarkFlow");
             app.manage(doc::recent::RecentState { dir: dir.clone(), lock: std::sync::Mutex::new(()) });
             app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()) });
+
+            let data = data_dir(app.handle())?;
+            let handle = app.handle().clone();
+            app.manage(doc::watch::Watcher::new(
+                std::time::Duration::from_millis(200),
+                std::sync::Arc::new(move |change| {
+                    let _ = handle.emit(doc::watch::CHANGED_EVENT, change);
+                }),
+            ));
+            app.manage(doc::history::History::new(data.join("history")));
+            let recovery = doc::recovery::Recovery::new(data.join("recovery"), doc::recovery::IDLE_WRITE);
+            app.manage(recovery.clone());
+            #[cfg(windows)]
+            if let Some(w) = app.get_webview_window("main") {
+                if let Ok(hwnd) = w.hwnd() {
+                    platform::session::install(hwnd.0 as *mut std::ffi::c_void, recovery);
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = recovery;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -41,10 +62,38 @@ pub fn run() {
             doc::recent::recent_remove,
             commands::dialog_open,
             commands::dialog_save,
-            commands::startup_paths
+            commands::startup_paths,
+            doc::watch::watch_set,
+            doc::recovery::recovery_push,
+            doc::recovery::recovery_flush,
+            doc::recovery::recovery_list,
+            doc::recovery::recovery_clear,
+            doc::history::history_list,
+            doc::history::history_read,
+            doc::history::diff_lines,
+            platform::session::session_ending
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running MarkFlow");
+        .build(tauri::generate_context!())
+        .expect("error while building MarkFlow")
+        .run(|app, event| {
+            // Exit with unsaved work still pending: write it before the process goes.
+            if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
+                use tauri::Manager;
+                if let Some(r) = app.try_state::<doc::recovery::Recovery>() {
+                    r.flush();
+                }
+            }
+        });
+}
+
+/// `<app local data>/MarkFlow`. Debug builds honour `MARKFLOW_DATA_DIR` so tests never touch real data.
+fn data_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
+    use tauri::Manager;
+    #[cfg(debug_assertions)]
+    if let Some(base) = std::env::var_os("MARKFLOW_DATA_DIR") {
+        return Ok(std::path::PathBuf::from(base).join("MarkFlow"));
+    }
+    Ok(app.path().app_local_data_dir()?.join("MarkFlow"))
 }
 
 #[cfg(test)]

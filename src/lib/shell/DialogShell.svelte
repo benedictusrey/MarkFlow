@@ -8,9 +8,11 @@
     titleId: string;
     oncancel: () => void;
     onconfirm: () => void;
+    /** A roomy dialog for content such as a diff. */
+    wide?: boolean;
     children: Snippet;
   }
-  let { title, titleId, oncancel, onconfirm, children }: Props = $props();
+  let { title, titleId, oncancel, onconfirm, wide = false, children }: Props = $props();
 
   let box: HTMLDivElement;
 
@@ -80,7 +82,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="backdrop" onmousedown={onbackdropdown}>
-  <div bind:this={box} class="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} tabindex="-1">
+  <div bind:this={box} class="dialog" class:wide role="dialog" aria-modal="true" aria-labelledby={titleId} tabindex="-1">
     <h2 id={titleId}>{title}</h2>
     {@render children()}
   </div>
@@ -105,6 +107,9 @@
     color: var(--text-primary);
     box-shadow: var(--shadow-popover);
     animation: dialog-in var(--motion-slow) var(--ease-enter);
+  }
+  .dialog.wide {
+    width: min(880px, calc(100vw - var(--space-9)));
   }
   .dialog:focus {
     outline: none;

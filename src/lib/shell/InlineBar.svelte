@@ -4,14 +4,14 @@
     run: () => void;
   }
   interface Props {
-    tone: 'info' | 'error';
+    tone: 'info' | 'warning' | 'error';
     message: string;
     actions: BarAction[];
   }
   let { tone, message, actions }: Props = $props();
 </script>
 
-<div class="bar" class:error={tone === 'error'} role={tone === 'error' ? 'alert' : 'status'}>
+<div class="bar" class:error={tone === 'error'} class:warning={tone === 'warning'} role={tone === 'info' ? 'status' : 'alert'}>
   <p class="message">{message}</p>
   <div class="actions">
     {#each actions as action (action.label)}
@@ -35,6 +35,9 @@
   }
   .bar.error {
     border-left-color: var(--signal-coral);
+  }
+  .bar.warning {
+    border-left-color: var(--signal-amber);
   }
   .message {
     flex: 1;

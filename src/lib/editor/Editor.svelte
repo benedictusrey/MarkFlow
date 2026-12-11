@@ -10,6 +10,23 @@
     void documents.activeId;
     area.focus();
   });
+
+  // When the text changes under the user (reloaded from disk), keep the scroll position and caret.
+  let lastId = '';
+  let keep: { top: number; start: number; end: number } | null = null;
+  $effect.pre(() => {
+    const d = documents.active;
+    keep = area && d.id === lastId && area.value !== d.text ? { top: area.scrollTop, start: area.selectionStart, end: area.selectionEnd } : null;
+    lastId = d.id;
+  });
+  $effect(() => {
+    void documents.active.text;
+    if (!keep) return;
+    const n = area.value.length;
+    area.setSelectionRange(Math.min(keep.start, n), Math.min(keep.end, n));
+    area.scrollTop = keep.top;
+    keep = null;
+  });
 </script>
 
 <textarea

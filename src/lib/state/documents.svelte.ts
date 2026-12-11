@@ -2,14 +2,21 @@
 import { t } from '../i18n/t';
 import {
   asDocError,
+  diffLines,
   dialogOpen,
   dialogSave,
   docOpen,
   docSave,
   recentAdd,
+  recoveryClear,
+  recoveryList,
+  type DiffLine,
   type DocErrorInfo,
   type Eol,
+  type LoadedDoc,
+  type SnapshotDoc,
 } from '../ipc/api';
+import { headingOf, headingTitle, safeFileName } from './titles';
 
 export interface Doc {
   id: string;
@@ -23,6 +30,10 @@ export interface Doc {
   mixedEol: boolean;
   lossy: boolean;
   mtime: number;
+  /** The file was deleted or moved by another program: the tab stays open and counts as unsaved. */
+  missing: boolean;
+  /** The "Untitled N" name an untitled document falls back to when its text has no heading. */
+  untitledName: string;
 }
 
 export type PromptAnswer = 'save' | 'discard' | 'cancel';
@@ -35,11 +46,22 @@ export interface QuitPrompt {
   docs: Array<{ id: string; name: string }>;
 }
 export interface Bar {
-  tone: 'info' | 'error';
+  tone: 'info' | 'warning' | 'error';
   message: string;
   /** When set, the bar offers "Save as…" for this document. */
   docId?: string;
+  /** When set, the document changed on disk while it had unsaved edits: the bar offers the three ways out. */
+  conflictDocId?: string;
 }
+/** The Compare dialog: my text against what is on disk. */
+export interface CompareState {
+  docId: string;
+  name: string;
+  lines: DiffLine[];
+}
+
+/** How long a "Reloaded from disk" note stays up. */
+const INFO_BAR_MS = 4000;
 
 export function basename(path: string): string {
   return path.split(/[\\/]/).pop() || path;
@@ -59,12 +81,17 @@ class Documents {
   prompt: Prompt | null = $state(null);
   quit: QuitPrompt | null = $state(null);
   bar: Bar | null = $state(null);
+  compare: CompareState | null = $state(null);
+  /** Set once a quit has completed: nothing more is snapshotted for the next launch. */
+  exiting = false;
   /** Folder chosen with Open folder; the sidebar reads it in a later task. */
   folder: string | null = $state(null);
 
   #seq = 0;
   #redirtied = false;
   #quitting: Promise<boolean> | null = null;
+  /** What each document's file held when it changed under unsaved edits. */
+  #conflicts = new Map<string, LoadedDoc>();
   #promptDone: ((a: PromptAnswer) => void) | null = null;
   #quitDone: ((a: PromptAnswer, ids: string[]) => void) | null = null;
 
@@ -82,6 +109,9 @@ class Documents {
     this.prompt = null;
     this.quit = null;
     this.bar = null;
+    this.compare = null;
+    this.exiting = false;
+    this.#conflicts.clear();
     this.folder = null;
     this.newUntitled();
   }
@@ -90,22 +120,31 @@ class Documents {
     return this.list.find((d) => d.id === this.activeId) ?? this.list[0]!;
   }
 
+  #dirty(d: Doc): boolean {
+    return d.missing || d.text !== d.savedText;
+  }
+
   isDirty(id: string): boolean {
     const d = this.list.find((x) => x.id === id);
-    return !!d && d.text !== d.savedText;
+    return !!d && this.#dirty(d);
   }
 
   get dirtyDocs(): Doc[] {
-    return this.list.filter((d) => d.text !== d.savedText);
+    return this.list.filter((d) => this.#dirty(d));
   }
 
   setText(id: string, text: string): void {
     const d = this.list.find((x) => x.id === id);
-    if (d) d.text = text;
+    if (!d) return;
+    d.text = text;
+    // An untitled document is named after its first heading.
+    if (d.path === null) d.name = headingTitle(text) ?? d.untitledName;
   }
 
   activate(id: string): void {
-    if (this.list.some((d) => d.id === id)) this.activeId = id;
+    if (!this.list.some((d) => d.id === id)) return;
+    this.activeId = id;
+    this.#showPendingConflict(id);
   }
 
   /** Activate the tab `delta` places from the active one, wrapping. */
@@ -114,6 +153,7 @@ class Documents {
     if (n < 2) return;
     const i = this.list.findIndex((d) => d.id === this.activeId);
     this.activeId = this.list[(i + delta + n) % n]!.id;
+    this.#showPendingConflict(this.activeId);
   }
 
   move(from: number, to: number): void {
@@ -126,7 +166,7 @@ class Documents {
     const used = new Set<number>();
     for (const d of this.list) {
       if (d.path !== null) continue;
-      const m = /^Untitled(?: (\d+))?$/.exec(d.name);
+      const m = /^Untitled(?: (\d+))?$/.exec(d.untitledName);
       if (m) used.add(m[1] ? Number(m[1]) : 1);
     }
     let n = 1;
@@ -142,9 +182,11 @@ class Documents {
   }
 
   newUntitled(): string {
+    const untitledName = this.#nextUntitledName();
     return this.#add({
       path: null,
-      name: this.#nextUntitledName(),
+      name: untitledName,
+      untitledName,
       text: '',
       savedText: '',
       encoding: 'utf-8',
@@ -153,6 +195,7 @@ class Documents {
       mixedEol: false,
       lossy: false,
       mtime: 0,
+      missing: false,
     });
   }
 
@@ -185,6 +228,8 @@ class Documents {
         mixedEol: l.mixedEol,
         lossy: l.lossy,
         mtime: l.mtime,
+        missing: false,
+        untitledName: '',
       });
       if (replace) this.list = this.list.filter((d) => d.id !== replace);
       void this.#recent(l.path, 'file');
@@ -254,13 +299,17 @@ class Documents {
     if (!info) return false;
     doc.savedText = text;
     doc.mtime = info.mtime;
-    if (this.bar?.docId === doc.id) this.bar = null;
+    doc.missing = false;
+    this.#conflicts.delete(doc.id);
+    if (this.bar?.docId === doc.id || this.bar?.conflictDocId === doc.id) this.bar = null;
     void this.#recent(doc.path, 'file');
     return true;
   }
 
   #defaultName(doc: Doc): string {
-    return doc.path === null ? `${doc.name}.md` : doc.name;
+    if (doc.path !== null) return doc.name;
+    const heading = safeFileName(headingOf(doc.text) ?? '').slice(0, 100).trimEnd();
+    return `${heading || doc.untitledName}.md`;
   }
 
   #defaultDir(doc: Doc): string | null {
@@ -288,6 +337,8 @@ class Documents {
     if (!info) return false;
     doc.path = path;
     doc.name = basename(path);
+    doc.missing = false;
+    this.#conflicts.delete(doc.id);
     doc.encoding = encoding;
     doc.bom = bom;
     doc.lossy = false;
@@ -320,22 +371,28 @@ class Documents {
     if (!doc || doc.path === null) return false;
     if (this.isDirty(id) && (await this.#ask({ kind: 'revert', docId: id })) !== 'discard') return false;
     try {
-      const l = await docOpen(doc.path);
-      Object.assign(doc, {
-        text: l.text,
-        savedText: l.text,
-        encoding: l.encoding,
-        bom: l.bom,
-        eol: l.eol,
-        mixedEol: l.mixedEol,
-        lossy: l.lossy,
-        mtime: l.mtime,
-      });
+      this.#apply(doc, await docOpen(doc.path));
+      this.#conflicts.delete(id);
       return true;
     } catch (e) {
       this.bar = { tone: 'error', message: t('bar.openFailed', { name: doc.name, reason: this.#openReason(asDocError(e)) }) };
       return false;
     }
+  }
+
+  /** Make `doc` match what was just read from its file. */
+  #apply(doc: Doc, l: LoadedDoc): void {
+    Object.assign(doc, {
+      text: l.text,
+      savedText: l.text,
+      encoding: l.encoding,
+      bom: l.bom,
+      eol: l.eol,
+      mixedEol: l.mixedEol,
+      lossy: l.lossy,
+      mtime: l.mtime,
+      missing: false,
+    });
   }
 
   #ask(prompt: Prompt): Promise<PromptAnswer> {
@@ -358,6 +415,9 @@ class Documents {
   discard(id: string): void {
     const i = this.list.findIndex((d) => d.id === id);
     if (i === -1) return;
+    this.#conflicts.delete(id);
+    if (this.compare?.docId === id) this.compare = null;
+    if (this.bar?.conflictDocId === id) this.bar = null;
     this.list.splice(i, 1);
     if (this.list.length === 0) this.newUntitled();
     else if (this.activeId === id) this.activeId = this.list[Math.min(i, this.list.length - 1)]!.id;
@@ -394,8 +454,23 @@ class Documents {
 
   /** Ask what to do with unsaved work before the app exits. True when it may exit. */
   requestQuit(): Promise<boolean> {
-    this.#quitting ??= this.#runQuit().finally(() => (this.#quitting = null));
+    this.#quitting ??= this.#runQuit()
+      .then(async (ok) => {
+        if (ok) await this.#endSession();
+        return ok;
+      })
+      .finally(() => (this.#quitting = null));
     return this.#quitting;
+  }
+
+  /** The user is done: what is left is deliberate, so nothing is restored on the next launch. */
+  async #endSession(): Promise<void> {
+    this.exiting = true;
+    try {
+      await recoveryClear();
+    } catch {
+      // Without the backend there is nothing saved to clear.
+    }
   }
 
   async #runQuit(): Promise<boolean> {
@@ -435,6 +510,190 @@ class Documents {
 
   dismissBar(): void {
     this.bar = null;
+  }
+
+  /** An information bar that goes away by itself. */
+  #flash(message: string): void {
+    this.bar = { tone: 'info', message };
+    const shown = this.bar;
+    setTimeout(() => {
+      if (this.bar === shown) this.bar = null;
+    }, INFO_BAR_MS);
+  }
+
+  // --- Changes made to a file by another program ---------------------------------------------
+
+  #byPath(path: string): Doc | undefined {
+    return this.list.find((d) => d.path !== null && samePath(d.path, path));
+  }
+
+  /** React to `doc://changed`. */
+  async handleExternal(path: string, kind: 'modified' | 'deleted'): Promise<void> {
+    const found = this.#byPath(path);
+    if (!found) return;
+    if (kind === 'deleted') return this.#markMissing(found);
+    let l: LoadedDoc;
+    try {
+      l = await docOpen(found.path!);
+    } catch (e) {
+      if (asDocError(e).kind === 'NotFound') this.#markMissing(found);
+      return;
+    }
+    // The tab may have been closed, saved or edited while the file was being read.
+    const d = this.#byPath(path);
+    if (!d) return;
+    if (!d.missing && l.text === d.savedText) {
+      d.mtime = l.mtime;
+      return;
+    }
+    if (l.text === d.text) {
+      // Someone wrote exactly what is on screen.
+      this.#apply(d, l);
+      this.#conflicts.delete(d.id);
+      return;
+    }
+    if (!this.#dirty(d)) {
+      this.#apply(d, l);
+      this.#flash(t('bar.reloaded', { name: d.name }));
+      return;
+    }
+    this.#conflicts.set(d.id, l);
+    if (!this.bar?.conflictDocId || this.bar.conflictDocId === d.id) this.#showConflict(d.id);
+  }
+
+  #markMissing(d: Doc): void {
+    d.missing = true;
+    this.#conflicts.delete(d.id);
+    if (this.bar?.conflictDocId === d.id) this.bar = null;
+    this.bar = { tone: 'warning', message: t('bar.deleted', { name: d.name }), docId: d.id };
+  }
+
+  #showConflict(id: string): void {
+    const d = this.list.find((x) => x.id === id);
+    if (!d || !this.#conflicts.has(id)) return;
+    this.bar = { tone: 'warning', message: t('bar.changedOnDisk', { name: d.name }), conflictDocId: id };
+  }
+
+  #showPendingConflict(id: string): void {
+    if (this.#conflicts.has(id) && (this.bar === null || this.bar.tone === 'info')) this.#showConflict(id);
+  }
+
+  #resolved(id: string): void {
+    this.#conflicts.delete(id);
+    if (this.bar?.conflictDocId === id) this.bar = null;
+  }
+
+  /** Conflict: keep my text. It stays unsaved; the disk version's timestamp is noted so a further change is noticed. */
+  keepMine(id: string): void {
+    const d = this.list.find((x) => x.id === id);
+    const disk = this.#conflicts.get(id);
+    if (d && disk) d.mtime = disk.mtime;
+    this.#resolved(id);
+  }
+
+  /** Conflict: replace my text with the file's. */
+  async loadFromDisk(id: string): Promise<void> {
+    const d = this.list.find((x) => x.id === id);
+    if (!d || d.path === null) return;
+    try {
+      this.#apply(d, await docOpen(d.path));
+      this.#resolved(id);
+    } catch (e) {
+      const err = asDocError(e);
+      if (err.kind === 'NotFound') return this.#markMissing(d);
+      this.bar = { tone: 'error', message: t('bar.openFailed', { name: d.name, reason: this.#openReason(err) }) };
+    }
+  }
+
+  /** Conflict: show my text against the file's. */
+  async compareWithDisk(id: string): Promise<void> {
+    const d = this.list.find((x) => x.id === id);
+    const disk = this.#conflicts.get(id);
+    if (!d || !disk) return;
+    try {
+      this.compare = { docId: id, name: d.name, lines: await diffLines(d.text, disk.text) };
+    } catch {
+      this.bar = { tone: 'error', message: t('bar.compareFailed', { name: d.name }) };
+    }
+  }
+
+  async resolveCompare(choice: 'mine' | 'disk'): Promise<void> {
+    const c = this.compare;
+    if (!c) return;
+    this.compare = null;
+    if (choice === 'mine') this.keepMine(c.docId);
+    else await this.loadFromDisk(c.docId);
+  }
+
+  closeCompare(): void {
+    this.compare = null;
+  }
+
+  // --- Hot exit ---------------------------------------------------------------------------------
+
+  /** Everything unsaved, in the form the backend keeps for the next launch. */
+  snapshot(): SnapshotDoc[] {
+    return this.dirtyDocs.map((d) => ({
+      id: d.id,
+      path: d.path,
+      name: d.name,
+      text: d.text,
+      encoding: d.encoding,
+      bom: d.bom,
+      eol: d.eol,
+      savedMtime: d.path === null ? null : d.mtime,
+    }));
+  }
+
+  /** Reopen the documents that were unsaved when the app last stopped. Returns how many came back. */
+  async recoverSession(): Promise<number> {
+    let snaps: SnapshotDoc[];
+    try {
+      snaps = await recoveryList();
+    } catch {
+      return 0;
+    }
+    if (snaps.length === 0) return 0;
+    const lone = this.list.length === 1 ? this.list[0]! : null;
+    const replace = lone && lone.path === null && lone.text === '' && lone.savedText === '' ? lone.id : null;
+    // The untouched starter tab gives way to what was recovered.
+    if (replace) this.list = this.list.filter((d) => d.id !== replace);
+    let first: string | null = null;
+    for (const s of snaps) {
+      let saved = '';
+      let mtime = s.savedMtime ?? 0;
+      if (s.path !== null) {
+        try {
+          const l = await docOpen(s.path);
+          saved = l.text;
+          mtime = l.mtime;
+        } catch {
+          // The file is gone: the recovered text stays unsaved and saving recreates it.
+        }
+      }
+      const untitledName = s.path === null ? this.#nextUntitledName() : '';
+      const id = this.#add({
+        path: s.path,
+        name: s.path !== null ? basename(s.path) : (headingTitle(s.text) ?? untitledName),
+        untitledName,
+        text: s.text,
+        savedText: saved,
+        encoding: s.encoding,
+        bom: s.bom,
+        eol: s.eol,
+        mixedEol: false,
+        lossy: false,
+        mtime,
+        missing: false,
+      });
+      first ??= id;
+    }
+    if (first) this.activeId = first;
+    this.bar = {
+      tone: 'info',
+      message: t(snaps.length === 1 ? 'bar.recoveredOne' : 'bar.recovered', { count: snaps.length }),
+    };
+    return snaps.length;
   }
 }
 

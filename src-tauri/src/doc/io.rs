@@ -1,5 +1,7 @@
 //! Document open/save: encoding-aware, atomic, never loses the original on failure.
 use super::encoding::{self, Enc, Eol};
+use super::history::History;
+use super::watch::Watcher;
 use crate::error::DocError;
 use serde::{Serialize, Serializer};
 use std::io::Write;
@@ -199,12 +201,62 @@ pub fn save(path: &Path, text: &str, encoding: &Enc, bom: bool, eol: Eol) -> Res
     Ok(SaveInfo { mtime: m.modified().map_err(map_io)?, size: m.len() })
 }
 
-#[tauri::command]
-pub async fn doc_open(path: PathBuf) -> Result<LoadedDoc, DocError> {
-    open(&path)
+/// Save, then tell the watcher the new state is the app's own and snapshot it in local history.
+/// A history failure is logged and never fails the save.
+pub fn save_tracked(path: &Path, text: &str, encoding: &Enc, bom: bool, eol: Eol, watch: &Watcher, history: &History) -> Result<SaveInfo, DocError> {
+    let info = save(path, text, encoding, bom, eol)?;
+    watch.record(path);
+    history.record(path, text, encoding, bom, eol);
+    Ok(info)
 }
 
 #[tauri::command]
-pub async fn doc_save(path: PathBuf, text: String, encoding: Enc, bom: bool, eol: Eol) -> Result<SaveInfo, DocError> {
-    save(&path, &text, &encoding, bom, eol)
+pub async fn doc_open(path: PathBuf, watch: tauri::State<'_, Watcher>) -> Result<LoadedDoc, DocError> {
+    let doc = open(&path)?;
+    watch.record(&path);
+    Ok(doc)
+}
+
+#[tauri::command]
+pub async fn doc_save(
+    path: PathBuf,
+    text: String,
+    encoding: Enc,
+    bom: bool,
+    eol: Eol,
+    watch: tauri::State<'_, Watcher>,
+    history: tauri::State<'_, History>,
+) -> Result<SaveInfo, DocError> {
+    save_tracked(&path, &text, &encoding, bom, eol, &watch, &history)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    #[test]
+    fn a_history_failure_does_not_fail_the_save() {
+        let d = tempfile::tempdir().unwrap();
+        let blocker = d.path().join("history");
+        std::fs::write(&blocker, "not a folder").unwrap();
+        let f = d.path().join("a.md");
+        let watch = Watcher::new(Duration::from_millis(50), Arc::new(|_| {}));
+        let info = save_tracked(&f, "hello", &Enc::Utf8, false, Eol::Lf, &watch, &History::new(blocker)).unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "hello");
+        assert_eq!(info.size, 5);
+    }
+
+    #[test]
+    fn a_save_records_one_history_snapshot() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("a.md");
+        let h = History::new(d.path().join("history"));
+        let watch = Watcher::new(Duration::from_millis(50), Arc::new(|_| {}));
+        save_tracked(&f, "v1", &Enc::Utf8, false, Eol::Lf, &watch, &h).unwrap();
+        let list = h.list(&f);
+        assert_eq!(list.len(), 1);
+        assert_eq!(h.read(&list[0].id).unwrap().text, "v1");
+    }
 }

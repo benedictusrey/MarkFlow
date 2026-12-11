@@ -1,1 +1,260 @@
-//! Placeholder module, filled in by a later task.
+//! Hot exit: the set of unsaved documents is kept in memory and written to `session.json` after
+//! the app has been idle for a while, and immediately on exit or Windows shutdown.
+use super::encoding::Eol;
+use super::io::atomic_write;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+/// How long the document set must stay unchanged before it is written.
+pub const IDLE_WRITE: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotDoc {
+    pub id: String,
+    pub path: Option<PathBuf>,
+    pub name: String,
+    pub text: String,
+    pub encoding: String,
+    pub bom: bool,
+    pub eol: Eol,
+    pub saved_mtime: Option<i64>,
+}
+
+#[derive(Default)]
+struct State {
+    docs: Option<Vec<SnapshotDoc>>,
+    /// True when `docs` has not been written yet.
+    dirty: bool,
+    last_push: Option<Instant>,
+    stop: bool,
+}
+
+struct Inner {
+    file: PathBuf,
+    delay: Duration,
+    state: Mutex<State>,
+    wake: Condvar,
+}
+
+impl Inner {
+    fn write(&self, docs: &[SnapshotDoc]) {
+        if docs.is_empty() {
+            let _ = std::fs::remove_file(&self.file);
+            return;
+        }
+        let Ok(bytes) = serde_json::to_vec(docs) else { return };
+        if let Some(dir) = self.file.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = atomic_write(&self.file, &bytes) {
+            eprintln!("markflow: could not write the recovery snapshot: {e}");
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Recovery {
+    inner: Arc<Inner>,
+}
+
+impl Recovery {
+    /// `dir` holds `session.json`; `delay` is the idle time before a push is written.
+    pub fn new(dir: PathBuf, delay: Duration) -> Self {
+        let inner = Arc::new(Inner { file: dir.join("session.json"), delay, state: Mutex::new(State::default()), wake: Condvar::new() });
+        let worker = Arc::downgrade(&inner);
+        std::thread::spawn(move || loop {
+            let Some(inner) = worker.upgrade() else { return };
+            let Ok(mut st) = inner.state.lock() else { return };
+            if st.stop {
+                return;
+            }
+            let wait = match (st.dirty, st.last_push) {
+                (true, Some(at)) => inner.delay.saturating_sub(at.elapsed()),
+                _ => Duration::from_secs(3600),
+            };
+            if st.dirty && wait.is_zero() {
+                st.dirty = false;
+                let docs = st.docs.clone().unwrap_or_default();
+                drop(st);
+                inner.write(&docs);
+                continue;
+            }
+            // Wake at least once a second so a dropped Recovery lets the worker end.
+            let (guard, _) = inner.wake.wait_timeout(st, wait.min(Duration::from_secs(1))).unwrap_or_else(|e| e.into_inner());
+            drop(guard);
+        });
+        Recovery { inner }
+    }
+
+    /// Replace the set of unsaved documents. Written once no push has arrived for the idle delay.
+    pub fn push(&self, docs: Vec<SnapshotDoc>) {
+        if let Ok(mut st) = self.inner.state.lock() {
+            st.docs = Some(docs);
+            st.dirty = true;
+            st.last_push = Some(Instant::now());
+        }
+        self.inner.wake.notify_all();
+    }
+
+    /// Write any unwritten set now. Does nothing when nothing was pushed since the last write, so the
+    /// previous session's file survives until this session has something to say.
+    pub fn flush(&self) {
+        let Ok(mut st) = self.inner.state.lock() else { return };
+        if st.dirty {
+            st.dirty = false;
+            let docs = st.docs.clone().unwrap_or_default();
+            self.inner.write(&docs);
+        }
+    }
+
+    pub fn list(&self) -> Vec<SnapshotDoc> {
+        std::fs::read(&self.inner.file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    /// Delete the saved session and drop anything waiting to be written.
+    pub fn clear(&self) {
+        if let Ok(mut st) = self.inner.state.lock() {
+            st.dirty = false;
+            st.docs = Some(Vec::new());
+            let _ = std::fs::remove_file(&self.inner.file);
+        }
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if let Ok(mut st) = self.state.lock() {
+            st.stop = true;
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn recovery_push(docs: Vec<SnapshotDoc>, recovery: tauri::State<'_, Recovery>) -> Result<(), String> {
+    recovery.push(docs);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn recovery_flush(recovery: tauri::State<'_, Recovery>) -> Result<(), String> {
+    recovery.flush();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn recovery_list(recovery: tauri::State<'_, Recovery>) -> Result<Vec<SnapshotDoc>, String> {
+    Ok(recovery.list())
+}
+
+#[tauri::command]
+pub async fn recovery_clear(recovery: tauri::State<'_, Recovery>) -> Result<(), String> {
+    recovery.clear();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc::encoding::Eol;
+    use std::time::Duration;
+
+    fn snap(id: &str, text: &str) -> SnapshotDoc {
+        SnapshotDoc {
+            id: id.into(),
+            path: None,
+            name: "Untitled".into(),
+            text: text.into(),
+            encoding: "utf-8".into(),
+            bom: false,
+            eol: Eol::Lf,
+            saved_mtime: None,
+        }
+    }
+
+    fn sleep(ms: u64) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+
+    #[test]
+    fn push_flush_list_round_trip_and_clear() {
+        let d = tempfile::tempdir().unwrap();
+        let r = Recovery::new(d.path().join("recovery"), Duration::from_secs(60));
+        let mut with_path = snap("d2", "# Doc\r\nbody");
+        with_path.path = Some("C:/n/a.md".into());
+        with_path.saved_mtime = Some(1234);
+        with_path.eol = Eol::Crlf;
+        r.push(vec![snap("d1", "typed text, unsaved"), with_path.clone()]);
+        assert!(r.list().is_empty(), "nothing is written before the idle delay");
+        r.flush();
+        let got = r.list();
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].text, "typed text, unsaved");
+        assert_eq!(got[1], with_path);
+        r.clear();
+        assert!(r.list().is_empty());
+        assert!(!d.path().join("recovery").join("session.json").exists());
+    }
+
+    #[test]
+    fn writes_only_after_the_idle_delay_and_restarts_it_on_each_push() {
+        let d = tempfile::tempdir().unwrap();
+        let r = Recovery::new(d.path().join("recovery"), Duration::from_millis(400));
+        r.push(vec![snap("d1", "a")]);
+        sleep(250);
+        r.push(vec![snap("d1", "ab")]);
+        sleep(250);
+        // 500 ms after the first push but only 250 ms after the second: still waiting.
+        assert!(r.list().is_empty());
+        sleep(700);
+        let got = r.list();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].text, "ab");
+    }
+
+    #[test]
+    fn an_empty_set_removes_the_session_file() {
+        let d = tempfile::tempdir().unwrap();
+        let r = Recovery::new(d.path().join("recovery"), Duration::from_secs(60));
+        r.push(vec![snap("d1", "a")]);
+        r.flush();
+        assert_eq!(r.list().len(), 1);
+        r.push(vec![]);
+        r.flush();
+        assert!(r.list().is_empty());
+    }
+
+    #[test]
+    fn flush_without_a_push_leaves_the_previous_session_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("recovery");
+        let first = Recovery::new(dir.clone(), Duration::from_secs(60));
+        first.push(vec![snap("d1", "from the crashed run")]);
+        first.flush();
+        let second = Recovery::new(dir, Duration::from_secs(60));
+        second.flush();
+        assert_eq!(second.list()[0].text, "from the crashed run");
+    }
+
+    #[test]
+    fn clear_stops_a_pending_write_from_resurrecting_the_file() {
+        let d = tempfile::tempdir().unwrap();
+        let r = Recovery::new(d.path().join("recovery"), Duration::from_millis(100));
+        r.push(vec![snap("d1", "a")]);
+        r.clear();
+        r.flush();
+        sleep(400);
+        assert!(r.list().is_empty());
+    }
+
+    #[test]
+    fn a_corrupt_session_file_lists_as_empty() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("recovery");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("session.json"), "{not json").unwrap();
+        assert!(Recovery::new(dir, Duration::from_secs(1)).list().is_empty());
+    }
+}

@@ -88,3 +88,47 @@ export async function setWindowTitle(title: string): Promise<void> {
     // Outside the Tauri shell (unit tests, plain browser) there is no native window.
   }
 }
+
+export interface SnapshotDoc {
+  id: string;
+  path: string | null;
+  name: string;
+  text: string;
+  encoding: string;
+  bom: boolean;
+  eol: Eol;
+  savedMtime: number | null;
+}
+export interface DiffLine {
+  kind: 'same' | 'add' | 'del';
+  text: string;
+}
+export interface HistoryEntry {
+  id: string;
+  savedAt: number;
+  size: number;
+}
+export interface HistoryDoc extends HistoryEntry {
+  text: string;
+}
+
+/** Replace the set of files the backend watches for outside changes. */
+export const watchSet = (paths: string[]) => invoke<void>('watch_set', { paths });
+export const CHANGED_EVENT = 'doc://changed';
+export interface DocChange {
+  path: string;
+  kind: 'modified' | 'deleted';
+}
+export const onDocChanged = (fn: (c: DocChange) => void) => listen<DocChange>(CHANGED_EVENT, (e) => fn(e.payload));
+
+export const recoveryPush = (docs: SnapshotDoc[]) => invoke<void>('recovery_push', { docs });
+export const recoveryFlush = () => invoke<void>('recovery_flush');
+export const recoveryList = () => invoke<SnapshotDoc[]>('recovery_list');
+export const recoveryClear = () => invoke<void>('recovery_clear');
+
+export const historyList = (path: string) => invoke<HistoryEntry[]>('history_list', { path });
+export const historyRead = (id: string) => invoke<HistoryDoc>('history_read', { id });
+export const diffLines = (oldText: string, newText: string) => invoke<DiffLine[]>('diff_lines', { old: oldText, new: newText });
+
+/** True while Windows is shutting down, restarting or signing out. */
+export const sessionEnding = () => invoke<boolean>('session_ending');

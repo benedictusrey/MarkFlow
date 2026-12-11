@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browser, $, $$, expect } from '@wdio/globals';
+import { wipeRecovery } from '../helpers';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const application = path.join(root, 'src-tauri', 'target', 'debug', 'markflow.exe');
@@ -31,6 +32,7 @@ async function chord(...keys: string[]) {
  */
 async function launch(open: string | null, dialogs: Array<string[] | null> = []) {
   fs.writeFileSync(dialogFile, JSON.stringify(open ? [[open], ...dialogs] : dialogs));
+  wipeRecovery();
   await browser.reloadSession({ 'tauri:options': { application } } as WebdriverIO.Capabilities);
   await $('textarea[aria-label="Document"]').waitForExist();
   if (open) {

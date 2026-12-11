@@ -5,6 +5,7 @@
   import Editor from './lib/editor/Editor.svelte';
   import { t } from './lib/i18n/t';
   import { setWindowTitle } from './lib/ipc/api';
+  import CompareDialog from './lib/shell/CompareDialog.svelte';
   import ConfirmCloseDialog from './lib/shell/ConfirmCloseDialog.svelte';
   import DocTabs from './lib/shell/DocTabs.svelte';
   import InlineBar from './lib/shell/InlineBar.svelte';
@@ -35,13 +36,21 @@
     if (!bar) return [];
     const dismiss = { label: t('bar.dismiss'), run: () => documents.dismissBar() };
     const docId = bar.docId;
+    const conflict = bar.conflictDocId;
+    if (conflict) {
+      return [
+        { label: t('bar.keepMine'), run: () => documents.keepMine(conflict) },
+        { label: t('bar.loadFromDisk'), run: () => void documents.loadFromDisk(conflict) },
+        { label: t('bar.compare'), run: () => void documents.compareWithDisk(conflict) },
+      ];
+    }
     return docId ? [{ label: t('bar.saveAs'), run: () => void documents.saveAs(docId) }, dismiss] : [dismiss];
   });
 
   const promptDoc = $derived(documents.prompt ? documents.list.find((d) => d.id === documents.prompt!.docId) : undefined);
 </script>
 
-<div class="app" inert={documents.prompt !== null || documents.quit !== null}>
+<div class="app" inert={documents.prompt !== null || documents.quit !== null || documents.compare !== null}>
   <DocTabs />
   {#if documents.bar}
     <InlineBar tone={documents.bar.tone} message={documents.bar.message} actions={barActions} />
@@ -51,6 +60,13 @@
 
 {#if documents.prompt && promptDoc}
   <ConfirmCloseDialog kind={documents.prompt.kind} name={promptDoc.name} onanswer={(a) => documents.answerPrompt(a)} />
+{/if}
+{#if documents.compare}
+  <CompareDialog
+    name={documents.compare.name}
+    lines={documents.compare.lines}
+    onanswer={(choice) => (choice === 'cancel' ? documents.closeCompare() : void documents.resolveCompare(choice))}
+  />
 {/if}
 {#if documents.quit}
   <QuitDialog docs={documents.quit.docs} onanswer={(a, ids) => documents.answerQuit(a, ids)} />
