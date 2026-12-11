@@ -1,7 +1,7 @@
 import { undo } from '@codemirror/commands';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, type EditorHandle } from './createEditor';
-import { buildToc, findToc, refreshToc, TOC_CLOSE, TOC_OPEN, type TocHeading } from './toc';
+import { buildToc, findToc, refreshToc, tocChange, TOC_CLOSE, TOC_OPEN, type TocHeading } from './toc';
 
 Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => new DOMRect();
@@ -29,6 +29,21 @@ describe('findToc', () => {
     expect(doc.slice(found.from, found.to)).toBe(`${TOC_OPEN}\n\nold\n\n${TOC_CLOSE}`);
     expect(findToc('# T\n\ntext')).toBeNull();
     expect(findToc(`${TOC_OPEN}\nno end`)).toBeNull();
+  });
+});
+
+describe('markers in code and spelling', () => {
+  it('ignores markers inside fenced and indented code', () => {
+    expect(findToc('```\n<!-- toc -->\n<!-- /toc -->\n```')).toBeNull();
+    expect(findToc('~~~md\n<!-- toc -->\n~~~\n<!-- /toc -->')).toBeNull();
+    expect(findToc('    <!-- toc -->\n    <!-- /toc -->')).toBeNull();
+    expect(findToc('```\nx\n```\n<!-- toc -->\n<!-- /toc -->')).not.toBeNull();
+  });
+  it('keeps the writer’s spelling of the markers when it regenerates', () => {
+    const text = '# A\n\n<!--TOC-->\nstale\n<!--/TOC-->';
+    const change = tocChange(text, [{ level: 1, text: 'A', slug: 'a', line: 1 }])!;
+    expect(change.insert).toBe('<!--TOC-->\n\n- [A](#a)\n\n<!--/TOC-->');
+    expect(tocChange(text.slice(0, change.from) + change.insert + text.slice(change.to), [{ level: 1, text: 'A', slug: 'a', line: 1 }])).toBeNull();
   });
 });
 

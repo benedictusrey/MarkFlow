@@ -182,8 +182,17 @@ fn beside(known: &KnownPaths, doc_path: &Path, target: &str) -> Result<(PathBuf,
 
 /// Does the relative target exist beside the document?
 pub fn exists_beside(known: &KnownPaths, doc_path: &Path, target: &str) -> Result<bool, DocError> {
-    let (_, path) = beside(known, doc_path, target)?;
-    Ok(path.exists())
+    let (base, path) = beside(known, doc_path, target)?;
+    if !path.exists() {
+        return Ok(false);
+    }
+    // As for opening: what lies outside the document's folder is not looked at.
+    let real = std::fs::canonicalize(&path).map_err(map_io)?;
+    if real.starts_with(&base) {
+        Ok(true)
+    } else {
+        Err(DocError::PermissionDenied)
+    }
 }
 
 /// The image the relative target names, when it exists, is an image and lies inside the document's folder.
@@ -478,5 +487,9 @@ mod tests {
         assert!(image_beside(&known, &doc, "assets/a%20b.png").is_ok());
         assert!(matches!(image_beside(&known, &doc, "other.txt"), Err(DocError::PermissionDenied)), "not an image");
         assert!(image_beside(&known, &doc, "../x.png").is_err());
+        let outside = dir.path().parent().unwrap().join("markflow-outside-probe.txt");
+        std::fs::write(&outside, "o").unwrap();
+        assert!(matches!(exists_beside(&known, &doc, "../markflow-outside-probe.txt"), Err(DocError::PermissionDenied)));
+        std::fs::remove_file(&outside).unwrap();
     }
 }

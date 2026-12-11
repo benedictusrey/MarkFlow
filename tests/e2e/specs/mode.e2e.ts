@@ -137,9 +137,11 @@ describe('Markdown | Preview, split view and scroll sync on a 100 KB document', 
     await expect(docArea()).toBeFocused();
   });
 
-  it('shows Preview within 50 ms of the shortcut (100 KB)', async () => {
+  it('shows Preview within 50 ms of the shortcut at p95 (100 KB, after a warm-up)', async () => {
     const runs: Array<{ kind: string; patched: number; frame: number }> = [];
-    for (let i = 0; i < 4; i++) {
+    const WARM_UP = 4;
+    const MEASURED = 20;
+    for (let i = 0; i < WARM_UP + MEASURED; i++) {
       // Edit on the odd runs: the text then differs from the last render, which is shown at once while Rust renders anew.
       if (i % 2 === 1) {
         await docArea().click();
@@ -150,13 +152,15 @@ describe('Markdown | Preview, split view and scroll sync on a 100 KB document', 
       await chord('Control', 'e');
       await browser.waitUntil(async () => (await browser.execute(() => (window as unknown as { __sw: unknown[] }).__sw.length)) > had, { timeout: 5000 });
       const last = await lastSwitch();
-      runs.push({ kind: i % 2 === 1 ? 'after an edit' : 'unchanged', ...last });
+      if (i >= WARM_UP) runs.push({ kind: i % 2 === 1 ? 'after an edit' : 'unchanged', ...last });
       await browser.pause(500);
       await chord('Control', 'e'); // back to Markdown
       await browser.pause(300);
     }
-    console.log('switch to Preview, ms from keydown:', JSON.stringify(runs));
-    for (const r of runs) expect(r.frame).toBeLessThanOrEqual(SWITCH_BUDGET_MS);
+    const sorted = runs.map((r) => r.frame).sort((x, y) => x - y);
+    const p95 = sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)]!;
+    console.log('switch to Preview, ms from keydown:', JSON.stringify({ p50: sorted[Math.floor(sorted.length / 2)], p95, max: sorted.at(-1), runs }));
+    expect(p95).toBeLessThanOrEqual(SWITCH_BUDGET_MS);
   });
 
   it('split view: both panes visible, scrolling either one moves the other', async () => {

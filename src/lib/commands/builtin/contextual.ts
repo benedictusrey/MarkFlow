@@ -7,7 +7,7 @@ import { goToLine } from '../../editor/goto';
 import { headingsOf } from '../../editor/headings';
 import { dirOf, resolveLocalPath } from '../../editor/imageSrc';
 import { imageAt, setImageAlt, setImageWidth } from '../../editor/imageOps';
-import { classifyLink, editLink, linkAt, unlink } from '../../editor/linkOps';
+import { anchorSlug, classifyLink, editLink, linkAt, unlink } from '../../editor/linkOps';
 import { alignColumn, deleteColumn, deleteRow, deleteTable, insertColumn, insertRow, sortColumn, tableCsv } from '../../editor/tables';
 import { t } from '../../i18n/t';
 import { localExists, localOpen, openExternal } from '../../ipc/api';
@@ -185,7 +185,7 @@ export function contextualCommands(): Command[] {
         if (kind === 'web') {
           await openExternal(l.url).catch(() => notify(t('link.openFailed'), 'error'));
         } else if (kind === 'anchor') {
-          const slug = decodeURIComponent(l.url.slice(1));
+          const slug = anchorSlug(l.url);
           const heading = (await headingsOf(ed.getText())).find((h) => h.slug === slug);
           if (heading) goToLine(ed.view, heading.line);
           else notify(t('link.noHeading', { target: l.url }), 'warning');
@@ -240,7 +240,7 @@ export function contextualCommands(): Command[] {
         const l = ed && linkAt(ed.view.state);
         if (!ed || !l) return;
         if (classifyLink(l.url) === 'anchor') {
-          const slug = decodeURIComponent(l.url.slice(1));
+          const slug = anchorSlug(l.url);
           const found = (await headingsOf(ed.getText())).some((h) => h.slug === slug);
           notify(found ? t('link.anchorOk') : t('link.noHeading', { target: l.url }), found ? 'info' : 'warning');
           return;

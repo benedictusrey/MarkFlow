@@ -1,6 +1,6 @@
 <script lang="ts">
   // Every command, with its shortcut in the platform's words, searchable.
-  import { effectiveKeys, formatKeys } from '../../commands/keymap';
+  import { displayKeys, formatKeys } from '../../commands/keymap';
   import { all, execute, getContext } from '../../commands/registry';
   import { t } from '../../i18n/t';
   import DialogShell from '../DialogShell.svelte';
@@ -13,7 +13,7 @@
   let query = $state('');
   const platform = getContext().platform;
   const rows = all()
-    .map((c) => ({ id: c.id, title: c.title, keys: formatKeys(effectiveKeys(c.id), platform) }))
+    .map((c) => ({ id: c.id, title: c.title, keys: formatKeys(displayKeys(c.id), platform) }))
     .sort((a, b) => a.title.localeCompare(b.title));
   const shown = $derived.by(() => {
     const q = query.trim().toLowerCase();
@@ -39,6 +39,7 @@
       </tbody>
     </table>
   </div>
+  <p class="note">{t('help.imeNote')}</p>
   <div class="buttons">
     <button type="button" disabled={!canPrint} title={canPrint ? undefined : t('common.notAvailableYet')} onclick={() => void execute('file.print')}>{t('file.print')}</button>
     <button type="button" onclick={onclose}>{t('dialog.close')}</button>
@@ -86,6 +87,10 @@
   .keys {
     color: var(--text-muted);
     white-space: nowrap;
+  }
+  .note {
+    margin: 0 0 var(--space-5);
+    font-size: var(--text-sm);
   }
   .buttons button:disabled {
     opacity: 0.5;

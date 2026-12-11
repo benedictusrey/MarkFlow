@@ -42,12 +42,12 @@ export async function pasteText(): Promise<void> {
 
 export function clipboardCommands(): Command[] {
   return [
-    { id: 'edit.paste', title: t('edit.paste'), icon: 'clipboard-paste', keys: ['Mod-v'], enabled: free, run: () => pasteText() },
+    { id: 'edit.paste', title: t('edit.paste'), icon: 'clipboard-paste', shortcutHint: ['Mod-v'], enabled: free, run: () => pasteText() },
     {
       id: 'edit.cut',
       title: t('edit.cut'),
       icon: 'scissors',
-      keys: ['Mod-x'],
+      shortcutHint: ['Mod-x'],
       enabled: free,
       run: async () => {
         const ed = activeEditor();
@@ -62,7 +62,7 @@ export function clipboardCommands(): Command[] {
       id: 'edit.copy',
       title: t('edit.copy'),
       icon: 'copy',
-      keys: ['Mod-c'],
+      shortcutHint: ['Mod-c'],
       enabled: shown,
       run: async () => {
         const text = selectedText();

@@ -1,5 +1,4 @@
 import { redo, selectAll, undo } from '@codemirror/commands';
-import { openSearchPanel, selectNextOccurrence } from '@codemirror/search';
 import { readText } from '@tauri-apps/plugin-clipboard-manager';
 import type { EditorView } from '@codemirror/view';
 import { t } from '../../i18n/t';
@@ -71,10 +70,12 @@ export function editCommands(): Command[] {
       icon: 'search',
       keys: ['Mod-f'],
       enabled: editorShown,
-      run: () => {
+      // The search code is fetched the first time it is wanted.
+      run: async () => {
         const ed = activeEditor();
         if (!ed) return;
-        openSearchPanel(ed.view);
+        await ed.enableSearch();
+        (await import('@codemirror/search')).openSearchPanel(ed.view);
         // The find field takes the keys that follow, whether or not the panel was already open.
         const field = ed.view.dom.querySelector<HTMLInputElement>('input[main-field]');
         field?.focus();
@@ -87,10 +88,11 @@ export function editCommands(): Command[] {
       icon: 'replace',
       keys: ['Mod-h'],
       enabled: editorEditable,
-      run: () => {
+      run: async () => {
         const ed = activeEditor();
         if (!ed) return;
-        openSearchPanel(ed.view);
+        await ed.enableSearch();
+        (await import('@codemirror/search')).openSearchPanel(ed.view);
         ed.view.dom.querySelector<HTMLInputElement>('input[name="replace"]')?.focus();
       },
     },
@@ -108,7 +110,7 @@ export function editCommands(): Command[] {
       icon: 'text-cursor-input',
       keys: ['Mod-d'],
       enabled: () => editorShown() && !inOtherTextField(),
-      run: () => void runView(selectNextOccurrence),
+      run: async () => runView((await import('@codemirror/search')).selectNextOccurrence),
     },
   ];
 }

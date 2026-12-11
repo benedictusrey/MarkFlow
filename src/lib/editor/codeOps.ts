@@ -10,12 +10,85 @@ export interface Fence {
   /** The info string's range on the opening line (empty range when there is none). */
   infoFrom: number;
   infoTo: number;
+  /** The indentation of the opening fence; the code lines carry it too. */
+  indent: string;
   /** The code between the fences. */
   codeFrom: number;
   codeTo: number;
 }
 
 const OPEN = /^(\s*(?:`{3,}|~{3,}))([ \t]*)([^\s`]*)/;
+
+/** What is left of a JSON document that cannot be read losslessly. */
+type Tok = { t: 'str' | 'num' | 'lit' | 'p'; v: string };
+
+function tokenize(src: string): Tok[] | null {
+  const out: Tok[] = [];
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i]!;
+    if (/\s/.test(c)) i++;
+    else if ('{}[],:'.includes(c)) out.push({ t: 'p', v: src[i++]! });
+    else if (c === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') {
+        if (src[j] === '\n') return null;
+        j += src[j] === '\\' ? 2 : 1;
+      }
+      if (j >= src.length) return null;
+      out.push({ t: 'str', v: src.slice(i, j + 1) });
+      i = j + 1;
+    } else {
+      const m = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(src.slice(i));
+      if (!m) return null;
+      out.push({ t: /^[-\d]/.test(m[0]) ? 'num' : 'lit', v: m[0] });
+      i += m[0].length;
+    }
+  }
+  return out;
+}
+
+/**
+ * Re-indent JSON with two spaces without parsing it into values: key order, number text (however long),
+ * duplicate keys and string escapes stay exactly as written. Null when the text is not JSON.
+ */
+export function reindentJson(src: string, indent = ''): string | null {
+  const toks = tokenize(src);
+  if (!toks || toks.length === 0) return null;
+  let at = 0;
+  const pad = (d: number) => indent + '  '.repeat(d);
+  const value = (d: number): string | null => {
+    const tok = toks[at++];
+    if (!tok) return null;
+    if (tok.t !== 'p') return tok.v;
+    if (tok.v !== '{' && tok.v !== '[') return null;
+    const close = tok.v === '{' ? '}' : ']';
+    if (toks[at]?.v === close && toks[at]?.t === 'p') {
+      at++;
+      return tok.v + close;
+    }
+    const items: string[] = [];
+    for (;;) {
+      let item = '';
+      if (tok.v === '{') {
+        const key = toks[at++];
+        if (!key || key.t !== 'str' || toks[at++]?.v !== ':') return null;
+        item = key.v + ': ';
+      }
+      const v = value(d + 1);
+      if (v === null) return null;
+      items.push(pad(d + 1) + item + v);
+      const next = toks[at++];
+      if (next?.t === 'p' && next.v === ',') continue;
+      if (next?.t === 'p' && next.v === close) break;
+      return null;
+    }
+    return tok.v + '\n' + items.join(',\n') + '\n' + pad(d) + close;
+  };
+  const body = value(0);
+  if (body === null || at !== toks.length) return null;
+  return body;
+}
 
 export function fenceAt(state: EditorState): Fence | null {
   const head = state.selection.main.head;
@@ -35,6 +108,7 @@ export function fenceAt(state: EditorState): Fence | null {
     lang: m[3]!,
     infoFrom,
     infoTo: infoFrom + m[3]!.length,
+    indent: /^\s*/.exec(first.text)![0],
     codeFrom: Math.min(first.to + 1, node.to),
     codeTo: closes ? Math.max(first.to + 1, last.from - 1) : node.to,
   };
@@ -62,15 +136,11 @@ export const formatJsonBlock: StateCommand = ({ state, dispatch }) => {
   const f = fenceAt(state);
   if (!f || f.lang.toLowerCase() !== 'json') return false;
   const code = state.sliceDoc(f.codeFrom, f.codeTo);
-  let pretty: string;
-  try {
-    pretty = JSON.stringify(JSON.parse(code), null, 2);
-  } catch {
-    return false;
-  }
+  const pretty = reindentJson(code, f.indent);
+  if (pretty === null) return false;
   dispatch(
     state.update({
-      changes: { from: f.codeFrom, to: f.codeTo, insert: pretty },
+      changes: { from: f.codeFrom, to: f.codeTo, insert: f.indent + pretty },
       selection: EditorSelection.cursor(f.codeFrom),
       userEvent: 'input.format',
       scrollIntoView: true,

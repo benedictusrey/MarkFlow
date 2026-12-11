@@ -5,13 +5,9 @@
   import { execute, get, getContext } from './lib/commands/registry';
   import { activeEditor } from './lib/editor/active';
   import { headingsOf } from './lib/editor/headings';
-  import { findToc, buildToc, refreshToc, tocBlock } from './lib/editor/toc';
+  import { refreshToc, tocChange } from './lib/editor/toc';
   import { t } from './lib/i18n/t';
   import { setWindowMica, setWindowTitle } from './lib/ipc/api';
-  import GuideDialog from './lib/shell/dialogs/GuideDialog.svelte';
-  import PrivacyDialog from './lib/shell/dialogs/PrivacyDialog.svelte';
-  import ShortcutsDialog from './lib/shell/dialogs/ShortcutsDialog.svelte';
-  import WhatsNewDialog from './lib/shell/dialogs/WhatsNewDialog.svelte';
   import InputBar from './lib/shell/InputBar.svelte';
   import PopupHost from './lib/shell/PopupHost.svelte';
   import { registerRibbonGalleries } from './lib/shell/ribbon/galleries';
@@ -57,10 +53,10 @@
       return;
     }
     const doc = documents.list.find((d) => d.id === id);
-    const at = doc && findToc(doc.text);
-    if (!doc || !at) return;
-    const block = tocBlock(buildToc(await headingsOf(doc.text.slice(0, at.from) + doc.text.slice(at.to))));
-    if (doc.text.slice(at.from, at.to) !== block) documents.setText(id, doc.text.slice(0, at.from) + block + doc.text.slice(at.to));
+    if (!doc || !/toc/i.test(doc.text)) return;
+    const text = doc.text;
+    const change = tocChange(text, await headingsOf(text));
+    if (change && documents.list.find((d) => d.id === id)?.text === text) documents.setText(id, text.slice(0, change.from) + change.insert + text.slice(change.to));
   }
 
   $effect(() => {
@@ -127,14 +123,15 @@
   {/if}
 </div>
 <PopupHost />
+<!-- The Help dialogs are fetched when first opened. -->
 {#if ui.dialog === 'guide'}
-  <GuideDialog onclose={() => (ui.dialog = null)} />
+  {#await import('./lib/shell/dialogs/GuideDialog.svelte') then m}<m.default onclose={() => (ui.dialog = null)} />{/await}
 {:else if ui.dialog === 'shortcuts'}
-  <ShortcutsDialog onclose={() => (ui.dialog = null)} />
+  {#await import('./lib/shell/dialogs/ShortcutsDialog.svelte') then m}<m.default onclose={() => (ui.dialog = null)} />{/await}
 {:else if ui.dialog === 'whatsnew'}
-  <WhatsNewDialog onclose={() => (ui.dialog = null)} />
+  {#await import('./lib/shell/dialogs/WhatsNewDialog.svelte') then m}<m.default onclose={() => (ui.dialog = null)} />{/await}
 {:else if ui.dialog === 'privacy'}
-  <PrivacyDialog onclose={() => (ui.dialog = null)} />
+  {#await import('./lib/shell/dialogs/PrivacyDialog.svelte') then m}<m.default onclose={() => (ui.dialog = null)} />{/await}
 {/if}
 
 {#if documents.prompt && promptDoc}

@@ -44,6 +44,11 @@ export const config: WebdriverIO.Config = {
   mochaOpts: { ui: 'bdd', timeout: 60000 },
   logLevel: 'warn',
 
+  // A run starts from a clean slate: recovery snapshots of an earlier run would be restored by the first launch.
+  onPrepare: () => {
+    fs.rmSync(path.join(process.env.MARKFLOW_DATA_DIR!, 'MarkFlow', 'recovery'), { recursive: true, force: true });
+  },
+
   // Start tauri-driver (which proxies to msedgedriver) before the session.
   beforeSession: () => {
     tauriDriver = spawn(tauriDriverExe, ['--native-driver', nativeDriver], {

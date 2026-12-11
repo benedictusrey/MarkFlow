@@ -6,7 +6,7 @@ vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ readText: async () => '
 import { registerAllBuiltins } from '../../commands/builtin';
 import { get } from '../../commands/registry';
 import en from '../../i18n/en.json';
-import { icons } from '../icons';
+import { hasIcon } from '../icons';
 import { assignKeyTips } from './adapt';
 import { registerRibbonGalleries } from './galleries';
 import { componentFor, galleryFor } from './state.svelte';
@@ -61,7 +61,7 @@ describe('the ribbon covers A6', () => {
       expect(cmd!.title, id).toBeTruthy();
       expect(cmd!.title, `${id} has no translated title`).not.toMatch(/^[a-z]+\.[\w.]+$/);
       expect(cmd!.icon, `${id} has no icon`).toBeTruthy();
-      expect(icons[cmd!.icon!], `${id}: icon ${cmd!.icon} is not in the icon table`).toBeDefined();
+      expect(hasIcon(cmd!.icon!), `${id}: icon ${cmd!.icon} is not in the icon table`).toBe(true);
     }
   });
 
@@ -69,11 +69,11 @@ describe('the ribbon covers A6', () => {
     expect(messages[tab.label], tab.label).toBeTruthy();
     for (const g of tab.groups) {
       expect(messages[g.label], g.label).toBeTruthy();
-      expect(icons[g.icon ?? ''], `${g.id} folds into a button that needs an icon`).toBeDefined();
+      expect(hasIcon(g.icon ?? ''), `${g.id} folds into a button that needs an icon`).toBe(true);
       for (const item of g.items) {
         if (item.kind === 'dropdown') {
           expect(messages[item.label], item.label).toBeTruthy();
-          expect(icons[item.icon ?? ''], item.label).toBeDefined();
+          expect(hasIcon(item.icon ?? ''), item.label).toBe(true);
         }
         if (item.kind === 'button' && item.label) expect(messages[item.label], item.label).toBeTruthy();
         if (item.kind === 'gallery') expect(galleryFor(item.source), item.source).toBeDefined();
@@ -158,5 +158,14 @@ describe('Home', () => {
       { id: 'styles', priority: 2, items: ['gallery styles'] },
       { id: 'editing', priority: 1, items: ['edit.find', 'edit.replace', 'edit.gotoLine', 'edit.selectAll', 'edit.selectNext'] },
     ]);
+  });
+});
+
+describe('the icon tables', () => {
+  it('the lazy chunk holds exactly the names the eager table says it holds', async () => {
+    const { lazyIcons } = await import('../lazyIcons');
+    const { lazyIconNames, icons } = await import('../icons');
+    expect([...lazyIconNames].sort()).toEqual(Object.keys(lazyIcons).sort());
+    for (const n of lazyIconNames) expect(icons[n], n).toBeUndefined();
   });
 });

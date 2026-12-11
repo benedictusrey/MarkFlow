@@ -39,7 +39,8 @@ function nonPortable(id: string, title: string, icon: string, cmd: StateCommand,
     enabled: editorEditable,
     run: async () => {
       runEditorCommand(cmd);
-      if (settings.ui.hintsSeen.includes('nonPortable')) return;
+      // Never over a bar that matters more (a failed save, a conflict); the hint waits for the next use.
+      if (settings.ui.hintsSeen.includes('nonPortable') || documents.bar) return;
       documents.bar = { tone: 'info', message: t('hint.nonPortable') };
       try {
         await update({ ui: { hintsSeen: [...settings.ui.hintsSeen, 'nonPortable'] } });

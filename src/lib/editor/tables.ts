@@ -396,19 +396,20 @@ export function alignColumn(to: Align): StateCommand {
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-function compareCells(a: string, b: string): number {
-  const x = Number(a.replace(/,/g, ''));
-  const y = Number(b.replace(/,/g, ''));
-  if (a.trim() !== '' && b.trim() !== '' && Number.isFinite(x) && Number.isFinite(y)) return x - y;
-  return collator.compare(a, b);
-}
+const DECIMAL = /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/;
+/** A column sorts as numbers only when every filled cell in it is a plain decimal; otherwise as words, throughout. */
+const numeric = (cells: string[]) => cells.every((c) => c.trim() === '' || DECIMAL.test(c.trim()));
+const asNumber = (c: string) => (c.trim() === '' ? Number.NEGATIVE_INFINITY : Number(c.trim().replace(/,/g, '')));
 
 /** Sort the body rows by the column at the caret. Numbers sort as numbers, words without regard to case. */
 export function sortColumn(dir: 'asc' | 'desc'): StateCommand {
   return rewrite((t, r) => {
     if (t.rows.length < 2) return null;
     const [head, ...body] = t.rows.map((x) => x.slice());
-    body.sort((p, q) => (dir === 'asc' ? 1 : -1) * compareCells(p![t.col] ?? '', q![t.col] ?? ''));
+    const cell = (row: string[] | undefined) => row?.[t.col] ?? '';
+    const byNumber = numeric(body.map(cell));
+    const sign = dir === 'asc' ? 1 : -1;
+    body.sort((p, q) => sign * (byNumber ? (asNumber(cell(p)) === asNumber(cell(q)) ? 0 : asNumber(cell(p)) < asNumber(cell(q)) ? -1 : 1) : collator.compare(cell(p), cell(q))));
     return { align: t.align, rows: [head!, ...body as string[][]], row: r, col: t.col };
   });
 }

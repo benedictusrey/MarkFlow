@@ -498,5 +498,6 @@
   "guide.escape.title": "Escape a mark",
   "guide.escape.hint": "A backslash shows the next mark as it is.",
   "guide.comment.title": "Comment",
-  "guide.comment.hint": "A note in the file that is not shown."
+  "guide.comment.hint": "A note in the file that is not shown.",
+  "help.imeNote": "Ctrl+Space (Clear formatting) can be taken by an input method editor to switch languages. If it does not work for you, use the Clear formatting button on the Home tab."
 }

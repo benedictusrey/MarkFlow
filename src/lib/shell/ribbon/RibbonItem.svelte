@@ -3,7 +3,7 @@
   // component. The command's title, icon, shortcut and its enabled and checked state come from the registry, so
   // they are the same here as everywhere else. They are looked at again only when `ribbon.version` moves or
   // something the command itself reads changes; typing does neither.
-  import { effectiveKeys, formatKeys } from '../../commands/keymap';
+  import { displayKeys, formatKeys } from '../../commands/keymap';
   import { execute, get, getContext as commandContext } from '../../commands/registry';
   import { t } from '../../i18n/t';
   import Icon from '../Icon.svelte';
@@ -30,7 +30,7 @@
       icon: cmd.icon,
       enabled: cmd.enabled ? cmd.enabled(ctx) : true,
       checked: cmd.checked ? cmd.checked(ctx) : undefined,
-      keys: formatKeys(effectiveKeys(id), ctx.platform),
+      keys: formatKeys(displayKeys(id), ctx.platform),
       reason: cmd.enabled && !cmd.enabled(ctx) ? (typeof cmd.disabledReason === 'function' ? cmd.disabledReason() : cmd.disabledReason) : undefined,
     };
   }

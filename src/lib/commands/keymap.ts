@@ -1,6 +1,6 @@
 import { isAltSuppressed } from '../shell/altGuard';
 import { isModalOpen } from '../state/modal';
-import { all, execute, get, getContext } from './registry';
+import { all, execute, get, getContext, subscribe, type Command } from './registry';
 
 type Platform = 'win' | 'mac';
 
@@ -25,8 +25,14 @@ const MOD_NAMES: Record<string, (typeof MOD_ORDER)[number]> = {
 };
 
 let overrides: Record<string, string[]> = {};
+/** Bumped when the key table must be rebuilt by an override change; registrations are watched through the registry. */
+let overrideVersion = 0;
+let parseCalls = 0;
+/** How many chords were parsed so far (tests: typing must not parse anything). */
+export const parseCount = (): number => parseCalls;
 
 function parse(keys: string): Chord {
+  parseCalls++;
   // The key itself is the last segment; a trailing '-' key (e.g. "Mod--") is handled by splitting on the last separator.
   const idx = keys.length > 1 ? keys.lastIndexOf('-', keys.length - 2) : -1;
   const key = idx === -1 ? keys : keys.slice(idx + 1);
@@ -78,11 +84,18 @@ function matches(c: Chord, e: KeyboardEvent, platform: Platform): boolean {
 
 export function setKeyOverrides(next: Record<string, string[]>): void {
   overrides = { ...next };
+  overrideVersion++;
 }
 
 export function effectiveKeys(id: string): string[] {
   if (Object.prototype.hasOwnProperty.call(overrides, id)) return overrides[id] ?? [];
   return get(id)?.keys ?? [];
+}
+
+/** The keys to show for a command: its bound keys, or else its display-only hint. */
+export function displayKeys(id: string): string[] {
+  const keys = effectiveKeys(id);
+  return keys.length ? keys : (get(id)?.shortcutHint ?? []);
 }
 
 export function findConflicts(): Array<{ keys: string; ids: string[] }> {
@@ -122,25 +135,71 @@ export function formatKeys(keys: string[], platform: Platform): string {
   return [...new Set(mods), key].join('+');
 }
 
+interface Bound {
+  order: number;
+  cmd: Command;
+  chord: Chord;
+}
+
+/** The physical key code a chord's key sits on, for the layout-independent fallback. */
+function codeOf(key: string): string | undefined {
+  if (/^[a-z]$/.test(key)) return 'Key' + key.toUpperCase();
+  if (/^[0-9]$/.test(key)) return 'Digit' + key;
+  return PUNCT_CODES[key];
+}
+
+/** Every bound chord, parsed once and indexed by the key it names and the physical key it sits on. */
+function buildIndex(): { byKey: Map<string, Bound[]>; byCode: Map<string, Bound[]> } {
+  const byKey = new Map<string, Bound[]>();
+  const byCode = new Map<string, Bound[]>();
+  let order = 0;
+  const add = (map: Map<string, Bound[]>, k: string, b: Bound) => {
+    const list = map.get(k);
+    if (list) list.push(b);
+    else map.set(k, [b]);
+  };
+  for (const cmd of all()) {
+    for (const k of effectiveKeys(cmd.id)) {
+      const chord = parse(k);
+      const b = { order: order++, cmd, chord };
+      add(byKey, chord.key === 'space' ? ' ' : chord.key, b);
+      const code = codeOf(chord.key);
+      if (code) add(byCode, code, b);
+    }
+  }
+  return { byKey, byCode };
+}
+
 export function bindKeys(target: HTMLElement | Window): () => void {
+  let index: ReturnType<typeof buildIndex> | null = null;
+  let builtFor = -1;
+  const stale = subscribe(() => (index = null));
   const handler = (ev: Event): void => {
     const e = ev as KeyboardEvent;
     if (e.defaultPrevented || e.isComposing || isModalOpen()) return;
     // The Snap Layouts helper taps Alt on its own; that tap is not a key press of the user's.
     if (e.key === 'Alt' && isAltSuppressed()) return;
+    if (!index || builtFor !== overrideVersion) {
+      index = buildIndex();
+      builtFor = overrideVersion;
+    }
     const { platform } = getContext();
-    for (const cmd of all()) {
-      for (const k of effectiveKeys(cmd.id)) {
-        if (!matches(parse(k), e, platform)) continue;
-        const ctx = getContext();
-        if (cmd.when && !cmd.when(ctx)) continue;
-        if (cmd.enabled && !cmd.enabled(ctx)) continue;
-        e.preventDefault();
-        void execute(cmd.id, undefined, 'shortcut');
-        return;
-      }
+    const found = [...(index.byKey.get(e.key.toLowerCase()) ?? []), ...(index.byCode.get(e.code) ?? [])];
+    if (found.length === 0) return;
+    found.sort((a, b) => a.order - b.order);
+    for (const { cmd, chord } of found) {
+      if (!matches(chord, e, platform)) continue;
+      const ctx = getContext();
+      if (cmd.when && !cmd.when(ctx)) continue;
+      if (cmd.enabled && !cmd.enabled(ctx)) continue;
+      e.preventDefault();
+      void execute(cmd.id, undefined, 'shortcut');
+      return;
     }
   };
   target.addEventListener('keydown', handler);
-  return () => target.removeEventListener('keydown', handler);
+  return () => {
+    stale();
+    target.removeEventListener('keydown', handler);
+  };
 }

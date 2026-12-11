@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { exec, make, run } from './editorTestUtil';
 import { codeOf, fenceAt, formatJsonBlock, setFenceLanguage } from './codeOps';
 import { checkImageUrl, imageAt, insertImageUrl, setImageAlt, setImageWidth } from './imageOps';
-import { classifyLink, editLink, linkAt, unlink } from './linkOps';
+import { anchorSlug, classifyLink, editLink, linkAt, unlink } from './linkOps';
 
 describe('image from URL', () => {
   it('accepts only http and https addresses with a host', () => {
@@ -86,5 +86,33 @@ describe('code blocks', () => {
   it('leaves it alone when the JSON does not parse or the language is another', () => {
     expect(exec(make('```json\n{ nope‸\n```'), formatJsonBlock).ok).toBe(false);
     expect(exec(make('```js\n{"a":1}‸\n```'), formatJsonBlock).ok).toBe(false);
+  });
+  it('formats without changing the data: key order, long numbers, duplicate keys and escapes stay as written', () => {
+    const json = '{"b":1,"2":2,"1":3,"big":12345678901234567890,"a":1.50,"a":2,"s":"x\\u00e9\\n","e":{},"l":[]}';
+    const out = exec(make('```json\n' + json + '‸\n```'), formatJsonBlock).state.doc.toString();
+    expect(out).toBe('```json\n{\n  "b": 1,\n  "2": 2,\n  "1": 3,\n  "big": 12345678901234567890,\n  "a": 1.50,\n  "a": 2,\n  "s": "x\\u00e9\\n",\n  "e": {},\n  "l": []\n}\n```');
+  });
+  it('keeps the fence’s indentation on every line', () => {
+    const out = exec(make('- item\n\n  ```json\n  {"a":[1]‸}\n  ```'), formatJsonBlock).state.doc.toString();
+    expect(out).toBe('- item\n\n  ```json\n  {\n    "a": [\n      1\n    ]\n  }\n  ```');
+  });
+  it('refuses text that is not JSON, such as a trailing comma or single quotes', () => {
+    for (const bad of ['{"a":1,}', "{'a':1}", '{"a":1} x', '[1 2]']) expect(exec(make('```json\n' + bad + '‸\n```'), formatJsonBlock).ok, bad).toBe(false);
+  });
+});
+
+describe('titles and escapes survive edits', () => {
+  it('editing a link keeps its title', () => {
+    expect(exec(make('[a](u.md "The title")‸'), editLink('b', 'v.md')).state.doc.toString()).toBe('[b](v.md "The title")');
+  });
+  it('editing alt text or resizing keeps an image title, both ways', () => {
+    expect(exec(make('![a](p.png "Cap")‸'), setImageAlt('b')).state.doc.toString()).toBe('![b](p.png "Cap")');
+    const html = exec(make('![a](p.png "Cap")‸'), setImageWidth(300)).state.doc.toString();
+    expect(html).toBe('<img src="p.png" alt="a" title="Cap" width="300">');
+    expect(exec(make(html + '‸'), setImageWidth(null)).state.doc.toString()).toBe('![a](p.png "Cap")');
+  });
+  it('a malformed percent escape in an anchor is taken as written', () => {
+    expect(anchorSlug('#100%')).toBe('100%');
+    expect(anchorSlug('#a%20b')).toBe('a b');
   });
 });

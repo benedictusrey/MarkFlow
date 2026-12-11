@@ -241,6 +241,17 @@ describe('non-portable syntax', () => {
     expect(documents.bar).toBeNull();
     expect(ed!.getText()).toContain('^');
   });
+  it('does not replace a bar that is already showing, and shows the hint at the next use', async () => {
+    mount('word', 0, 4);
+    documents.bar = { tone: 'error', message: 'Save failed' };
+    const before = patches.length;
+    await execute('format.highlight');
+    expect(documents.bar?.message).toBe('Save failed');
+    expect(patches.length).toBe(before);
+    documents.bar = null;
+    await execute('format.highlight');
+    expect((documents.bar as unknown as { message?: string } | null)?.message ?? '').toContain('Not supported on GitHub');
+  });
   it('superscript and subscript insert their syntax', async () => {
     mount('x2', 0, 2);
     await execute('format.subscript');
@@ -353,5 +364,16 @@ describe('contextual commands', () => {
     ed!.view.dispatch({ selection: { anchor: 24 } });
     refreshContext(ed!);
     expect(enabled('link.check')).toBe(true);
+  });
+  it('an anchor with a malformed percent escape is checked and opened as written, without throwing', async () => {
+    mockIPC((cmd) => (cmd === 'render_markdown' ? { html: '', headings: [], hasMath: false, hasMermaid: false, frontMatter: null } : null));
+    mount('[x](#100%) end', 3);
+    refreshContext(ed!);
+    documents.bar = null;
+    await expect(execute('link.check')).resolves.toBe(true);
+    expect((documents.bar as unknown as { message?: string } | null)?.message).toContain('#100%');
+    documents.bar = null;
+    await expect(execute('link.open')).resolves.toBe(true);
+    expect((documents.bar as unknown as { message?: string } | null)?.message).toContain('#100%');
   });
 });

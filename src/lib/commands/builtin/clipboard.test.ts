@@ -9,6 +9,7 @@ vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
 
 import { setActiveEditor } from '../../editor/active';
 import { createEditor, type EditorHandle } from '../../editor/createEditor';
+import { bindKeys, displayKeys } from '../keymap';
 import { get, execute } from '../registry';
 import { registerClipboardCommands } from './clipboard';
 import { registerEditCommands } from './edit';
@@ -120,7 +121,20 @@ describe('clipboard commands (text through the plugin)', () => {
     expect(ed!.getText()).toBe('| a   | b   |\n| --- | --- |\n| 1   | 2   |');
   });
 
-  it('the shortcuts do not take over the editor’s own clipboard events', () => {
-    for (const id of ['edit.cut', 'edit.copy', 'edit.paste']) expect(get(id)!.keys?.length, id).toBe(1);
+  it('Ctrl+V, Ctrl+X and Ctrl+C are shown as hints but never bound, so the native clipboard events run', () => {
+    mount('abc', 0, 3);
+    const off = bindKeys(window);
+    try {
+      for (const [id, key] of [['edit.cut', 'x'], ['edit.copy', 'c'], ['edit.paste', 'v']] as const) {
+        expect(get(id)!.keys, id).toBeUndefined();
+        expect(displayKeys(id), id).toEqual([`Mod-${key}`]);
+        const e = new KeyboardEvent('keydown', { key, code: `Key${key.toUpperCase()}`, ctrlKey: true, bubbles: true, cancelable: true });
+        ed!.view.contentDOM.dispatchEvent(e);
+        expect(e.defaultPrevented, id).toBe(false);
+      }
+      expect(ed!.getText()).toBe('abc');
+    } finally {
+      off();
+    }
   });
 });

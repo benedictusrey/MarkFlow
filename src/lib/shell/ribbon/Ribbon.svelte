@@ -58,7 +58,14 @@
     void ui.locked;
     void documents.active.id;
     void settings.ui.ribbonMode;
-    untrack(touch);
+    // Every button looks at its command again, but after the switch has painted: that is no part of showing the
+    // other mode, whose first frame has a budget (the 100 KB Preview switch, 50 ms).
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => (timer = setTimeout(() => untrack(touch), 0)));
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
   });
 
   const visible = $derived.by(() => {

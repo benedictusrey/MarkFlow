@@ -6,18 +6,30 @@ export interface LinkInfo {
   to: number;
   text: string;
   url: string;
+  /** The title as written, quotes included, or undefined. */
+  title?: string;
 }
 
-const LINK = /(?<!!)\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+const LINK = /(?<!!)\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+("[^"]*"|'[^']*'))?\s*\)/g;
 
 export function linkAt(state: EditorState): LinkInfo | null {
   const head = state.selection.main.head;
   const line = state.doc.lineAt(head);
   for (const m of line.text.matchAll(LINK)) {
     const from = line.from + m.index!;
-    if (head >= from && head <= from + m[0].length) return { from, to: from + m[0].length, text: m[1]!, url: m[2]! };
+    if (head >= from && head <= from + m[0].length) return { from, to: from + m[0].length, text: m[1]!, url: m[2]!, title: m[3] };
   }
   return null;
+}
+
+/** The heading slug a `#anchor` link names; a malformed percent escape (`#100%`) is taken as written. */
+export function anchorSlug(url: string): string {
+  const raw = url.replace(/^#/, '');
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 export type LinkKind = 'web' | 'anchor' | 'file' | 'other';
@@ -34,7 +46,7 @@ export function classifyLink(url: string): LinkKind {
 export const editLink = (text: string, url: string): StateCommand => ({ state, dispatch }) => {
   const l = linkAt(state);
   if (!l) return false;
-  const out = `[${text.replace(/[[\]\n]/g, ' ')}](${url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20')})`;
+  const out = `[${text.replace(/[[\]\n]/g, ' ')}](${url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20')}${l.title ? ` ${l.title}` : ''})`;
   dispatch(state.update({ changes: { from: l.from, to: l.to, insert: out }, selection: EditorSelection.cursor(l.from + out.length), userEvent: 'input.format', scrollIntoView: true }));
   return true;
 };

@@ -15,6 +15,8 @@ export interface Command {
   title: string;
   icon?: IconName;
   keys?: string[];
+  /** A shortcut that is shown (tooltips, palette, shortcut list) but never bound: the browser or the editor handles the key itself. */
+  shortcutHint?: string[];
   when?: (ctx: CommandContext) => boolean;
   enabled?: (ctx: CommandContext) => boolean;
   checked?: (ctx: CommandContext) => boolean;

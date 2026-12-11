@@ -187,3 +187,17 @@ describe('table commands for the Table tab', () => {
     }
   });
 });
+
+describe('sort compares numbers only in a column of plain decimals', () => {
+  const sorted = (cells: string[]) => {
+    const rows = cells.map((c, i) => `| ${i === 0 ? '‸' : ''}${c} |`).join('\n');
+    const out = exec(make(`| h |\n| - |\n${rows}`), sortColumn('asc')).state.doc.toString();
+    return out.split('\n').slice(2).map((l) => l.replace(/^\| | \|$/g, '').trim());
+  };
+  it('sorts 2, 10, 1,000 as numbers', () => {
+    expect(sorted(['10', '2', '1,000'])).toEqual(['2', '10', '1,000']);
+  });
+  it('sorts the whole column as words when one cell is not a decimal (no 1e3 or 0x10 surprises)', () => {
+    expect(sorted(['10', '9', '1e3', '0x10'])).toEqual(['0x10', '1e3', '9', '10']);
+  });
+});

@@ -130,5 +130,7 @@ describe('superscript and subscript', () => {
   });
   it('does not mistake strikethrough for a subscript', () => {
     expect(show(exec(make('~~«gone»~~'), toggleInline('~')).state)).toBe('~~~«gone»~~~');
+    // Selecting the whole struck text is no subscript either; it gets wrapped, not unwrapped.
+    expect(show(exec(make('«~~gone~~»'), toggleInline('~')).state)).toBe('~«~~gone~~»~');
   });
 });

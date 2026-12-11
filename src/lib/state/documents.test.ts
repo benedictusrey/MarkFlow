@@ -370,6 +370,7 @@ describe('generated content on save', () => {
   it('asks the editor to bring generated content up to date before the text is read for writing', async () => {
     files['C:/n/t.md'] = { text: 'x' };
     const id = (await documents.open('C:/n/t.md'))!;
+    documents.setText(id, 'x edited');
     let asked = '';
     documents.beforeSave = async (docId) => {
       asked = docId;
@@ -398,5 +399,21 @@ describe('generated content on save', () => {
       documents.beforeSave = null;
     }
     expect(calls.saves[0]!.text).toBe('y');
+  });
+
+  it('does not ask for regeneration when the document is clean, so Save writes it unchanged', async () => {
+    files['C:/n/c.md'] = { text: '<!-- toc -->\nstale\n<!-- /toc -->' };
+    const id = (await documents.open('C:/n/c.md'))!;
+    let asked = false;
+    documents.beforeSave = async () => {
+      asked = true;
+    };
+    try {
+      expect(await documents.save(id)).toBe(true);
+    } finally {
+      documents.beforeSave = null;
+    }
+    expect(asked).toBe(false);
+    expect(calls.saves[0]!.text).toBe('<!-- toc -->\nstale\n<!-- /toc -->');
   });
 });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { register, setContextProvider } from './registry';
-import { bindKeys, effectiveKeys, findConflicts, formatKeys, setKeyOverrides } from './keymap';
+import { bindKeys, effectiveKeys, findConflicts, formatKeys, parseCount, setKeyOverrides } from './keymap';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

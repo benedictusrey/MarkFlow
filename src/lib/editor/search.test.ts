@@ -18,7 +18,8 @@ afterEach(() => {
 });
 
 describe('search panel', () => {
-  it('uses the app’s words and closes on Escape from its fields', () => {
+  it('uses the app’s words and closes on Escape from its fields', async () => {
+    await ed.enableSearch();
     openSearchPanel(ed.view);
     const field = ed.view.dom.querySelector<HTMLInputElement>('input[main-field]')!;
     expect(field.placeholder).toBe('Find');

@@ -7,7 +7,6 @@ import { drawSelection, EditorView, keymap, lineNumbers, type KeyBinding } from 
 import { alwaysMarks, liveStyle, refreshImages } from './liveStyle';
 import { markdownKeymap, renumberOnDelete } from './mdCommands';
 import { smartPaste } from './paste';
-import { searchExtension } from './search';
 import { stylePreview } from './stylePreview';
 import { focusMode, typewriter } from './viewModes';
 import { editorTheme } from './theme';
@@ -57,6 +56,8 @@ export interface EditorHandle {
   setOptions(next: Pick<EditorOpts, 'lineNumbers' | 'wordWrap' | 'readOnly' | 'syntaxMarks' | 'focusMode' | 'typewriter'>): void;
   /** Look at image lines again (the document moved folder, or the asset scope just opened). */
   refreshImages(): void;
+  /** Load find and replace into the editor (once); the commands call this before opening the panel. */
+  enableSearch(): Promise<void>;
   focus(): void;
   destroy(): void;
 }
@@ -105,6 +106,9 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
   const marks = new Compartment();
   const focus = new Compartment();
   const typing = new Compartment();
+  // Find and replace is fetched the first time it is asked for.
+  const finder = new Compartment();
+  let searchExt: Extension = [];
   const locked = (): Extension => (options.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []);
   const configs = (): Extension[] => [
     numbers.of(options.lineNumbers ? lineNumbers() : []),
@@ -113,6 +117,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     marks.of(alwaysMarks.of(options.syntaxMarks)),
     focus.of(options.focusMode ? focusMode() : []),
     typing.of(options.typewriter ? typewriter() : []),
+    finder.of(searchExt),
   ];
 
   const states = new Map<string, EditorState>();
@@ -121,6 +126,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
   const listeners = new Set<ChangeListener>();
   const selectListeners = new Set<() => void>();
   let version = 0;
+  let searchOn = false;
   let currentId = opts.docId ?? '';
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timerId = '';
@@ -163,7 +169,6 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     history(),
     // So every app shortcut reaches the app.
     keymap.of(editorKeys),
-    searchExtension(),
     stylePreview(),
     renumberOnDelete,
     smartPaste(),
@@ -231,6 +236,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
         marks.reconfigure(alwaysMarks.of(options.syntaxMarks)),
         focus.reconfigure(options.focusMode ? focusMode() : []),
         typing.reconfigure(options.typewriter ? typewriter() : []),
+        finder.reconfigure(searchExt),
       ],
     });
     configVersion.set(currentId, version);
@@ -296,6 +302,13 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
         }
       }
       if (!changed) return;
+      version++;
+      applyOptions();
+    },
+    async enableSearch() {
+      if (searchOn) return;
+      searchOn = true;
+      searchExt = (await import('./search')).searchExtension();
       version++;
       applyOptions();
     },

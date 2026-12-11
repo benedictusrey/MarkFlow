@@ -57,9 +57,9 @@ function wrapping(doc: Text, mark: InlineMark, from: number, to: number): 'insid
     if (runsMake(mark, runBefore(doc, from, '*'), runAfter(doc, to, '*')) && runBefore(doc, from, '*') && runAfter(doc, to, '*')) return 'outside';
     return null;
   }
-  if (text.length >= 2 * m && text.startsWith(mark) && text.endsWith(mark) && !text.slice(m, text.length - m).includes(mark)) return 'inside';
   // A single ~ inside ~~strike~~ is no subscript: the run must be exactly one character.
   const single = mark === '~' || mark === '^';
+  if (text.length >= 2 * m && text.startsWith(mark) && text.endsWith(mark) && !text.slice(m, text.length - m).includes(mark) && !(single && (text[1] === mark || text[text.length - 2] === mark))) return 'inside';
   if (single && (runBefore(doc, from, mark) !== 1 || runAfter(doc, to, mark) !== 1)) return null;
   if (doc.sliceString(from - m, from) === mark && doc.sliceString(to, to + m) === mark) return 'outside';
   return null;
@@ -128,6 +128,8 @@ function toggleRange(state: EditorState, range: SelectionRange, mark: InlineMark
 function stripMark(text: string, mark: InlineMark): string {
   if (mark === '**') return text.replace(/\*\*/g, '');
   if (mark === '*') return text.replace(/(?<!\*)\*(?!\*)/g, '');
+  // A lone ~ is a subscript mark; the pairs of ~~ are strikethrough and stay.
+  if (mark === '~') return text.replace(/(?<!~)~(?!~)/g, '');
   return text.split(mark).join('');
 }
 

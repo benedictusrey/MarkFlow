@@ -382,7 +382,8 @@ class Documents {
   /** Let the editor refresh generated content; a failure there never stops the save. */
   #prepare(id: string): Promise<void> | void {
     this.beforeRead?.();
-    if (!this.beforeSave) return;
+    // Generated content is brought up to date only when the document has changed: saving a clean file never rewrites it.
+    if (!this.beforeSave || !this.isDirty(id)) return;
     return this.beforeSave(id).then(
       () => this.beforeRead?.(),
       // The file is written as it is.
