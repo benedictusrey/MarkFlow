@@ -249,3 +249,64 @@ fn save_keeps_hidden_attribute() {
     assert_ne!(std::fs::metadata(&p).unwrap().file_attributes() & 0x2, 0, "Hidden lost");
     assert_eq!(std::fs::read(&p).unwrap(), b"new\n");
 }
+
+mod recovery {
+    use super::*;
+    use markflow_lib::doc::io::recover_after_replace_failure;
+
+    /// Stage the folder the way Windows leaves it when the original was moved to the backup.
+    fn staged(dir: &Path) -> (PathBuf, PathBuf, PathBuf) {
+        let (t, b, r) = (dir.join("doc.md"), dir.join(".doc.md.markflow-bak-1"), dir.join(".markflow-new.tmp"));
+        std::fs::write(&b, b"original").unwrap();
+        std::fs::write(&r, b"new").unwrap();
+        (t, b, r)
+    }
+
+    #[test]
+    fn codes_1176_and_1177_restore_the_original() {
+        for code in [1176u32, 1177] {
+            let dir = tempfile::tempdir().unwrap();
+            let (t, b, r) = staged(dir.path());
+            assert!(recover_after_replace_failure(code, &t, &b, &r).is_err());
+            assert_eq!(std::fs::read(&t).unwrap(), b"original", "code {code}");
+            assert!(!r.exists() && !b.exists(), "code {code}");
+            assert_eq!(entries(dir.path()), vec!["doc.md".to_string()]);
+        }
+    }
+
+    #[test]
+    fn unrestorable_original_keeps_backup_and_replacement_and_names_the_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_t, b, r) = staged(dir.path());
+        // The restore rename cannot succeed: the target's folder does not exist.
+        let bad_target = dir.path().join("no-such-folder").join("doc.md");
+        let err = recover_after_replace_failure(1177, &bad_target, &b, &r).unwrap_err();
+        assert!(b.exists() && r.exists());
+        assert_eq!(std::fs::read(&b).unwrap(), b"original");
+        match err {
+            DocError::Io(m) => assert!(m.contains(&b.display().to_string()), "{m}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn code_1175_removes_replacement_and_leaves_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = dir.path().join("doc.md");
+        let (b, r) = (dir.path().join(".doc.md.markflow-bak-1"), dir.path().join(".markflow-new.tmp"));
+        std::fs::write(&t, b"original").unwrap();
+        std::fs::write(&r, b"new").unwrap();
+        assert!(recover_after_replace_failure(1175, &t, &b, &r).is_err());
+        assert_eq!(std::fs::read(&t).unwrap(), b"original");
+        assert!(!r.exists());
+    }
+
+    #[test]
+    fn successful_save_leaves_no_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("ok.md");
+        std::fs::write(&p, b"a").unwrap();
+        save(&p, "b", &Enc::Utf8, false, Eol::Lf).unwrap();
+        assert_eq!(entries(dir.path()), vec!["ok.md".to_string()]);
+    }
+}

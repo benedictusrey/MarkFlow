@@ -73,18 +73,53 @@ fn refine_replace_error(path: &Path, e: std::io::Error) -> DocError {
 }
 
 /// Replace an existing file keeping its attributes (Hidden/System), ACL and alternate data streams.
+/// The original is always kept at `backup` during the swap (ReplaceFileW may move it away on failure).
 #[cfg(windows)]
-fn replace_existing(from: &Path, to: &Path) -> std::io::Result<()> {
+fn replace_existing(replacement: &Path, target: &Path, backup: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
     let wide = |p: &Path| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
-    let (to_w, from_w) = (wide(to), wide(from));
-    // SAFETY: both buffers are NUL-terminated and live for the call; the optional pointers are null.
-    let ok = unsafe { ReplaceFileW(to_w.as_ptr(), from_w.as_ptr(), std::ptr::null(), 0, std::ptr::null(), std::ptr::null()) };
+    let (to_w, from_w, bak_w) = (wide(target), wide(replacement), wide(backup));
+    // SAFETY: all buffers are NUL-terminated and live for the call; the reserved pointers are null.
+    let ok = unsafe { ReplaceFileW(to_w.as_ptr(), from_w.as_ptr(), bak_w.as_ptr(), 0, std::ptr::null(), std::ptr::null()) };
     if ok == 0 {
         Err(std::io::Error::last_os_error())
     } else {
         Ok(())
+    }
+}
+
+/// After a failed ReplaceFileW (`code` = Win32 error): make sure the original is back at `target`
+/// before deleting anything. Always returns the error to report; the original bytes are never
+/// destroyed. If the original cannot be restored, the backup and the replacement are both kept and
+/// the message names the backup path.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn recover_after_replace_failure(code: u32, target: &Path, backup: &Path, replacement: &Path) -> Result<(), DocError> {
+    let mapped = |t: &Path| refine_replace_error(t, std::io::Error::from_raw_os_error(code as i32));
+    if code == 1175 {
+        // Nothing was moved.
+        let _ = std::fs::remove_file(replacement);
+        return Err(mapped(target));
+    }
+    if !target.exists() && backup.exists() {
+        if let Err(e) = std::fs::rename(backup, target) {
+            return Err(DocError::Io(format!(
+                "Saving failed and the original could not be restored automatically ({e}). Your original file is kept at {} and the new text at {}.",
+                backup.display(),
+                replacement.display()
+            )));
+        }
+    }
+    if target.exists() {
+        let _ = std::fs::remove_file(replacement);
+        let _ = std::fs::remove_file(backup);
+        Err(mapped(target))
+    } else {
+        Err(DocError::Io(format!(
+            "Saving failed and the original file could not be found. Look for it at {} (new text at {}).",
+            backup.display(),
+            replacement.display()
+        )))
     }
 }
 
@@ -123,7 +158,20 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), DocError> {
     drop(file);
     #[cfg(windows)]
     if existing.is_some() {
-        return replace_existing(&temp_path, path).map_err(|e| refine_replace_error(path, e));
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static N: AtomicU32 = AtomicU32::new(0);
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let nanos = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let backup = parent.join(format!(".{name}.markflow-bak-{:x}{:x}{}", nanos, std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        // Deletion of the temp file is explicit from here on: recovery decides.
+        let replacement = temp_path.keep().map_err(|e| map_io(e.error))?;
+        return match replace_existing(&replacement, path, &backup) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(&backup);
+                Ok(())
+            }
+            Err(e) => recover_after_replace_failure(e.raw_os_error().unwrap_or(0) as u32, path, &backup, &replacement),
+        };
     }
     temp_path.persist(path).map_err(|e| refine_replace_error(path, e.error))
 }
