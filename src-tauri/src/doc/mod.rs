@@ -5,3 +5,4 @@ pub mod watch;
 pub mod recovery;
 pub mod history;
 pub mod recent;
+pub mod image;

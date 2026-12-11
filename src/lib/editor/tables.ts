@@ -1,1 +1,298 @@
-export {};
+// GFM tables: insert, format (aligned pipes) and Tab / Shift-Tab between cells. Pure StateCommands.
+import { EditorSelection, type EditorState, type StateCommand } from '@codemirror/state';
+
+type Align = 'none' | 'left' | 'center' | 'right';
+
+/** Columns a character takes on screen: 2 for East Asian wide characters and emoji, 0 for combining marks. */
+function charWidth(cp: number): number {
+  if (
+    cp === 0x200d ||
+    (cp >= 0x200b && cp <= 0x200f) ||
+    (cp >= 0x300 && cp <= 0x36f) ||
+    (cp >= 0x20d0 && cp <= 0x20ff) ||
+    (cp >= 0xfe00 && cp <= 0xfe0f) ||
+    (cp >= 0xe0100 && cp <= 0xe01ef)
+  )
+    return 0;
+  if (
+    (cp >= 0x1100 && cp <= 0x115f) ||
+    (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) ||
+    (cp >= 0xac00 && cp <= 0xd7a3) ||
+    (cp >= 0xf900 && cp <= 0xfaff) ||
+    (cp >= 0xfe30 && cp <= 0xfe6f) ||
+    (cp >= 0xff00 && cp <= 0xff60) ||
+    (cp >= 0xffe0 && cp <= 0xffe6) ||
+    (cp >= 0x1f300 && cp <= 0x1f64f) ||
+    (cp >= 0x1f680 && cp <= 0x1f6ff) ||
+    (cp >= 0x1f900 && cp <= 0x1f9ff) ||
+    (cp >= 0x1fa70 && cp <= 0x1faff) ||
+    (cp >= 0x20000 && cp <= 0x3fffd)
+  )
+    return 2;
+  return 1;
+}
+
+export function displayWidth(text: string): number {
+  let w = 0;
+  for (const ch of text) w += charWidth(ch.codePointAt(0)!);
+  return w;
+}
+
+interface Cell {
+  text: string;
+  /** Offsets in the line of the trimmed text (an empty cell: where it would start). */
+  from: number;
+  to: number;
+  /** Offsets of the raw cell between its pipes. */
+  rawFrom: number;
+  rawTo: number;
+}
+
+/** Split a table row at its unescaped pipes. The leading and trailing pipe are optional. */
+function splitRow(line: string): Cell[] {
+  const pipes: number[] = [];
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '\\') i++;
+    else if (line[i] === '|') pipes.push(i);
+  }
+  const bounds: Array<[number, number]> = [];
+  let start = 0;
+  for (const p of pipes) {
+    bounds.push([start, p]);
+    start = p + 1;
+  }
+  bounds.push([start, line.length]);
+  if (pipes.length && !line.slice(0, pipes[0]).trim()) bounds.shift();
+  if (pipes.length && !line.slice(pipes[pipes.length - 1]! + 1).trim()) bounds.pop();
+  return bounds.map(([a, b]) => {
+    const raw = line.slice(a, b);
+    const lead = raw.length - raw.trimStart().length;
+    const text = raw.trim();
+    const from = text ? a + lead : Math.min(a + 1, b);
+    return { text, from, to: from + text.length, rawFrom: a, rawTo: b };
+  });
+}
+
+const DELIMITER_CELL = /^:?-+:?$/;
+function alignOf(cell: string): Align {
+  const l = cell.startsWith(':');
+  const r = cell.endsWith(':');
+  return l && r ? 'center' : l ? 'left' : r ? 'right' : 'none';
+}
+
+const isRowLine = (text: string) => text.includes('|') && text.trim() !== '';
+function delimiterAligns(text: string): Align[] | null {
+  if (!isRowLine(text)) return null;
+  const cells = splitRow(text);
+  if (cells.length === 0 || !cells.every((c) => DELIMITER_CELL.test(c.text))) return null;
+  return cells.map((c) => alignOf(c.text));
+}
+
+interface TableModel {
+  /** Document range of the table lines. */
+  from: number;
+  to: number;
+  indent: string;
+  align: Align[];
+  /** rows[0] is the header. */
+  rows: string[][];
+  /** Where the caret is: a row of `rows`, -1 for the alignment row. */
+  row: number;
+  col: number;
+  offset: number;
+}
+
+/** The table the position is in: a header row, an alignment row and the rows below, each holding a pipe. */
+function findTable(state: EditorState, pos: number): TableModel | null {
+  const { doc } = state;
+  const cur = doc.lineAt(pos);
+  if (!isRowLine(cur.text)) return null;
+  let start = cur.number;
+  while (start > 1 && isRowLine(doc.line(start - 1).text)) start--;
+  let end = cur.number;
+  while (end < doc.lines && isRowLine(doc.line(end + 1).text)) end++;
+  for (let d = start + 1; d <= end; d++) {
+    const align = delimiterAligns(doc.line(d).text);
+    if (!align || d - 1 > cur.number) continue;
+    const header = splitRow(doc.line(d - 1).text);
+    if (header.length !== align.length) continue;
+    const n = align.length;
+    const rows: string[][] = [];
+    for (let l = d - 1; l <= end; l++) {
+      if (l === d) continue;
+      const cells = splitRow(doc.line(l).text).map((c) => c.text);
+      while (cells.length < n) cells.push('');
+      rows.push(cells.slice(0, n));
+    }
+    const first = doc.line(d - 1);
+    const cells = splitRow(cur.text);
+    const col0 = pos - cur.from;
+    let col = cells.findIndex((c) => col0 <= c.rawTo);
+    if (col < 0) col = cells.length - 1;
+    col = Math.max(0, Math.min(n - 1, col));
+    const cell = cells[col];
+    return {
+      from: first.from,
+      to: doc.line(end).to,
+      indent: /^\s*/.exec(first.text)![0],
+      align,
+      rows,
+      row: cur.number === d ? -1 : cur.number < d ? 0 : cur.number - d,
+      col,
+      offset: cell ? Math.max(0, Math.min(cell.text.length, col0 - cell.from)) : 0,
+    };
+  }
+  return null;
+}
+
+interface Rendered {
+  text: string;
+  /** Offsets in `text` of each trimmed cell, by row of the model (the alignment row is not in here). */
+  cells: Array<Array<{ from: number; to: number }>>;
+  /** Offset of the start of each line of `text`: header, alignment row, body rows. */
+  lineStarts: number[];
+}
+
+function pad(text: string, width: number, align: Align): string {
+  const gap = width - displayWidth(text);
+  if (gap <= 0) return text;
+  if (align === 'right') return ' '.repeat(gap) + text;
+  if (align === 'center') return ' '.repeat(gap >> 1) + text + ' '.repeat(gap - (gap >> 1));
+  return text + ' '.repeat(gap);
+}
+
+function delimiterCell(width: number, align: Align): string {
+  if (align === 'left') return ':' + '-'.repeat(width - 1);
+  if (align === 'right') return '-'.repeat(width - 1) + ':';
+  if (align === 'center') return ':' + '-'.repeat(width - 2) + ':';
+  return '-'.repeat(width);
+}
+
+function render(indent: string, align: Align[], rows: string[][]): Rendered {
+  const n = align.length;
+  const widths = Array.from({ length: n }, (_, c) => Math.max(3, ...rows.map((r) => displayWidth(r[c] ?? ''))));
+  const lines: string[] = [];
+  const cells: Rendered['cells'] = [];
+  const lineStarts: number[] = [];
+  let offset = 0;
+  const addLine = (line: string, rowCells?: Rendered['cells'][number]) => {
+    lineStarts.push(offset);
+    if (rowCells) cells.push(rowCells.map((c) => ({ from: c.from + offset, to: c.to + offset })));
+    lines.push(line);
+    offset += line.length + 1;
+  };
+  rows.forEach((row, r) => {
+    let line = indent + '|';
+    const spans: Array<{ from: number; to: number }> = [];
+    for (let c = 0; c < n; c++) {
+      const text = row[c] ?? '';
+      const cell = pad(text, widths[c]!, align[c]!);
+      const gap = Math.max(0, widths[c]! - displayWidth(text));
+      const lead = align[c] === 'right' ? gap : align[c] === 'center' ? gap >> 1 : 0;
+      const from = line.length + 1 + (text ? lead : 0);
+      spans.push({ from, to: from + text.length });
+      line += ' ' + cell + ' |';
+    }
+    addLine(line, spans);
+    if (r === 0) addLine(indent + '| ' + align.map((a, c) => delimiterCell(widths[c]!, a)).join(' | ') + ' |');
+  });
+  return { text: lines.join('\n'), cells, lineStarts };
+}
+
+/** Pad the cells of the table around the caret so its pipes line up. */
+export const formatTable: StateCommand = ({ state, dispatch }) => {
+  const table = findTable(state, state.selection.main.head);
+  if (!table) return false;
+  const out = render(table.indent, table.align, table.rows);
+  let head: number;
+  if (table.row < 0) head = table.from + out.lineStarts[1]! + table.indent.length + 2;
+  else {
+    const span = out.cells[table.row]![table.col]!;
+    head = table.from + span.from + Math.min(table.offset, span.to - span.from);
+  }
+  dispatch(
+    state.update({
+      changes: { from: table.from, to: table.to, insert: out.text },
+      selection: EditorSelection.cursor(head),
+      userEvent: 'input.format',
+      scrollIntoView: true,
+    }),
+  );
+  return true;
+};
+
+/** Insert an empty table: a header row of `Column n`, an alignment row and `rows - 1` body rows. */
+export function insertTable(rows: number, cols: number): StateCommand {
+  return ({ state, dispatch }) => {
+    const nRows = Math.max(1, Math.floor(rows));
+    const nCols = Math.max(1, Math.floor(cols));
+    const grid = [Array.from({ length: nCols }, (_, c) => `Column ${c + 1}`)];
+    for (let r = 1; r < nRows; r++) grid.push(Array(nCols).fill(''));
+    const out = render('', Array<Align>(nCols).fill('none'), grid);
+    const line = state.doc.lineAt(state.selection.main.head);
+    let at: number;
+    let before = '';
+    let after = '';
+    if (line.text.trim()) {
+      at = line.to;
+      before = '\n\n';
+      if (line.number < state.doc.lines && state.doc.line(line.number + 1).text.trim()) after = '\n';
+    } else {
+      at = line.from;
+      if (line.number > 1 && state.doc.line(line.number - 1).text.trim()) before = '\n';
+    }
+    const base = at + before.length;
+    const target = out.cells[nRows > 1 ? 1 : 0]![0]!;
+    dispatch(
+      state.update({
+        changes: { from: at, insert: before + out.text + after },
+        selection: EditorSelection.cursor(base + target.from),
+        userEvent: 'input.format',
+        scrollIntoView: true,
+      }),
+    );
+    return true;
+  };
+}
+
+/** Move to a cell, reformatting the table; `step` is +1 for Tab and -1 for Shift-Tab. */
+function move(step: 1 | -1): StateCommand {
+  return ({ state, dispatch }) => {
+    const table = findTable(state, state.selection.main.head);
+    if (!table) return false;
+    const n = table.align.length;
+    let row = table.row;
+    let col = table.col;
+    if (row < 0) {
+      // On the alignment row: forward goes to the first body cell, back to the last header cell.
+      row = step > 0 ? 1 : 0;
+      col = step > 0 ? 0 : n - 1;
+    } else {
+      col += step;
+      if (col >= n) {
+        col = 0;
+        row++;
+      } else if (col < 0) {
+        col = n - 1;
+        row--;
+      }
+    }
+    if (row < 0) return true;
+    const rows = table.rows.map((r) => r.slice());
+    if (row >= rows.length) rows.push(Array<string>(n).fill(''));
+    const out = render(table.indent, table.align, rows);
+    const span = out.cells[row]![col]!;
+    dispatch(
+      state.update({
+        changes: { from: table.from, to: table.to, insert: out.text },
+        selection: EditorSelection.range(table.from + span.from, table.from + span.to),
+        userEvent: 'input.format',
+        scrollIntoView: true,
+      }),
+    );
+    return true;
+  };
+}
+
+export const tableNext: StateCommand = move(1);
+export const tablePrev: StateCommand = move(-1);

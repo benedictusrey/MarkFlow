@@ -26,6 +26,8 @@ tauri-plugin-window-state = "2"
 notify = "8.2.0"
 notify-debouncer-full = "0.6.0"
 similar = "2.7.0"
+htmd = "0.7"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

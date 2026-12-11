@@ -5,6 +5,8 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { Annotation, Compartment, EditorState, type Extension } from '@codemirror/state';
 import { drawSelection, EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { liveStyle, refreshImages } from './liveStyle';
+import { markdownKeymap, renumberOnDelete } from './mdCommands';
+import { smartPaste } from './paste';
 import { editorTheme } from './theme';
 
 export interface EditorOpts {
@@ -120,8 +122,11 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
 
   const common: Extension[] = [
     history(),
-    // Deliberately small: movement, deletion and history only, so every app shortcut reaches the app.
-    keymap.of([...standardKeymap, ...historyKeymap]),
+    // Deliberately small: Enter, Backspace and Tab for lists and tables, then movement, deletion and history,
+    // so every app shortcut reaches the app.
+    keymap.of([...markdownKeymap, ...standardKeymap, ...historyKeymap]),
+    renumberOnDelete,
+    smartPaste(),
     drawSelection(),
     markdown({ base: markdownLanguage, addKeymap: false }),
     editorTheme,

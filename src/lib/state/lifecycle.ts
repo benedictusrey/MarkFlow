@@ -10,11 +10,23 @@ import {
   sessionEnding,
   startupPaths,
 } from '../ipc/api';
+import { activeEditor } from '../editor/active';
+import { insertImageFiles, isImagePath } from '../editor/paste';
 import { documents } from './documents.svelte';
 import { startPersistence } from './persist.svelte';
 
 async function openAll(paths: string[]): Promise<void> {
   for (const p of paths) await documents.open(p);
+}
+
+/** Image files go into the document (copied beside it); anything else opens as a tab, as before. */
+async function filesDropped(paths: string[], at?: { x: number; y: number }): Promise<void> {
+  const editor = activeEditor();
+  const images = editor && !editor.view.state.readOnly ? paths.filter(isImagePath) : [];
+  if (editor && images.length > 0) {
+    await insertImageFiles(editor.view, images, at ? (editor.view.posAtCoords(at) ?? undefined) : undefined);
+  }
+  await openAll(paths.filter((p) => !images.includes(p)));
 }
 
 /** Windows is shutting down: no questions, just make sure the unsaved work is on disk for next time. */
@@ -46,7 +58,7 @@ export async function startLifecycle(): Promise<() => void> {
     }
   };
   await listen(() => onOpenPaths((paths) => void openAll(paths)));
-  await listen(() => onFilesDropped((paths) => void openAll(paths)));
+  await listen(() => onFilesDropped((paths, at) => void filesDropped(paths, at)));
   await listen(() => onDocChanged((c) => void documents.handleExternal(c.path, c.kind)));
   await listen(() => onCloseRequested(closeRequested));
   // Unsaved work from the last session comes back before any file named on the command line opens.

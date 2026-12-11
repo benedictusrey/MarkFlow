@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { bindKeys } from './lib/commands/keymap';
+  import { registerEditCommands } from './lib/commands/builtin/edit';
   import { registerFileCommands } from './lib/commands/builtin/file';
+  import { registerFormatCommands } from './lib/commands/builtin/format';
+  import { registerInsertCommands } from './lib/commands/builtin/insert';
   import Editor from './lib/editor/Editor.svelte';
   import { t } from './lib/i18n/t';
   import { setWindowTitle } from './lib/ipc/api';
@@ -14,7 +17,7 @@
   import { startLifecycle } from './lib/state/lifecycle';
 
   onMount(() => {
-    const offs = [registerFileCommands(), bindKeys(window)];
+    const offs = [registerFileCommands(), registerEditCommands(), registerFormatCommands(), registerInsertCommands(), bindKeys(window)];
     let stop: (() => void) | undefined;
     let unmounted = false;
     void startLifecycle().then((s) => (unmounted ? s() : (stop = s)));

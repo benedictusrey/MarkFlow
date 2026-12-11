@@ -71,6 +71,9 @@ pub fn run() {
             doc::history::history_list,
             doc::history::history_read,
             doc::history::diff_lines,
+            doc::image::image_save,
+            doc::image::image_import,
+            render::html_to_md::html_to_markdown,
             platform::session::session_ending
         ])
         .build(tauri::generate_context!())

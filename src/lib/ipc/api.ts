@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
-export type DocErrorKind = 'NotFound' | 'PermissionDenied' | 'ReadOnly' | 'Locked' | 'DiskFull' | 'InvalidEncoding' | 'Io';
+export type DocErrorKind = 'NotFound' | 'PermissionDenied' | 'ReadOnly' | 'Locked' | 'DiskFull' | 'InvalidEncoding' | 'UnsupportedImage' | 'Io';
 export interface DocErrorInfo {
   kind: DocErrorKind;
   message: string;
@@ -66,11 +66,21 @@ export const startupPaths = () => invoke<string[]>('startup_paths');
 export const OPEN_PATHS_EVENT = 'app://open-paths';
 export const onOpenPaths = (fn: (paths: string[]) => void) => listen<string[]>(OPEN_PATHS_EVENT, (e) => fn(e.payload));
 
-/** Files dropped onto the window. */
-export const onFilesDropped = (fn: (paths: string[]) => void) =>
+/** Files dropped onto the window; `at` is where, in CSS pixels of the window. */
+export const onFilesDropped = (fn: (paths: string[], at?: { x: number; y: number }) => void) =>
   getCurrentWebview().onDragDropEvent((e) => {
-    if (e.payload.type === 'drop') fn(e.payload.paths);
+    if (e.payload.type !== 'drop') return;
+    const p = e.payload.position;
+    const scale = window.devicePixelRatio || 1;
+    fn(e.payload.paths, p ? { x: p.x / scale, y: p.y / scale } : undefined);
   });
+
+/** Clipboard HTML as Markdown; an empty string when there is nothing worth converting. */
+export const htmlToMarkdown = (html: string) => invoke<string>('html_to_markdown', { html });
+/** Save image bytes in the `assets/` folder beside the document; resolves to the path relative to it. */
+export const imageSave = (docPath: string, bytes: number[]) => invoke<string>('image_save', { docPath, bytes });
+/** Copy an image file into the `assets/` folder beside the document; resolves to the relative path. */
+export const imageImport = (docPath: string, source: string) => invoke<string>('image_import', { docPath, source });
 
 /** Run `fn` on a window close request; the close is held until `fn` resolves to true. */
 export const onCloseRequested = (fn: () => Promise<boolean>) =>

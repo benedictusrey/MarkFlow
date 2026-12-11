@@ -38,6 +38,8 @@ pub enum DocError {
     DiskFull,
     #[error("{0}")]
     InvalidEncoding(String),
+    #[error("That is not a PNG, JPEG, GIF or WebP image.")]
+    UnsupportedImage,
     #[error("{0}")]
     Io(String),
 }
@@ -51,6 +53,7 @@ impl DocError {
             DocError::Locked => "Locked",
             DocError::DiskFull => "DiskFull",
             DocError::InvalidEncoding(_) => "InvalidEncoding",
+            DocError::UnsupportedImage => "UnsupportedImage",
             DocError::Io(_) => "Io",
         }
     }

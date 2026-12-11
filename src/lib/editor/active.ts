@@ -1,0 +1,27 @@
+// The editor the format and insert commands act on. The one mounted editor registers itself here.
+import type { StateCommand } from '@codemirror/state';
+import type { EditorHandle } from './createEditor';
+
+let current: EditorHandle | null = null;
+
+export function setActiveEditor(handle: EditorHandle | null): void {
+  current = handle;
+}
+
+export function activeEditor(): EditorHandle | null {
+  return current;
+}
+
+/** True when an editor is mounted and accepts edits (the read-only lock arrives with the reader). */
+export function editorEditable(): boolean {
+  return current !== null && !current.view.state.readOnly;
+}
+
+/** Run a StateCommand on the active editor, then give the editor the focus back. */
+export function runEditorCommand(cmd: StateCommand): boolean {
+  const ed = current;
+  if (!ed || ed.view.state.readOnly) return false;
+  const ran = cmd({ state: ed.view.state, dispatch: ed.view.dispatch.bind(ed.view) });
+  ed.focus();
+  return ran;
+}

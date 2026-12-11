@@ -6,6 +6,7 @@
   import { t } from '../i18n/t';
   import { documents } from '../state/documents.svelte';
   import { settings } from '../state/settings.svelte';
+  import { setActiveEditor } from './active';
   import { createEditor, type EditorHandle } from './createEditor';
   import { dirOf, resolveImageSrc } from './imageSrc';
 
@@ -24,6 +25,7 @@
       resolveImage: (src) => resolveImageSrc(src, dirOf(documents.active.path)),
     });
     handle = h;
+    setActiveEditor(h);
     agreed = d.text;
     const off = h.onChange((text, id) => {
       agreed = text;
@@ -34,6 +36,7 @@
     documents.beforeRead = () => h.flush();
     return () => {
       documents.beforeRead = null;
+      setActiveEditor(null);
       off();
       h.destroy();
       handle = undefined;
