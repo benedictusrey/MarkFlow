@@ -91,7 +91,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     configVersion.delete(id);
   };
   // An external change that arrived while an IME composition was open; the latest one wins.
-  let queued: string | null = null;
+  let queued: { id: string; text: string } | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   const applyQueued = () => {
     retry = undefined;
@@ -100,9 +100,14 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
       retry = setTimeout(applyQueued, 30);
       return;
     }
-    const text = queued;
+    const { id, text } = queued;
     queued = null;
+    // A tab switch since then: the store already holds this text for that document, and the document's
+    // cached state is re-synced from the store when it is shown again.
+    if (id !== currentId) return;
     handle.setText(text);
+    // Typing committed during the composition was in the store; make the store hold what the view now shows.
+    emit(id, view.state.doc.toString());
   };
   const emit = (id: string, text: string) => listeners.forEach((cb) => cb(text, id));
   const flush = () => {
@@ -188,7 +193,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
       // The store sees what the user typed before the outside change lands.
       flush();
       if (view.composing) {
-        queued = raw;
+        queued = { id: currentId, text: raw };
         return;
       }
       queued = null;
@@ -201,6 +206,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     setDocument(id, text) {
       if (id === currentId) return this.setText(text);
       flush();
+      queued = null;
       if (closing.delete(currentId)) forget(currentId);
       else {
         states.set(currentId, view.state);

@@ -196,4 +196,37 @@ describe('createEditor', () => {
     ed.setText('a\r\nb\rc');
     expect(undo(ed.view)).toBe(false);
   });
+
+  it('drops an outside text queued during composition if the tab was switched away', () => {
+    vi.useFakeTimers();
+    ed = createEditor(host, 'old', { docId: 'a' });
+    const input = (ed.view as unknown as { inputState: { composing: number } }).inputState;
+    input.composing = 1;
+    ed.setText('outside for a');
+    ed.setDocument('b', 'bbb');
+    input.composing = -1;
+    ed.view.contentDOM.dispatchEvent(new Event('compositionend'));
+    vi.advanceTimersByTime(100);
+    expect(ed.getText()).toBe('bbb');
+    // Back on the first document, it is re-synced from the store text.
+    ed.setDocument('a', 'outside for a');
+    expect(ed.getText()).toBe('outside for a');
+  });
+
+  it('after a queued outside text is applied, the store holds what the view shows', () => {
+    vi.useFakeTimers();
+    ed = createEditor(host, 'abc', { docId: 'a' });
+    let store = 'abc';
+    ed.onChange((t) => (store = t));
+    const input = (ed.view as unknown as { inputState: { composing: number } }).inputState;
+    input.composing = 1;
+    ed.setText('outside');
+    type('あ'); // composition commits text meanwhile; the store gets it
+    expect(store).toBe('abcあ');
+    input.composing = -1;
+    ed.view.contentDOM.dispatchEvent(new Event('compositionend'));
+    vi.advanceTimersByTime(100);
+    expect(ed.getText()).toBe('outside');
+    expect(store).toBe(ed.getText());
+  });
 });
