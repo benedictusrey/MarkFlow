@@ -7,9 +7,9 @@ import { editorShown } from '../../editor/active';
 import type { Command } from '../registry';
 import { later, registerAll } from './util';
 
-/** The setup card: calm, with one way forward (Preferences, which arrives in Task 14). */
+/** The setup card: calm, with one way forward (Preferences). */
 export function showSetupCard(): void {
-  documents.bar = { tone: 'info', message: t('assist.setup'), action: { label: t('assist.openSettings'), command: 'backstage.open' } };
+  documents.bar = { tone: 'info', message: t('assist.setup'), action: { label: t('assist.openSettings'), command: 'backstage.preferences' } };
 }
 
 const action = (id: string, icon: string): Command => ({ id, title: t(id), icon, enabled: editorShown, run: showSetupCard });

@@ -228,3 +228,28 @@ export interface RenderOut {
 export const renderMarkdown = (text: string, opts: Partial<RenderOpts> = {}) => invoke<RenderOut>('render_markdown', { text, opts });
 /** Open an http, https or mailto link in the default program. Rejects any other scheme. */
 export const openExternal = (url: string) => invoke<void>('open_external', { url });
+
+// ---- File backstage --------------------------------------------------------------------------------------
+
+export interface FileInfo {
+  size: number;
+  /** Milliseconds since the Unix epoch; null where the file system keeps no creation time. */
+  created: number | null;
+  modified: number | null;
+}
+export interface Template {
+  name: string;
+  path: string;
+}
+export interface AboutInfo {
+  webview: string;
+  os: string;
+}
+export const docInfo = (path: string) => invoke<FileInfo>('doc_info', { path });
+export const templatesList = () => invoke<Template[]>('templates_list');
+export const templatesOpenFolder = () => invoke<void>('templates_open_folder');
+export const aboutInfo = () => invoke<AboutInfo>('about_info');
+/** Where `settings.json` is kept. */
+export const settingsPath = () => invoke<string>('settings_path');
+/** The sections of `settings.json` that are not valid (they run on their defaults); `["json"]` for a file that is not JSON. */
+export const settingsIssues = () => invoke<string[]>('settings_issues');

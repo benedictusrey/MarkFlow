@@ -1,0 +1,403 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { clearMocks } from '@tauri-apps/api/mocks';
+import { undo } from '@codemirror/commands';
+import { EditorView } from '@codemirror/view';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { registerAllBuiltins } from '../../../commands/builtin';
+import { documents } from '../../../state/documents.svelte';
+import Editor from '../../../editor/Editor.svelte';
+import { backstage } from '../backstageState.svelte';
+import { mockBackend, settle } from '../testSupport';
+import AboutPage from './AboutPage.svelte';
+import ExportPage from './ExportPage.svelte';
+import HistoryPage from './HistoryPage.svelte';
+import NewPage from './NewPage.svelte';
+import OpenPage from './OpenPage.svelte';
+import PrintPage from './PrintPage.svelte';
+import PropertiesPage from './PropertiesPage.svelte';
+import SavePage from './SavePage.svelte';
+
+let offs: Array<() => void> = [];
+beforeEach(() => {
+  documents.reset();
+  backstage.open = true;
+  backstage.mounted = true;
+  offs = [registerAllBuiltins()];
+});
+afterEach(() => {
+  cleanup();
+  offs.forEach((off) => off());
+  clearMocks();
+  backstage.open = false;
+  backstage.mounted = false;
+});
+
+const view = (): EditorView => EditorView.findFromDOM(document.querySelector<HTMLElement>('.cm-editor')!)!;
+
+describe('New page', () => {
+  it('starts a blank document and steps aside', async () => {
+    mockBackend({ templates_list: () => [] });
+    documents.setText(documents.active.id, 'existing');
+    render(NewPage);
+    await settle();
+    await fireEvent.click(screen.getByRole('button', { name: /Blank document/ }));
+    expect(documents.list).toHaveLength(2);
+    expect(documents.active.text).toBe('');
+    expect(backstage.open).toBe(false);
+  });
+
+  it('lists the bundled templates, then yours, and a template opens as a new untitled document named after its heading', async () => {
+    mockBackend({
+      templates_list: () => [{ name: 'Weekly review', path: 'C:\\data\\templates\\Weekly review.md' }],
+      doc_open: () => ({ path: 'C:\\data\\templates\\Weekly review.md', text: '# Weekly review\n\nWins\n', encoding: 'utf-8', bom: false, eol: 'lf', mixedEol: false, lossy: false, mtime: 1 }),
+    });
+    render(NewPage);
+    // The bundled templates are fetched when the page opens.
+    await screen.findByRole('button', { name: 'Slide outline' });
+    await settle();
+    const names = screen.getAllByRole('button').map((b) => b.textContent?.trim());
+    expect(names).toEqual(expect.arrayContaining(['Note', 'Meeting notes', 'README', 'Blog post', 'Changelog', 'Journal entry', 'Slide outline', 'Weekly review', 'Open templates folder']));
+    expect(names.indexOf('Slide outline')).toBeLessThan(names.indexOf('Weekly review'));
+
+    await fireEvent.click(screen.getByRole('button', { name: 'README' }));
+    expect(documents.active.path).toBeNull();
+    expect(documents.active.text).toContain('# Project name');
+    expect(documents.active.name).toBe('Project name');
+    expect(documents.isDirty(documents.active.id)).toBe(true);
+
+    backstage.open = true;
+    await fireEvent.click(screen.getByRole('button', { name: 'Weekly review' }));
+    await settle();
+    expect(documents.active.text).toBe('# Weekly review\n\nWins\n');
+  });
+
+  it('opens the templates folder through the backend, which knows only that folder', async () => {
+    const calls = mockBackend({ templates_list: () => [] });
+    render(NewPage);
+    await settle();
+    await fireEvent.click(screen.getByRole('button', { name: 'Open templates folder' }));
+    expect(calls.of('templates_open_folder')).toHaveLength(1);
+    expect(JSON.stringify(calls.of('templates_open_folder'))).not.toContain('path');
+  });
+});
+
+describe('Open page', () => {
+  const entry = (path: string, pinned = false, lastOpened = 1) => ({ path, pinned, lastOpened, exists: true });
+
+  /** The backend's recent list: pinned first, then newest. */
+  function recentBackend() {
+    let files = [entry('C:\\docs\\old.md', false, 1), entry('C:\\docs\\new.md', false, 2)];
+    const sorted = () => [...files].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastOpened - a.lastOpened);
+    return mockBackend({
+      recent_list: () => ({ files: sorted(), folders: [{ path: 'C:\\docs', pinned: false, lastOpened: 1, exists: true }] }),
+      recent_pin: (a) => void (files = files.map((f) => (f.path === a.path ? { ...f, pinned: a.pinned as boolean } : f))),
+      recent_remove: (a) => void (files = files.filter((f) => f.path !== a.path)),
+    });
+  }
+  const rowNames = () => within(screen.getByRole('list', { name: 'Recent files' })).getAllByRole('listitem').map((li) => li.querySelector('.name')?.textContent?.replace(/Pinned|Missing/, '').trim());
+
+  it('lists recent files newest first, with the folder shown under the name', async () => {
+    recentBackend();
+    render(OpenPage);
+    await settle();
+    expect(rowNames()).toEqual(['new.md', 'old.md']);
+    expect(screen.getAllByText('C:\\docs').length).toBeGreaterThan(0);
+  });
+
+  it('pinning moves a file to the top; unpinning puts it back', async () => {
+    recentBackend();
+    render(OpenPage);
+    await settle();
+    await fireEvent.click(screen.getByRole('button', { name: 'Pin old.md to the top' }));
+    await settle();
+    expect(rowNames()).toEqual(['old.md', 'new.md']);
+    expect(screen.getByRole('button', { name: 'Unpin old.md' }).getAttribute('aria-pressed')).toBe('true');
+    await fireEvent.click(screen.getByRole('button', { name: 'Unpin old.md' }));
+    await settle();
+    expect(rowNames()).toEqual(['new.md', 'old.md']);
+  });
+
+  it('removes a file from the list without touching the file, and filters by what is typed', async () => {
+    const calls = recentBackend();
+    render(OpenPage);
+    await settle();
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Filter recent files' }), { target: { value: 'OLD' } });
+    expect(rowNames()).toEqual(['old.md']);
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Filter recent files' }), { target: { value: 'zzz' } });
+    expect(screen.getByText('No recent file matches that.')).toBeTruthy();
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Filter recent files' }), { target: { value: '' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove old.md from the list' }));
+    await settle();
+    expect(rowNames()).toEqual(['new.md']);
+    expect(calls.of('recent_remove')).toEqual([{ path: 'C:\\docs\\old.md' }]);
+  });
+
+  it('shows recent folders as a list only, and Open folder as not available yet', async () => {
+    recentBackend();
+    render(OpenPage);
+    await settle();
+    const folders = screen.getByRole('list', { name: 'Recent folders' });
+    expect(within(folders).getByText('C:\\docs')).toBeTruthy();
+    expect(within(folders).queryByRole('button')).toBeNull();
+    const openFolder = screen.getByRole('button', { name: /Open folder/ }) as HTMLButtonElement;
+    expect(openFolder.disabled).toBe(true);
+    expect(openFolder.title).toBe('Not available yet');
+  });
+
+  it('opens a recent file into a tab and steps aside', async () => {
+    recentBackend();
+    mockBackend({
+      recent_list: () => ({ files: [entry('C:\\docs\\new.md')], folders: [] }),
+      doc_open: () => ({ path: 'C:\\docs\\new.md', text: '# New\n', encoding: 'utf-8', bom: false, eol: 'lf', mixedEol: false, lossy: false, mtime: 1 }),
+      recent_add: () => null,
+    });
+    render(OpenPage);
+    await settle();
+    await fireEvent.click(screen.getByRole('button', { name: /^new\.md/ }));
+    await settle();
+    expect(documents.active.path).toBe('C:\\docs\\new.md');
+    expect(backstage.open).toBe(false);
+  });
+});
+
+describe('Save page', () => {
+  it('Save as asks where to save, writes the file and steps aside; a cancelled dialog leaves the page up', async () => {
+    let answer: string | null = null;
+    const calls = mockBackend({ dialog_save: () => answer, doc_save: () => ({ mtime: 5, size: 3 }), recent_add: () => null });
+    documents.setText(documents.active.id, 'abc');
+    render(SavePage);
+    await fireEvent.click(screen.getByRole('button', { name: /Save as…/ }));
+    await settle();
+    expect(backstage.open).toBe(true);
+    expect(calls.of('doc_save')).toHaveLength(0);
+    answer = 'C:\\out\\abc.md';
+    await fireEvent.click(screen.getByRole('button', { name: /Save as…/ }));
+    await settle();
+    expect(calls.of('doc_save')).toHaveLength(1);
+    expect(documents.active.path).toBe('C:\\out\\abc.md');
+    expect(backstage.open).toBe(false);
+  });
+
+  it('dims Revert to saved for a document with no file, and says why', () => {
+    mockBackend();
+    render(SavePage);
+    const revert = screen.getByRole('button', { name: /Revert to saved/ }) as HTMLButtonElement;
+    expect(revert.disabled).toBe(true);
+    expect(revert.title).toContain('Save the document first');
+  });
+});
+
+describe('Export and Print pages', () => {
+  it('plain text is live; HTML, PDF, Word and rich text say they are not available yet; Print is dimmed', () => {
+    mockBackend();
+    render(ExportPage);
+    expect((screen.getByRole('button', { name: /Plain text/ }) as HTMLButtonElement).disabled).toBe(false);
+    for (const name of [/^HTML/, /^PDF/, /^Word/, /Copy as rich text/]) {
+      const b = screen.getByRole('button', { name }) as HTMLButtonElement;
+      expect(b.disabled, String(name)).toBe(true);
+      expect(b.title, String(name)).toBe('Not available yet');
+    }
+    cleanup();
+    render(PrintPage);
+    for (const el of [...screen.getAllByRole('button'), ...screen.getAllByRole('combobox'), screen.getByRole('checkbox')]) expect((el as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('Properties page', () => {
+  const shows = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+
+  it('shows the file, its encoding and line endings, and the counts', async () => {
+    mockBackend({ doc_info: () => ({ size: 2048, created: Date.UTC(2024, 0, 2), modified: Date.UTC(2024, 5, 3) }), recent_add: () => null });
+    const id = documents.newUntitled();
+    documents.setText(id, 'one two three four five');
+    Object.assign(documents.active, { path: 'C:\\docs\\a.md', name: 'a.md', encoding: 'utf-8', bom: true, eol: 'crlf' });
+    render(PropertiesPage);
+    await settle();
+    expect(shows('Location')).toBe('C:\\docs\\a.md');
+    expect(shows('Size')).toBe('2.0 KB');
+    expect(shows('Encoding')).toBe('UTF-8 with BOM');
+    expect(shows('Line endings')).toBe('CRLF');
+    expect(shows('Words')).toBe('5');
+    expect(shows('Characters')).toBe('23');
+    expect(shows('Reading time')).toBe('Under 1 min');
+  });
+
+  it('says a new document is not saved yet', () => {
+    mockBackend();
+    render(PropertiesPage);
+    expect(shows('Location')).toBe('Not saved yet');
+  });
+
+  it('edits front matter as rows: one change writes the YAML back, marks the document edited, and one Undo undoes it', async () => {
+    mockBackend();
+    documents.setText(documents.active.id, '---\ntitle: One\ndraft: true\n---\n\nBody\n');
+    documents.list[0]!.savedText = documents.active.text;
+    render(Editor);
+    render(PropertiesPage);
+    await settle();
+    expect(documents.isDirty(documents.active.id)).toBe(false);
+
+    const value = screen.getByRole('textbox', { name: 'Value of title' }) as HTMLInputElement;
+    await fireEvent.input(value, { target: { value: 'Two: the sequel' } });
+    await fireEvent.change(value);
+    await settle();
+    expect(documents.active.text).toBe('---\ntitle: "Two: the sequel"\ndraft: true\n---\n\nBody\n');
+    expect(documents.isDirty(documents.active.id)).toBe(true);
+    expect(view().state.doc.toString()).toBe(documents.active.text);
+    expect(undo(view())).toBe(true);
+    expect(view().state.doc.toString()).toBe('---\ntitle: One\ndraft: true\n---\n\nBody\n');
+  });
+
+  it('adds and removes properties, each as one change', async () => {
+    mockBackend();
+    documents.setText(documents.active.id, '---\ntitle: One\n---\nBody\n');
+    render(PropertiesPage);
+    await settle();
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'tags' } });
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Value' }), { target: { value: 'a' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Add property' }));
+    await settle();
+    expect(documents.active.text).toBe('---\ntitle: One\ntags: a\n---\nBody\n');
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove title' }));
+    await settle();
+    expect(documents.active.text).toBe('---\ntags: a\n---\nBody\n');
+  });
+
+  it('refuses a name that is already used, and one that is not a plain key', async () => {
+    mockBackend();
+    documents.setText(documents.active.id, '---\ntitle: One\n---\nBody\n');
+    render(PropertiesPage);
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'title' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Add property' }));
+    expect(screen.getByRole('alert').textContent).toContain('title is already a property');
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Name' }), { target: { value: '#bad' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Add property' }));
+    expect(screen.getByRole('alert').textContent).toContain('letters, numbers');
+    expect(documents.active.text).toBe('---\ntitle: One\n---\nBody\n');
+  });
+
+  it('shows nested front matter as written, read-only, with a note', async () => {
+    mockBackend();
+    const text = '---\ntags:\n  - a\n  - b\n---\nBody\n';
+    documents.setText(documents.active.id, text);
+    render(PropertiesPage);
+    expect(screen.getByText(/nested values, lists or comments/)).toBeTruthy();
+    expect(document.querySelector('pre.raw')?.textContent).toContain('- a');
+    expect(screen.queryByRole('button', { name: 'Add property' })).toBeNull();
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
+    expect(documents.active.text).toBe(text);
+  });
+});
+
+describe('History page', () => {
+  const entries = [
+    { id: 'h2', savedAt: Date.UTC(2024, 5, 2), size: 2300 },
+    { id: 'h1', savedAt: Date.UTC(2024, 5, 1), size: 1000 },
+  ];
+  const backend = () =>
+    mockBackend({
+      history_list: () => entries,
+      history_read: (a) => ({ id: a.id, savedAt: entries[1]!.savedAt, size: 9, text: 'saved text\n' }),
+      diff_lines: () => [
+        { kind: 'del', text: 'saved text' },
+        { kind: 'add', text: 'current text' },
+      ],
+    });
+  const saved = () => {
+    Object.assign(documents.active, { path: 'C:\\docs\\a.md', name: 'a.md' });
+    documents.setText(documents.active.id, 'current text\n');
+    documents.active.savedText = 'current text\n';
+  };
+
+  it('lists the snapshots newest first, with size, and compares one with the current text', async () => {
+    backend();
+    saved();
+    render(HistoryPage);
+    await settle();
+    const list = screen.getByRole('list', { name: 'Saved versions' });
+    const items = within(list).getAllByRole('button');
+    expect(items).toHaveLength(2);
+    expect(items[0]!.textContent).toContain('2.2 KB');
+    expect(items[1]!.textContent).toContain('1000 B');
+    await fireEvent.click(items[1]!);
+    await settle();
+    expect(screen.getByRole('group', { name: 'Changes since this version' }).textContent).toContain('saved text');
+  });
+
+  it('Restore replaces the text as one undo step, marks the document edited, and writes nothing to disk', async () => {
+    const calls = backend();
+    saved();
+    render(Editor);
+    render(HistoryPage);
+    await settle();
+    await fireEvent.click(within(screen.getByRole('list', { name: 'Saved versions' })).getAllByRole('button')[1]!);
+    await settle();
+    await fireEvent.click(screen.getByRole('button', { name: 'Restore this version' }));
+    await settle();
+    expect(documents.active.text).toBe('saved text\n');
+    expect(documents.isDirty(documents.active.id)).toBe(true);
+    expect(view().state.doc.toString()).toBe('saved text\n');
+    expect(undo(view())).toBe(true);
+    expect(view().state.doc.toString()).toBe('current text\n');
+    expect(calls.of('doc_save')).toHaveLength(0);
+    expect(backstage.open).toBe(false);
+  });
+
+  it('says what to do for a document that was never saved, and when there are no versions yet', async () => {
+    mockBackend({ history_list: () => [] });
+    render(HistoryPage);
+    expect(screen.getByText(/Save the document first/)).toBeTruthy();
+    cleanup();
+    saved();
+    render(HistoryPage);
+    await settle();
+    expect(screen.getByText(/No earlier versions yet/)).toBeTruthy();
+  });
+});
+
+describe('About page', () => {
+  const backend = () =>
+    mockBackend({
+      about_info: () => ({ webview: '126.0.2592.87', os: 'Windows 11 23H2 (build 22631.3593)' }),
+      'plugin:clipboard-manager|write_text': () => null,
+    });
+
+  it('shows the version from the app, the build, the channel, WebView2 and Windows', async () => {
+    backend();
+    render(AboutPage);
+    await settle();
+    expect(screen.getByText('MarkFlow')).toBeTruthy();
+    expect(document.querySelector('[data-about="version"]')?.textContent).toBe('0.1.0');
+    expect(document.querySelector('[data-about="build"]')?.textContent).toMatch(/^[0-9a-f]{4,}$|^dev$/);
+    expect(screen.getByText('Stable')).toBeTruthy();
+    expect(screen.getByText('126.0.2592.87')).toBeTruthy();
+    expect(screen.getByText('Windows 11 23H2 (build 22631.3593)')).toBeTruthy();
+  });
+
+  it('Copy diagnostics puts the versions and a settings summary on the clipboard, without paths', async () => {
+    const calls = backend();
+    documents.setText(documents.active.id, 'secret words');
+    Object.assign(documents.active, { path: 'C:\\Users\\someone\\secret.md' });
+    render(AboutPage);
+    await settle();
+    await fireEvent.click(screen.getByRole('button', { name: /Copy diagnostics/ }));
+    await settle();
+    const { text } = (calls.of('plugin:clipboard-manager|write_text') as Array<{ text: string }>)[0]!;
+    expect(text).toContain('MarkFlow 0.1.0 (stable, build ');
+    expect(text).toContain('WebView2 126.0.2592.87');
+    expect(text).toContain('Windows 11 23H2 (build 22631.3593)');
+    expect(text).toContain('Theme: dusk');
+    expect(text).toContain('remote images on');
+    expect(text).not.toMatch(/[A-Z]:\\|secret/);
+    expect(screen.getByRole('status').textContent).toBe('Copied to the clipboard.');
+  });
+
+  it('keeps Third-party licences dimmed, with the reason, and links nowhere', async () => {
+    backend();
+    render(AboutPage);
+    const licences = screen.getByRole('button', { name: /Third-party licences/ }) as HTMLButtonElement;
+    expect(licences.disabled).toBe(true);
+    expect(licences.title).toBe('Not available yet');
+    expect(document.querySelector('a[href]')).toBeNull();
+  });
+});

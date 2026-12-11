@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ readText: async () => '
 
 import { registerAllBuiltins } from '../../commands/builtin';
 import { bindKeys } from '../../commands/keymap';
-import { get, register } from '../../commands/registry';
+import { register } from '../../commands/registry';
 import { notifyActiveChanged, setActiveEditor } from '../../editor/active';
 import { editorContext, trackEditor } from '../../editor/context';
 import { createEditor, type EditorHandle } from '../../editor/createEditor';
@@ -186,10 +186,10 @@ describe('ribbon framework', () => {
     expect((screen.getByRole('button', { name: /^Bold/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('keeps the File button disabled while the backstage command is registered but cannot run yet', async () => {
+  it('has a File button that is live: it runs the backstage command', async () => {
     await mount();
     const file = screen.getByRole('button', { name: 'File' }) as HTMLButtonElement;
-    expect(file.disabled).toBe(true);
+    expect(file.disabled).toBe(false);
   });
 });
 
@@ -398,11 +398,6 @@ describe('contextual tabs', () => {
 });
 
 describe('KeyTips', () => {
-  beforeEach(() => {
-    // The File button is live once the backstage can run (Task 14); here it stands in for that.
-    get('backstage.open')!.enabled = () => true;
-  });
-
   it('shows the tab badges on a tap of Alt', async () => {
     await mount();
     await tapAlt();

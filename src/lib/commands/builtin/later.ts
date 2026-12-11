@@ -16,10 +16,6 @@ export function laterCommands(): Command[] {
     later('export.html', t('export.html'), 'file-code'),
     later('export.pdf', t('export.pdf'), 'file-text'),
     later('export.docx', t('export.docx'), 'file-type'),
-    later('export.text', t('export.text'), 'file-text'),
-    later('backstage.open', t('backstage.open'), 'folder-open'),
-    later('backstage.preferences', t('backstage.preferences'), 'settings', ['Mod-,']),
-    later('backstage.history', t('backstage.history'), 'history'),
   ];
 }
 

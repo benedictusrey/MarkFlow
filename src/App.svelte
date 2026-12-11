@@ -21,14 +21,17 @@
   import StatusBar from './lib/shell/StatusBar.svelte';
   import TitleBar from './lib/shell/TitleBar.svelte';
   import Workspace from './lib/shell/Workspace.svelte';
+  import { backstage } from './lib/shell/backstage/backstageState.svelte';
   import { documents } from './lib/state/documents.svelte';
   import { startLifecycle } from './lib/state/lifecycle';
   import { loadSettings, settings } from './lib/state/settings.svelte';
+  import { reloadAfterSave } from './lib/state/settingsFile';
   import { ui } from './lib/state/ui.svelte';
 
   onMount(() => {
     const offs = [registerAllBuiltins(), registerRibbonGalleries(), bindKeys(window)];
     documents.beforeSave = refreshGenerated;
+    documents.afterSave = (doc) => void reloadAfterSave(doc);
     // The saved settings replace the defaults the first frame was drawn with.
     void loadSettings()
       .catch(() => {})
@@ -40,6 +43,7 @@
       unmounted = true;
       stop?.();
       documents.beforeSave = null;
+      documents.afterSave = null;
       offs.forEach((off) => off());
     };
   });
@@ -105,21 +109,30 @@
 <div class="app" class:zen={ui.zen} inert={documents.prompt !== null || documents.quit !== null || documents.compare !== null || ui.dialog !== null}>
   {#if !ui.zen}
     <TitleBar />
-    <Ribbon />
-    <DocTabs />
   {/if}
-  {#if ui.gotoLine}
-    <GotoBar />
-  {/if}
-  <InputBar />
-  {#if documents.bar}
-    <InlineBar tone={documents.bar.tone} message={documents.bar.message} actions={barActions} />
-  {/if}
-  <main class="surface"><Workspace /></main>
-  {#if !ui.zen}
-    <StatusBar />
-  {:else}
-    <button type="button" class="leave-zen" onclick={() => void execute('view.exitZen')}>{t('view.exitZen')}</button>
+  <!-- Everything below the title bar is inert while the File backstage is up (it has no box of its own). -->
+  <div class="rest" inert={backstage.open}>
+    {#if !ui.zen}
+      <Ribbon />
+      <DocTabs />
+    {/if}
+    {#if ui.gotoLine}
+      <GotoBar />
+    {/if}
+    <InputBar />
+    {#if documents.bar}
+      <InlineBar tone={documents.bar.tone} message={documents.bar.message} actions={barActions} />
+    {/if}
+    <main class="surface"><Workspace /></main>
+    {#if !ui.zen}
+      <StatusBar />
+    {:else}
+      <button type="button" class="leave-zen" onclick={() => void execute('view.exitZen')}>{t('view.exitZen')}</button>
+    {/if}
+  </div>
+  <!-- The backstage is fetched when it is first opened. -->
+  {#if backstage.mounted}
+    {#await import('./lib/shell/backstage/Backstage.svelte') then m}<m.default />{/await}
   {/if}
 </div>
 <PopupHost />
@@ -153,6 +166,9 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+  }
+  .rest {
+    display: contents;
   }
   .surface {
     flex: 1;

@@ -12,8 +12,8 @@ import { t } from '../i18n/t';
 export interface LiveStyleOptions {
   /** Past the large-file threshold: no image previews and no table padding. */
   largeFile?: boolean;
-  /** Maps the URL written in the Markdown to one the webview can load; '' means it cannot be resolved. */
-  resolveImage?: (src: string) => string;
+  /** Maps the URL written in the Markdown to one the webview can load; '' means it cannot be resolved, null that no image is drawn. */
+  resolveImage?: (src: string) => string | null;
 }
 
 /** On: syntax marks stay visible everywhere, not only around the caret. */
@@ -138,7 +138,7 @@ interface Images {
   generation: number;
 }
 
-function imageField(resolve: (src: string) => string): StateField<Images> {
+function imageField(resolve: (src: string) => string | null): StateField<Images> {
   const scan = (state: EditorState, from: number, to: number, generation: number): Range<Decoration>[] => {
     const out: Range<Decoration>[] = [];
     const tree = syntaxTree(state);
@@ -153,7 +153,9 @@ function imageField(resolve: (src: string) => string): StateField<Images> {
           if (CODE_NODES.has(n.name)) inCode = true;
         }
         if (inCode) continue;
-        const widget = new ImageWidget(resolve(m[2]!), m[1]!, generation);
+        const resolved = resolve(m[2]!);
+        if (resolved === null) continue;
+        const widget = new ImageWidget(resolved, m[1]!, generation);
         out.push(Decoration.widget({ widget, block: true, side: 1 }).range(line.to));
       }
     }

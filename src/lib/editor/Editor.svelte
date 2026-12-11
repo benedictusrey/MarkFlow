@@ -29,7 +29,8 @@
       focusMode: settings.editor.focusMode,
       typewriter: settings.editor.typewriter,
       readOnly: ui.locked,
-      resolveImage: (src) => resolveImageSrc(src, dirOf(documents.active.path)),
+      // With remote images off no widget is drawn for an http or https image.
+      resolveImage: (src) => (!settings.preview.remoteImages && /^https?:/i.test(src.trim()) ? null : resolveImageSrc(src, dirOf(documents.active.path))),
     });
     handle = h;
     setActiveEditor(h);
@@ -100,6 +101,16 @@
     untrack(() => {
       handle?.setOptions({ readOnly });
       notifyActiveChanged();
+    });
+  });
+
+  // The Remote images setting: the images are looked at again when it changes.
+  let remoteShown = settings.preview.remoteImages;
+  $effect(() => {
+    const on = settings.preview.remoteImages;
+    untrack(() => {
+      if (on !== remoteShown) handle?.refreshImages();
+      remoteShown = on;
     });
   });
 

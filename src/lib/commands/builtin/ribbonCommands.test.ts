@@ -168,8 +168,8 @@ describe('Zen', () => {
 describe('what belongs to later tasks', () => {
   const later = [
     'view.explorer', 'view.outline', 'view.themes', 'view.themeStudio', 'palette.open', 'quickOpen.open', 'edit.copyRich',
-    'file.print', 'export.html', 'export.pdf', 'export.docx', 'export.text', 'backstage.open', 'backstage.preferences', 'backstage.history',
-    'help.about', 'help.checkUpdates', 'help.reportIssue', 'review.pane', 'review.next', 'review.previous', 'review.fixAll',
+    'file.print', 'export.html', 'export.pdf', 'export.docx',
+    'help.checkUpdates', 'help.reportIssue', 'review.pane', 'review.next', 'review.previous', 'review.fixAll',
     'review.readability', 'review.outlineCheck', 'review.linkChecker', 'review.compareSnapshot', 'review.language', 'review.addToDictionary', 'review.compareSaved',
   ];
   it.each(later)('%s is registered, disabled, and says why', async (id) => {
@@ -199,14 +199,14 @@ describe('Review', () => {
 });
 
 describe('Assist', () => {
-  it('every action shows the setup card, with its action waiting for Task 14', async () => {
+  it('every action shows the setup card, with its action opening Preferences', async () => {
     mount('some text', 0, 4);
     for (const id of ['assist.improve', 'assist.shorten', 'assist.expand', 'assist.fixGrammar', 'assist.toneFormal', 'assist.toneFriendly', 'assist.toneConcise', 'assist.toneConfident', 'assist.continue', 'assist.summarise', 'assist.outline', 'assist.titles', 'assist.ask', 'assist.translateEs']) {
       documents.bar = null;
       expect(get(id), id).toBeDefined();
       await execute(id);
       expect((documents.bar as unknown as { message?: string } | null)?.message, id).toBe('Set up an AI provider to use Assist.');
-      expect((documents.bar as unknown as { action?: unknown } | null)?.action).toEqual({ label: 'Open settings', command: 'backstage.open' });
+      expect((documents.bar as unknown as { action?: unknown } | null)?.action).toEqual({ label: 'Open settings', command: 'backstage.preferences' });
     }
     expect(ed!.getText()).toBe('some text');
   });

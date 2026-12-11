@@ -19,7 +19,6 @@ export function helpCommands(): Command[] {
     dialog('help.whatsNew', 'party-popper', 'whatsnew'),
     later('help.checkUpdates', t('help.checkUpdates'), 'refresh-cw'),
     later('help.reportIssue', t('help.reportIssue'), 'bug'),
-    later('help.about', t('help.about'), 'info'),
   ];
 }
 

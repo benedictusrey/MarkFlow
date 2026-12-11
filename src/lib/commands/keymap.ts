@@ -92,6 +92,40 @@ export function effectiveKeys(id: string): string[] {
   return get(id)?.keys ?? [];
 }
 
+const MODIFIER_KEYS = new Set(['control', 'shift', 'alt', 'altgraph', 'meta', 'os', 'capslock', 'dead']);
+
+/**
+ * The chord a key press spells, in the registry's form (`Mod-Shift-s`), for the shortcut editor. Null while the
+ * press is only a modifier, or a key that types text on its own (a letter with no Ctrl, Alt or Win key).
+ */
+export function chordFromEvent(e: KeyboardEvent, platform: Platform): string | null {
+  const name = e.key.toLowerCase();
+  if (MODIFIER_KEYS.has(name)) return null;
+  let key = name;
+  if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3).toLowerCase();
+  else if (/^Digit[0-9]$/.test(e.code)) key = e.code.slice(5);
+  else if (key === ' ') key = 'space';
+  else if (key.length > 1 && !/^f\d+$/.test(key)) key = name;
+  else if (key.length === 1 && !/^[a-z0-9]$/.test(key)) key = Object.entries(PUNCT_CODES).find(([, code]) => code === e.code)?.[0] ?? key;
+  const mod = platform === 'mac' ? e.metaKey : e.ctrlKey;
+  const parts: string[] = [];
+  if (mod) parts.push('Mod');
+  if (e.ctrlKey && platform === 'mac') parts.push('Ctrl');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+  if (e.metaKey && platform !== 'mac') parts.push('Meta');
+  if (parts.every((p) => p === 'Shift') && !/^f\d+$/.test(key)) return null;
+  return [...parts, key].join('-');
+}
+
+/** The other commands that already use `chord`. */
+export function conflictsFor(chord: string, selfId: string): string[] {
+  const wanted = normalise(chord);
+  return all()
+    .filter((c) => c.id !== selfId && effectiveKeys(c.id).some((k) => normalise(k) === wanted))
+    .map((c) => c.id);
+}
+
 /** The keys to show for a command: its bound keys, or else its display-only hint. */
 export function displayKeys(id: string): string[] {
   const keys = effectiveKeys(id);

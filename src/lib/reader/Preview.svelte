@@ -8,9 +8,13 @@
    */
   let last: { docId: string; md: string; out: RenderOut } | null = null;
 
+  /** Remote images the reader chose to load with Load image; kept for the session. */
+  const loadedImages = new Set<string>();
+
   /** Drop the kept render (tests). */
   export function forgetRender(): void {
     last = null;
+    loadedImages.clear();
   }
 </script>
 
@@ -25,7 +29,7 @@
   import { enhance } from './enhance';
   import { routeLink } from './links';
   import { patchPreview } from './patch';
-  import { prepareHtml } from './prepare';
+  import { loadedImage, prepareHtml } from './prepare';
 
   /** A pause this long after the last change triggers a render (architecture A3). */
   const RENDER_DELAY_MS = 150;
@@ -59,6 +63,8 @@
   let alive = true;
   let shownId: string | null = null;
 
+  const imageOpts = () => ({ remoteImages: settings.preview.remoteImages, loaded: loadedImages });
+
   async function run(markdown: string, docPath: string | null): Promise<void> {
     const mine = ++seq;
     const forDoc = sourceId;
@@ -70,7 +76,7 @@
     } else {
       // A fresh page of a document drawn before: show what it looked like at once, the new render follows.
       if (own && !body.firstChild) {
-        patchPreview(body, prepareHtml(own.out, dirOf(docPath)));
+        patchPreview(body, prepareHtml(own.out, dirOf(docPath), imageOpts()));
         announce(false);
       }
       try {
@@ -82,7 +88,7 @@
       if (mine !== seq || !alive || forDoc !== sourceId) return;
       last = { docId: forDoc, md: markdown, out };
     }
-    patchPreview(body, prepareHtml(out, dirOf(docPath)));
+    patchPreview(body, prepareHtml(out, dirOf(docPath), imageOpts()));
     announce(false);
     const current = () => mine === seq && alive && forDoc === sourceId;
     await enhance(body, out, current);
@@ -100,6 +106,8 @@
     const md = source;
     const p = sourcePath;
     const id = sourceId;
+    // The Remote images setting changes what the same text draws.
+    void settings.preview.remoteImages;
     // Anything still in flight belongs to the previous text or document.
     seq++;
     if (gated) {
@@ -149,7 +157,22 @@
     body.dispatchEvent(new CustomEvent('mf-edit-at', { bubbles: true, detail: { line } }));
   }
 
+  /** Load image: that one image is fetched, now and for the rest of the session. */
+  function loadRemote(button: Element): void {
+    const hold = button.closest<HTMLElement>('.mf-remote-image');
+    const src = hold?.getAttribute('data-src');
+    if (!hold || !src) return;
+    loadedImages.add(src);
+    hold.replaceWith(loadedImage(src, hold.getAttribute('data-alt') ?? ''));
+  }
+
   function onClick(e: MouseEvent) {
+    const load = e.target instanceof Element ? e.target.closest('.mf-load-image') : null;
+    if (load) {
+      e.preventDefault();
+      loadRemote(load);
+      return;
+    }
     if (e.target instanceof Element) routeLink(e, e.target, body, dirOf(sourcePath), deps);
   }
   // Middle-click must not open a window either.
@@ -175,6 +198,34 @@
 </div>
 
 <style>
+  .mf-prose :global(.mf-remote-image) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    max-inline-size: 100%;
+    padding: var(--space-3) var(--space-5);
+    border: 1px dashed var(--border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--bg-panel);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+  .mf-prose :global(.mf-load-image) {
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font: inherit;
+    cursor: default;
+  }
+  .mf-prose :global(.mf-load-image:hover) {
+    border-color: var(--accent);
+  }
+  .mf-prose :global(.mf-load-image:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
   .large {
     display: grid;
     justify-items: center;

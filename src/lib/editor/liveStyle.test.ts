@@ -131,6 +131,11 @@ describe('images', () => {
     expect(v.contentDOM.querySelector('.cm-md-image')).toBeNull();
   });
 
+  it('draws no widget for an image the resolver returns null for (remote images off), and the others stay', () => {
+    const v = make('![r](https://example.com/a.png)\n\n![l](b.png)\n', 0, { resolveImage: (s) => (/^https?:/.test(s) ? null : `asset://${s}`) });
+    expect([...v.contentDOM.querySelectorAll('.cm-md-image img')].map((i) => i.getAttribute('src'))).toEqual(['asset://b.png']);
+  });
+
   it('large-file mode turns image widgets off', () => {
     const v = make('![a](x.png)\n', 0, { largeFile: true });
     expect(v.contentDOM.querySelector('.cm-md-image')).toBeNull();

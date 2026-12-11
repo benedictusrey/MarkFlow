@@ -18,6 +18,7 @@
   } from '../ipc/api';
   import { documents } from '../state/documents.svelte';
   import { settings } from '../state/settings.svelte';
+  import { backstage } from './backstage/backstageState.svelte';
   import { noteSyntheticAlt } from './altGuard';
   import Icon from './Icon.svelte';
 
@@ -144,7 +145,7 @@
 <header class="titlebar" data-tauri-drag-region aria-label={t('titlebar.label')}>
   <img class="mark" src={appIcon} alt="" width="16" height="16" draggable="false" data-tauri-drag-region />
 
-  <div class="qat" role="toolbar" aria-label={t('titlebar.qat')}>
+  <div class="qat" role="toolbar" aria-label={t('titlebar.qat')} inert={backstage.open}>
     {#each qat as e (e.cmd.id)}
       <button type="button" class="tool" disabled={e.disabled} aria-label={e.label} title={e.label} onclick={() => void execute(e.cmd.id)}>
         <Icon name={e.cmd.icon} />
@@ -158,7 +159,7 @@
     <span class="app" data-tauri-drag-region>MarkFlow</span>
   </div>
 
-  <button type="button" class="search" disabled={search.disabled} aria-label={t('titlebar.searchLabel')} onclick={() => void execute('palette.open')}>
+  <button type="button" class="search" inert={backstage.open} disabled={search.disabled} aria-label={t('titlebar.searchLabel')} onclick={() => void execute('palette.open')}>
     <Icon name="search" size={14} />
     <span class="prompt">{t('titlebar.search')}</span>
     <kbd>{search.keys}</kbd>

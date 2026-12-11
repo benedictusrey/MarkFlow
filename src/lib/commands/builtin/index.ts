@@ -1,5 +1,6 @@
 // Every built-in command, registered together.
 import { registerAssistCommands } from './assist';
+import { registerBackstageCommands } from './backstage';
 import { registerClipboardCommands } from './clipboard';
 import { registerContextualCommands } from './contextual';
 import { registerEditCommands } from './edit';
@@ -24,6 +25,7 @@ export function registerAllBuiltins(): () => void {
     registerViewCommands(),
     registerAssistCommands(),
     registerHelpCommands(),
+    registerBackstageCommands(),
     registerContextualCommands(),
     registerLaterCommands(),
     registerStatusCommands(),

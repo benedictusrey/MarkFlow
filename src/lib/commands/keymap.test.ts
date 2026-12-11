@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { register, setContextProvider } from './registry';
-import { bindKeys, effectiveKeys, findConflicts, formatKeys, parseCount, setKeyOverrides } from './keymap';
+import { bindKeys, chordFromEvent, conflictsFor, effectiveKeys, findConflicts, formatKeys, parseCount, setKeyOverrides } from './keymap';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -203,5 +203,36 @@ describe('key dispatch cost', () => {
     for (const key of 'hello world') press(document.body, { key });
     expect(parseCount()).toBe(built);
     off();
+  });
+});
+
+describe('chordFromEvent', () => {
+  const ev = (init: KeyboardEventInit) => new KeyboardEvent('keydown', init);
+
+  it('writes the chord in the registry form: Ctrl is Mod on Windows, letters are lowercase', () => {
+    expect(chordFromEvent(ev({ key: 's', code: 'KeyS', ctrlKey: true }), 'win')).toBe('Mod-s');
+    expect(chordFromEvent(ev({ key: 'S', code: 'KeyS', ctrlKey: true, shiftKey: true }), 'win')).toBe('Mod-Shift-s');
+    expect(chordFromEvent(ev({ key: 'ß', code: 'KeyK', ctrlKey: true, altKey: true }), 'win')).toBe('Mod-Alt-k');
+    expect(chordFromEvent(ev({ key: 'F5', code: 'F5' }), 'win')).toBe('f5');
+    expect(chordFromEvent(ev({ key: ',', code: 'Comma', ctrlKey: true }), 'win')).toBe('Mod-,');
+    expect(chordFromEvent(ev({ key: 'k', code: 'KeyK', metaKey: true }), 'mac')).toBe('Mod-k');
+  });
+
+  it('waits for a real key: a modifier alone, or a plain letter with no modifier, is not a shortcut', () => {
+    expect(chordFromEvent(ev({ key: 'Control', code: 'ControlLeft', ctrlKey: true }), 'win')).toBeNull();
+    expect(chordFromEvent(ev({ key: 'a', code: 'KeyA' }), 'win')).toBeNull();
+    expect(chordFromEvent(ev({ key: 'A', code: 'KeyA', shiftKey: true }), 'win')).toBeNull();
+  });
+});
+
+describe('conflictsFor', () => {
+  it('names the other commands that already use a chord', () => {
+    cmd('t.one', ['Mod-k']);
+    cmd('t.two', ['Mod-Shift-k']);
+    cmd('t.three');
+    expect(conflictsFor('Mod-k', 't.three')).toEqual(['t.one']);
+    expect(conflictsFor('Mod-k', 't.one')).toEqual([]);
+    expect(conflictsFor('mod-K', 't.three')).toEqual(['t.one']);
+    expect(conflictsFor('Mod-j', 't.three')).toEqual([]);
   });
 });

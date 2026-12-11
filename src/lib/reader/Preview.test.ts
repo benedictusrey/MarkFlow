@@ -31,6 +31,7 @@ vi.mock('@tauri-apps/api/core', async (orig) => ({
 
 import Preview, { forgetRender } from './Preview.svelte';
 import { documents } from '../state/documents.svelte';
+import { defaultSettings, settings } from '../state/settings.svelte';
 import type { RenderOut } from '../ipc/api';
 
 const out = (html: string, extra: Partial<RenderOut> = {}): RenderOut => ({ html, headings: [], hasMath: false, hasMermaid: false, frontMatter: null, ...extra });
@@ -381,5 +382,55 @@ describe('Preview', () => {
     expect(onreveal).not.toHaveBeenCalled();
     (document.querySelector('.large button') as HTMLButtonElement).click();
     expect(onreveal).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Preview remote images', () => {
+  const html = '<p><img src="https://example.com/a.png" alt="A diagram"> and <img src="https://example.com/b.png" alt="Second"></p>';
+  afterEach(() => Object.assign(settings, defaultSettings()));
+
+  it('loads remote images by default', async () => {
+    h.render.mockResolvedValue(out(html));
+    render(Preview, { text: 'x', path: null, docId: 'img1' });
+    await settle();
+    expect(body().querySelectorAll('img')).toHaveLength(2);
+    expect(body().querySelector('.mf-remote-image')).toBeNull();
+  });
+
+  it('shows the alt text and a Load image button instead when the setting is off, and fetches nothing', async () => {
+    settings.preview.remoteImages = false;
+    h.render.mockResolvedValue(out(html));
+    render(Preview, { text: 'x', path: null, docId: 'img2' });
+    await settle();
+    expect(body().querySelectorAll('img')).toHaveLength(0);
+    const holds = [...body().querySelectorAll('.mf-remote-image')];
+    expect(holds.map((n) => n.querySelector('.mf-remote-alt')?.textContent)).toEqual(['A diagram', 'Second']);
+    expect(holds[0]!.querySelector('button')?.textContent).toBe('Load image');
+  });
+
+  it('Load image loads that one image and no other, and it stays loaded when the page is drawn again', async () => {
+    settings.preview.remoteImages = false;
+    h.render.mockImplementation(async (t: string) => out(html + `<p>${t}</p>`));
+    const { rerender } = render(Preview, { text: 'x', path: null, docId: 'img3' });
+    await settle();
+    (body().querySelector('.mf-remote-image button') as HTMLButtonElement).click();
+    expect([...body().querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['https://example.com/a.png']);
+    expect(body().querySelectorAll('.mf-remote-image')).toHaveLength(1);
+    await rerender({ text: 'y', path: null, docId: 'img3' });
+    await new Promise((r) => setTimeout(r, 200));
+    await settle();
+    expect([...body().querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['https://example.com/a.png']);
+    expect(body().querySelectorAll('.mf-remote-image')).toHaveLength(1);
+  });
+
+  it('draws the page again when the setting changes', async () => {
+    h.render.mockResolvedValue(out(html));
+    render(Preview, { text: 'x', path: null, docId: 'img4' });
+    await settle();
+    expect(body().querySelectorAll('img')).toHaveLength(2);
+    settings.preview.remoteImages = false;
+    await new Promise((r) => setTimeout(r, 200));
+    await settle();
+    expect(body().querySelectorAll('.mf-remote-image')).toHaveLength(2);
   });
 });

@@ -30,15 +30,55 @@ function frontMatterCard(fm: FrontMatter): HTMLElement {
   return card;
 }
 
+export interface PrepareOpts {
+  /** Load http and https images (the default). Off: each one becomes a placeholder with a Load image button. */
+  remoteImages?: boolean;
+  /** Remote images the reader chose to load this session. */
+  loaded?: ReadonlySet<string>;
+}
+
+const REMOTE = /^https?:/i;
+
+/** What stands in for a remote image that is not loaded: its alt text and a button that loads that one image. */
+function placeholder(src: string, alt: string): HTMLElement {
+  const hold = document.createElement('span');
+  hold.className = 'mf-remote-image';
+  hold.setAttribute('data-src', src);
+  hold.setAttribute('data-alt', alt);
+  const text = document.createElement('span');
+  text.className = 'mf-remote-alt';
+  text.textContent = alt || t('preview.remoteImage');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'mf-load-image';
+  button.textContent = t('preview.loadImage');
+  hold.append(text, button);
+  return hold;
+}
+
+/** The image a placeholder stands for, as it would have been drawn. */
+export function loadedImage(src: string, alt: string): HTMLImageElement {
+  const img = document.createElement('img');
+  img.setAttribute('src', src);
+  img.setAttribute('alt', alt);
+  img.setAttribute('loading', 'lazy');
+  img.setAttribute('decoding', 'async');
+  return img;
+}
+
 /**
  * Work on the parsed HTML, not the live DOM: an <img> inside a template never loads, so the
  * rewritten address is the only one the webview ever requests.
  */
-export function prepareHtml(out: RenderOut, baseDir: string | null): string {
+export function prepareHtml(out: RenderOut, baseDir: string | null, opts: PrepareOpts = {}): string {
   const tpl = document.createElement('template');
   tpl.innerHTML = out.html;
   for (const img of tpl.content.querySelectorAll('img')) {
     const src = img.getAttribute('src');
+    if (src !== null && opts.remoteImages === false && REMOTE.test(src.trim()) && !opts.loaded?.has(src.trim())) {
+      img.replaceWith(placeholder(src.trim(), img.getAttribute('alt') ?? ''));
+      continue;
+    }
     if (src !== null) {
       const resolved = resolveImageSrc(src, baseDir);
       if (resolved) img.setAttribute('src', resolved);

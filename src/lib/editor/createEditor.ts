@@ -31,7 +31,7 @@ export interface EditorOpts {
   /** From this many characters pushes are debounced instead of immediate. Default 1 MB. */
   debounceFrom?: number;
   /** Maps an image URL from the Markdown to one the webview can load. */
-  resolveImage?: (src: string) => string;
+  resolveImage?: (src: string) => string | null;
 }
 
 export type ChangeListener = (text: string, docId: string) => void;
@@ -210,7 +210,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
         configs(),
         liveStyle({
           largeFile: text.length > (opts.largeFileThreshold ?? LARGE_FILE),
-          resolveImage: (src) => opts.resolveImage?.(src) ?? src,
+          resolveImage: (src) => (opts.resolveImage ? opts.resolveImage(src) : src),
         }),
       ],
     });

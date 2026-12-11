@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { setKeyOverrides } from '../commands/keymap';
 
 export type RibbonMode = 'classic' | 'simplified' | 'autoHide';
 export type Autosave = 'off' | 'afterDelay' | 'onFocusChange';
@@ -25,8 +26,10 @@ export interface Settings {
   ui: { ribbonMode: RibbonMode; /** Quick Access Toolbar: command ids, in order. */ qat: string[]; /** One-time hints already shown. */ hintsSeen: string[] };
   files: { autosave: Autosave };
   suggestions: { intensity: Intensity; spelling: boolean };
-  preview: { font: PreviewFont };
+  preview: { font: PreviewFont; /** Load http and https images in the preview and the editor. */ remoteImages: boolean };
   appearance: { /** Mica backdrop behind the title bar on Windows 11. */ mica: boolean; /** Show the Snap Layouts flyout when resting on the maximise button. */ snapHover: boolean };
+  /** Shortcuts the user changed: command id to its chords; an empty list means no shortcut. */
+  keys: { overrides: Record<string, string[]> };
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -39,14 +42,17 @@ export function defaultSettings(): Settings {
     ui: { ribbonMode: 'classic', qat: ['file.save', 'edit.undo', 'edit.redo'], hintsSeen: [] },
     files: { autosave: 'off' },
     suggestions: { intensity: 'quiet', spelling: true },
-    preview: { font: 'sans' },
+    preview: { font: 'sans', remoteImages: true },
     appearance: { mica: true, snapHover: true },
+    keys: { overrides: {} },
   };
 }
 
 export const settings: Settings = $state(defaultSettings());
 
 function replace(next: Settings) {
+  // The shortcuts take effect as soon as the settings are known, wherever they came from.
+  setKeyOverrides(next.keys?.overrides ?? {});
   Object.assign(settings, next);
 }
 
