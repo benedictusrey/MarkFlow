@@ -19,6 +19,7 @@
 
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
   --scrim: rgb(4 8 16 / 0.55);
+  --selection: rgb(109 139 255 / 0.32);
 }
 
 [data-theme='dawn'] {
@@ -39,6 +40,7 @@
 
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
   --scrim: rgb(16 24 40 / 0.32);
+  --selection: rgb(58 91 217 / 0.24);
 }
 
 :root {
@@ -63,6 +65,8 @@
   /* Typography: UI scale */
   --font-ui: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  --font-writing: 'iA Writer Quattro', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-code: 'JetBrains Mono', var(--font-mono);
   --text-xs: 11px;
   --text-sm: 12px;
   --text-base: 13px;

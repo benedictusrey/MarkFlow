@@ -1,1 +1,213 @@
-export {};
+// The one CodeMirror view for the app. Each document keeps its own EditorState (so undo history is per
+// document); switching tabs swaps the state in. The editor is the source of truth while typing.
+import { history, historyKeymap, standardKeymap } from '@codemirror/commands';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { Annotation, Compartment, EditorState, type Extension } from '@codemirror/state';
+import { drawSelection, EditorView, keymap, lineNumbers } from '@codemirror/view';
+import { liveStyle, refreshImages } from './liveStyle';
+import { editorTheme } from './theme';
+
+export interface EditorOpts {
+  /** Id of the first document; used to key its state. */
+  docId?: string;
+  /** Accessible name of the text area. */
+  label?: string;
+  lineNumbers?: boolean;
+  wordWrap?: boolean;
+  /** Documents longer than this (characters) get large-file mode. Default 5 MB. */
+  largeFileThreshold?: number;
+  /** Maps an image URL from the Markdown to one the webview can load. */
+  resolveImage?: (src: string) => string;
+}
+
+export type ChangeListener = (text: string, docId: string) => void;
+
+export interface EditorHandle {
+  readonly view: EditorView;
+  /** Id of the document currently shown. */
+  readonly docId: string;
+  getText(): string;
+  /** Replace the shown document's text from outside (reload, revert, recovery): one undo step, caret kept. */
+  setText(text: string): void;
+  /** Show another document, keeping each document's undo history, caret and scroll position. */
+  setDocument(id: string, text: string): void;
+  /** Forget a closed document's state. */
+  dropDocument(id: string): void;
+  /** Called after the user's own edits; never for `setText` / `setDocument`. Returns an unsubscribe function. */
+  onChange(cb: ChangeListener): () => void;
+  setOptions(next: Pick<EditorOpts, 'lineNumbers' | 'wordWrap'>): void;
+  /** Look at image lines again (the document moved folder, or the asset scope just opened). */
+  refreshImages(): void;
+  focus(): void;
+  destroy(): void;
+}
+
+/** From this size the editor hands its text to the store after a pause instead of on every keystroke. */
+export const DEBOUNCE_FROM = 1_000_000;
+export const DEBOUNCE_MS = 150;
+const LARGE_FILE = 5_000_000;
+
+/** Marks transactions that come from the store, so they are not echoed back to it. */
+const fromStore = Annotation.define<boolean>();
+
+/** The smallest single change that turns `a` into `b` (common prefix and suffix removed). */
+export function minimalChange(a: string, b: string): { from: number; to: number; insert: string } {
+  const max = Math.min(a.length, b.length);
+  let start = 0;
+  while (start < max && a.charCodeAt(start) === b.charCodeAt(start)) start++;
+  if (start > 0 && isHighSurrogate(a.charCodeAt(start - 1))) start--;
+  let end = 0;
+  while (end < max - start && a.charCodeAt(a.length - 1 - end) === b.charCodeAt(b.length - 1 - end)) end++;
+  if (end > 0 && isLowSurrogate(a.charCodeAt(a.length - end))) end--;
+  return { from: start, to: a.length - end, insert: b.slice(start, b.length - end) };
+}
+const isHighSurrogate = (c: number) => c >= 0xd800 && c < 0xdc00;
+const isLowSurrogate = (c: number) => c >= 0xdc00 && c < 0xe000;
+
+export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts = {}): EditorHandle {
+  const options = { lineNumbers: false, wordWrap: true, ...opts };
+  const numbers = new Compartment();
+  const wrap = new Compartment();
+  const configs = (): Extension[] => [numbers.of(options.lineNumbers ? lineNumbers() : []), wrap.of(options.wordWrap ? EditorView.lineWrapping : [])];
+
+  const states = new Map<string, EditorState>();
+  const scrolls = new Map<string, number>();
+  const configVersion = new Map<string, number>();
+  const listeners = new Set<ChangeListener>();
+  let version = 0;
+  let currentId = opts.docId ?? '';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timerId = '';
+
+  const closing = new Set<string>();
+  const forget = (id: string) => {
+    states.delete(id);
+    scrolls.delete(id);
+    configVersion.delete(id);
+  };
+  const emit = (id: string, text: string) => listeners.forEach((cb) => cb(text, id));
+  const flush = () => {
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    timer = undefined;
+    const st = timerId === currentId ? view.state : states.get(timerId);
+    if (st) emit(timerId, st.doc.toString());
+  };
+
+  const common: Extension[] = [
+    history(),
+    // Deliberately small: movement, deletion and history only, so every app shortcut reaches the app.
+    keymap.of([...standardKeymap, ...historyKeymap]),
+    drawSelection(),
+    markdown({ base: markdownLanguage, addKeymap: false }),
+    editorTheme,
+    EditorView.contentAttributes.of({
+      'aria-label': opts.label ?? '',
+      spellcheck: 'false',
+      autocorrect: 'off',
+      autocapitalize: 'off',
+    }),
+    EditorView.updateListener.of((u) => {
+      if (!u.docChanged || u.transactions.every((tr) => tr.annotation(fromStore))) return;
+      if (u.state.doc.length >= DEBOUNCE_FROM) {
+        clearTimeout(timer);
+        timerId = currentId;
+        timer = setTimeout(flush, DEBOUNCE_MS);
+      } else {
+        clearTimeout(timer);
+        timer = undefined;
+        emit(currentId, u.state.doc.toString());
+      }
+    }),
+  ];
+
+  const makeState = (text: string): EditorState =>
+    EditorState.create({
+      doc: text,
+      extensions: [
+        common,
+        configs(),
+        liveStyle({
+          largeFile: text.length > (opts.largeFileThreshold ?? LARGE_FILE),
+          resolveImage: (src) => opts.resolveImage?.(src) ?? src,
+        }),
+      ],
+    });
+
+  const first = makeState(doc);
+  states.set(currentId, first);
+  configVersion.set(currentId, version);
+  const view = new EditorView({ state: first, parent });
+
+  const external = (state: EditorState, text: string) => {
+    const old = state.doc.toString();
+    if (old === text) return state;
+    return state.update({ changes: minimalChange(old, text), userEvent: 'external', annotations: fromStore.of(true) }).state;
+  };
+
+  const applyOptions = () => {
+    view.dispatch({
+      effects: [numbers.reconfigure(options.lineNumbers ? lineNumbers() : []), wrap.reconfigure(options.wordWrap ? EditorView.lineWrapping : [])],
+    });
+    configVersion.set(currentId, version);
+  };
+
+  return {
+    view,
+    get docId() {
+      return currentId;
+    },
+    getText: () => view.state.doc.toString(),
+    setText(text) {
+      clearTimeout(timer);
+      timer = undefined;
+      const old = view.state.doc.toString();
+      if (old === text) return;
+      view.dispatch({ changes: minimalChange(old, text), userEvent: 'external', annotations: fromStore.of(true) });
+    },
+    setDocument(id, text) {
+      if (id === currentId) return this.setText(text);
+      flush();
+      if (closing.delete(currentId)) forget(currentId);
+      else {
+        states.set(currentId, view.state);
+        scrolls.set(currentId, view.scrollDOM.scrollTop);
+      }
+      const known = states.get(id);
+      const state = known ? external(known, text) : makeState(text);
+      currentId = id;
+      view.setState(state);
+      if ((configVersion.get(id) ?? -1) !== version) applyOptions();
+      else configVersion.set(id, version);
+      view.scrollDOM.scrollTop = scrolls.get(id) ?? 0;
+    },
+    dropDocument(id) {
+      // The shown document goes as soon as another one takes its place.
+      if (id === currentId) closing.add(id);
+      else forget(id);
+    },
+    onChange(cb) {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    setOptions(next) {
+      let changed = false;
+      for (const k of ['lineNumbers', 'wordWrap'] as const) {
+        if (next[k] !== undefined && next[k] !== options[k]) {
+          options[k] = next[k];
+          changed = true;
+        }
+      }
+      if (!changed) return;
+      version++;
+      applyOptions();
+    },
+    refreshImages: () => view.dispatch({ effects: refreshImages }),
+    focus: () => view.focus(),
+    destroy() {
+      clearTimeout(timer);
+      listeners.clear();
+      view.destroy();
+    },
+  };
+}

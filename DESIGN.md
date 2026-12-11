@@ -29,7 +29,7 @@ surface is where care shows.
 | Preview body | Sans (system) or Serif (Source Serif 4, OFL, bundled variable) | 17 px, 1.7, 68ch |
 
 Live-styled heading sizes in the editor: H1 1.75em, H2 1.45em, H3 1.25em, H4 1.1em, H5 and H6 1em; weight 650.
-Fonts total under 700 KB. Until the fonts are bundled, the editor uses the UI font token.
+Fonts total under 700 KB. The editor uses `--font-writing` and `--font-code` (latin woff2 subsets from @fontsource, declared in `src/styles/fonts.css`); the selection colour is `--selection`.
 
 ## Spacing and shape
 

@@ -9,11 +9,11 @@ describe('boot', () => {
   });
 
   it('focuses the document area on load', async () => {
-    // The document surface is a textarea (implicit textbox role) labelled "Document".
+    // The document surface is CodeMirror's content element (a textbox) labelled "Document".
     const focused = await browser.execute(() => {
       const el = document.activeElement;
-      return el ? `${el.tagName.toLowerCase()}:${el.getAttribute('aria-label')}` : null;
+      return el ? `${el.tagName.toLowerCase()}.${el.classList.contains('cm-content') ? 'cm-content' : '?'}:${el.getAttribute('aria-label')}` : null;
     });
-    expect(focused).toBe('textarea:Document');
+    expect(focused).toBe('div.cm-content:Document');
   });
 });

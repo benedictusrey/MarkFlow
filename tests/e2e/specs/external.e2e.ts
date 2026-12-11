@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browser, $, expect } from '@wdio/globals';
-import { wipeRecovery } from '../helpers';
+import { docArea, docText, typeInDoc, wipeRecovery } from '../helpers';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const application = path.join(root, 'src-tauri', 'target', 'debug', 'markflow.exe');
@@ -13,13 +13,11 @@ const dialogFile = process.env.MARKFLOW_TEST_DIALOG!;
 let dir: string;
 let file: string;
 
-const area = () => $('textarea[aria-label="Document"]');
-
 async function launchWith(open: string) {
   fs.writeFileSync(dialogFile, JSON.stringify([[open]]));
   wipeRecovery();
   await browser.reloadSession({ 'tauri:options': { application } } as WebdriverIO.Capabilities);
-  await area().waitForExist();
+  await docArea().waitForExist();
   await browser.keys(['Control', 'o']);
   await browser.releaseActions();
   await expect($('[role="tab"][aria-selected="true"]')).toHaveText(path.basename(open));
@@ -38,31 +36,29 @@ describe('changes made to an open file by another program', () => {
   it('a clean document reloads and says so', async () => {
     await launchWith(file);
     fs.writeFileSync(file, '# Rewritten elsewhere\n\nNew body.\n');
-    await browser.waitUntil(async () => (await area().getValue()).includes('Rewritten elsewhere'), { timeoutMsg: 'the textarea never showed the new content' });
+    await browser.waitUntil(async () => (await docText()).includes('Rewritten elsewhere'), { timeoutMsg: 'the editor never showed the new content' });
     await expect($('[role="status"]')).toHaveText(expect.stringContaining('Reloaded notes.md from disk'));
     await expect($('.tab.active')).toHaveAttribute('data-dirty', 'false');
   });
 
   it('a document with unsaved edits shows the conflict bar; Keep mine keeps the text', async () => {
     await launchWith(file);
-    await area().click();
-    await area().addValue('my edit ');
+    await typeInDoc('my edit ');
     fs.writeFileSync(file, 'someone else wrote this\n');
     const bar = await $('[role="alert"]');
     await bar.waitForExist({ timeoutMsg: 'no conflict bar' });
     await expect(bar).toHaveText(expect.stringContaining('notes.md changed on disk.'));
     for (const label of ['Keep mine', 'Load from disk', 'Compare']) await expect(bar.$(`button=${label}`)).toExist();
-    expect(await area().getValue()).toContain('my edit');
+    expect(await docText()).toContain('my edit');
     await bar.$('button=Keep mine').click();
     await expect($('[role="alert"]')).not.toExist();
-    expect(await area().getValue()).toContain('my edit');
+    expect(await docText()).toContain('my edit');
     await expect($('.tab.active')).toHaveAttribute('data-dirty', 'true');
   });
 
   it('Compare shows the differences and Load from disk replaces the text', async () => {
     await launchWith(file);
-    await area().click();
-    await area().addValue('my edit ');
+    await typeInDoc('my edit ');
     fs.writeFileSync(file, 'someone else wrote this\n');
     const bar = await $('[role="alert"]');
     await bar.waitForExist();
@@ -72,7 +68,7 @@ describe('changes made to an open file by another program', () => {
     await expect(dialog).toHaveText(expect.stringContaining('someone else wrote this'));
     await dialog.$('button=Load from disk').click();
     await expect($('[role="dialog"]')).not.toExist();
-    await browser.waitUntil(async () => (await area().getValue()) === 'someone else wrote this\n');
+    await browser.waitUntil(async () => (await docText()).trim() === 'someone else wrote this');
     await expect($('.tab.active')).toHaveAttribute('data-dirty', 'false');
   });
 

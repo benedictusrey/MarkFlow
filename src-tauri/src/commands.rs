@@ -104,6 +104,23 @@ pub fn paths_from_args<I: IntoIterator<Item = String>>(args: I, cwd: Option<&std
         .collect()
 }
 
+/// Opens the asset protocol to a folder (and below) so the editor can preview the images next to a document.
+/// The static scope in tauri.conf.json is empty; folders are added here as documents become active.
+pub fn check_asset_dir(dir: &std::path::Path) -> Result<(), String> {
+    if dir.is_absolute() && dir.is_dir() {
+        Ok(())
+    } else {
+        Err("Not an existing absolute folder.".into())
+    }
+}
+
+#[tauri::command]
+pub fn asset_allow_dir(app: tauri::AppHandle, dir: PathBuf) -> Result<(), String> {
+    use tauri::Manager;
+    check_asset_dir(&dir)?;
+    app.asset_protocol_scope().allow_directory(dir, true).map_err(|e| e.to_string())
+}
+
 /// Files named on the command line when the app was launched.
 #[tauri::command]
 pub fn startup_paths() -> Vec<String> {
@@ -113,6 +130,17 @@ pub fn startup_paths() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asset_dir_must_be_an_existing_absolute_folder() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(check_asset_dir(d.path()).is_ok());
+        assert!(check_asset_dir(&d.path().join("missing")).is_err());
+        assert!(check_asset_dir(std::path::Path::new("relative")).is_err());
+        let f = d.path().join("f.txt");
+        std::fs::write(&f, "x").unwrap();
+        assert!(check_asset_dir(&f).is_err());
+    }
 
     #[test]
     fn args_skip_flags_and_resolve_relative_paths() {
