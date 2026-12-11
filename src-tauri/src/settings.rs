@@ -1,1 +1,324 @@
-//! Placeholder module, filled in by a later task.
+//! Persisted user settings: raw JSON on disk (unknown keys preserved), typed view on top.
+use crate::error::SettingsError;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::path::Path;
+
+pub const CURRENT_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub version: u32,
+    pub theme: ThemeSettings,
+    pub editor: EditorSettings,
+    pub ui: UiSettings,
+    pub files: FileSettings,
+    pub suggestions: SuggestionSettings,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ThemeSettings {
+    pub id: String,
+    pub follow_system: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EditorSettings {
+    pub font_size: f64,
+    pub line_height: f64,
+    pub readable_width: bool,
+    pub word_wrap: bool,
+    pub line_numbers: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UiSettings {
+    pub ribbon_mode: RibbonMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FileSettings {
+    pub autosave: Autosave,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SuggestionSettings {
+    pub intensity: Intensity,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RibbonMode {
+    Classic,
+    Simplified,
+    AutoHide,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Autosave {
+    Off,
+    AfterDelay,
+    OnFocusChange,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Intensity {
+    Off,
+    Quiet,
+    Helpful,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            version: CURRENT_VERSION,
+            theme: ThemeSettings::default(),
+            editor: EditorSettings::default(),
+            ui: UiSettings::default(),
+            files: FileSettings::default(),
+            suggestions: SuggestionSettings::default(),
+        }
+    }
+}
+impl Default for ThemeSettings {
+    fn default() -> Self {
+        Self { id: "dusk".into(), follow_system: true }
+    }
+}
+impl Default for EditorSettings {
+    fn default() -> Self {
+        Self { font_size: 16.0, line_height: 1.65, readable_width: true, word_wrap: true, line_numbers: false }
+    }
+}
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self { ribbon_mode: RibbonMode::Classic }
+    }
+}
+impl Default for FileSettings {
+    fn default() -> Self {
+        Self { autosave: Autosave::Off }
+    }
+}
+impl Default for SuggestionSettings {
+    fn default() -> Self {
+        Self { intensity: Intensity::Quiet }
+    }
+}
+
+/// Recursively merge `patch` into `base`. Objects merge, arrays/scalars replace, `null` removes the key.
+pub fn deep_merge(base: &mut Value, patch: &Value) {
+    match (base, patch) {
+        (Value::Object(b), Value::Object(p)) => {
+            for (k, v) in p {
+                if v.is_null() {
+                    b.remove(k);
+                } else if let Some(slot) = b.get_mut(k) {
+                    deep_merge(slot, v);
+                } else {
+                    b.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        (b, p) => *b = p.clone(),
+    }
+}
+
+/// Upgrade a raw settings value to the current version. Returns true when it changed.
+pub fn migrate(raw: &mut Value) -> bool {
+    let Some(obj) = raw.as_object_mut() else { return false };
+    let version = obj.get("version").and_then(Value::as_u64).unwrap_or(0);
+    if version >= CURRENT_VERSION as u64 {
+        return false;
+    }
+    if version == 0 {
+        if let Some(Value::String(id)) = obj.get("theme").cloned() {
+            obj.insert("theme".into(), serde_json::json!({ "id": id, "followSystem": false }));
+        }
+    }
+    obj.insert("version".into(), Value::from(CURRENT_VERSION));
+    true
+}
+
+fn defaults_value() -> Value {
+    serde_json::to_value(Settings::default()).expect("defaults serialize")
+}
+
+/// Typed settings: the raw value deep-merged over the defaults. Invalid values fall back to defaults.
+pub fn typed(raw: &Value) -> Settings {
+    let mut merged = defaults_value();
+    deep_merge(&mut merged, raw);
+    serde_json::from_value(merged).unwrap_or_default()
+}
+
+fn path_of(dir: &Path) -> std::path::PathBuf {
+    dir.join("settings.json")
+}
+
+fn write_atomic(dir: &Path, raw: &Value) -> Result<(), SettingsError> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join("settings.json.tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(serde_json::to_string_pretty(raw)?.as_bytes())?;
+    f.flush()?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path_of(dir))?;
+    Ok(())
+}
+
+/// Load the raw stored value: handles missing file, corrupt JSON (backed up) and migration.
+fn load_raw(dir: &Path) -> Result<Value, SettingsError> {
+    let path = path_of(dir);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let raw = defaults_value();
+            write_atomic(dir, &raw)?;
+            return Ok(raw);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    match serde_json::from_str::<Value>(&text) {
+        Ok(mut raw) if raw.is_object() => {
+            if migrate(&mut raw) {
+                write_atomic(dir, &raw)?;
+            }
+            Ok(raw)
+        }
+        _ => {
+            let bad = dir.join("settings.bad.json");
+            let _ = std::fs::remove_file(&bad);
+            std::fs::rename(&path, &bad)?;
+            let raw = defaults_value();
+            write_atomic(dir, &raw)?;
+            Ok(raw)
+        }
+    }
+}
+
+pub fn load(dir: &Path) -> Result<Settings, SettingsError> {
+    Ok(typed(&load_raw(dir)?))
+}
+
+pub fn set(dir: &Path, patch: Value) -> Result<Settings, SettingsError> {
+    let mut raw = load_raw(dir)?;
+    deep_merge(&mut raw, &patch);
+    write_atomic(dir, &raw)?;
+    Ok(typed(&raw))
+}
+
+pub struct SettingsState {
+    pub dir: std::path::PathBuf,
+    pub lock: std::sync::Mutex<()>,
+}
+
+#[tauri::command]
+pub fn settings_get(state: tauri::State<'_, SettingsState>) -> Result<Settings, SettingsError> {
+    let _g = state.lock.lock().map_err(|_| SettingsError::State("settings lock poisoned".into()))?;
+    load(&state.dir)
+}
+
+#[tauri::command]
+pub fn settings_set(state: tauri::State<'_, SettingsState>, patch: Value) -> Result<Settings, SettingsError> {
+    let _g = state.lock.lock().map_err(|_| SettingsError::State("settings lock poisoned".into()))?;
+    set(&state.dir, patch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn write(dir: &Path, v: &str) {
+        std::fs::write(dir.join("settings.json"), v).unwrap();
+    }
+    fn read(dir: &Path) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn missing_file_yields_defaults() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(load(d.path()).unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn corrupt_json_is_backed_up_and_defaults_load() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), "{ not json");
+        assert_eq!(load(d.path()).unwrap(), Settings::default());
+        assert_eq!(std::fs::read_to_string(d.path().join("settings.bad.json")).unwrap(), "{ not json");
+        assert_eq!(read(d.path())["version"], 1);
+    }
+
+    #[test]
+    fn corrupt_backup_overwrites_older_backup() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("settings.bad.json"), "old").unwrap();
+        write(d.path(), "garbage");
+        load(d.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(d.path().join("settings.bad.json")).unwrap(), "garbage");
+    }
+
+    #[test]
+    fn version_0_migrates_to_1_and_is_written_back() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), r#"{"theme":"dawn","extra":true}"#);
+        let s = load(d.path()).unwrap();
+        assert_eq!(s.version, 1);
+        assert_eq!(s.theme.id, "dawn");
+        assert!(!s.theme.follow_system);
+        let on_disk = read(d.path());
+        assert_eq!(on_disk["version"], 1);
+        assert_eq!(on_disk["theme"], json!({"id":"dawn","followSystem":false}));
+        assert_eq!(on_disk["extra"], true);
+    }
+
+    #[test]
+    fn patch_merges_deeply() {
+        let d = tempfile::tempdir().unwrap();
+        let s = set(d.path(), json!({"editor":{"fontSize":20}})).unwrap();
+        assert_eq!(s.editor.font_size, 20.0);
+        assert_eq!(s.editor.line_height, 1.65);
+        assert_eq!(s.theme, ThemeSettings::default());
+        assert_eq!(load(d.path()).unwrap().editor.font_size, 20.0);
+    }
+
+    #[test]
+    fn unknown_keys_preserved_at_depth() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), r#"{"version":1,"top":1,"editor":{"future":{"a":[1,2]},"fontSize":18}}"#);
+        set(d.path(), json!({"editor":{"lineNumbers":true}})).unwrap();
+        let raw = read(d.path());
+        assert_eq!(raw["top"], 1);
+        assert_eq!(raw["editor"]["future"], json!({"a":[1,2]}));
+        assert_eq!(raw["editor"]["fontSize"], 18);
+        assert_eq!(raw["editor"]["lineNumbers"], true);
+    }
+
+    #[test]
+    fn null_in_patch_resets_to_default() {
+        let d = tempfile::tempdir().unwrap();
+        set(d.path(), json!({"editor":{"fontSize":30}})).unwrap();
+        let s = set(d.path(), json!({"editor":{"fontSize":null}})).unwrap();
+        assert_eq!(s.editor.font_size, 16.0);
+        assert!(read(d.path())["editor"].get("fontSize").is_none());
+    }
+
+    #[test]
+    fn invalid_values_fall_back_to_defaults() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), r#"{"version":1,"ui":{"ribbonMode":"bogus"}}"#);
+        assert_eq!(load(d.path()).unwrap(), Settings::default());
+    }
+}
