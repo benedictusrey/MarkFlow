@@ -1,6 +1,7 @@
 import { Text } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
 import { hygieneSource } from './hygiene';
+import cases from './trailing-cases.json';
 import type { Diagnostic } from './types';
 
 const run = async (text: string, only?: string): Promise<Diagnostic[]> => {
@@ -42,13 +43,12 @@ describe('trailing spaces', () => {
       expect(await flagged('last line   \n')).toEqual(['   ']);
     });
     it('before a block start: heading, list item, fence, quote, rule, table', async () => {
-      for (const next of ['# Heading', '## Heading', '- item', '1. item', '```js', '> quote', '---', '***', '| a | b |', '|---|---|']) {
+      for (const next of ['# Heading', '## Heading', '- item', '1. item', '```js', '> quote', '---', '***']) {
         expect(await flagged(`text  \n${next}\n`), next).toEqual(['  ']);
       }
     });
-    it('on a heading, a rule or a table row (they hold no hard break)', async () => {
+    it('on a heading or a rule (they hold no hard break)', async () => {
       expect(await flagged('# Heading  \ntext\n')).toEqual(['  ']);
-      expect(await flagged('| a | b |  \n|---|---|\n')).toEqual(['  ']);
     });
     it('a single trailing space, or trailing tabs, even before a continuation line', async () => {
       expect(await flagged('one \ntwo\n')).toEqual([' ']);
@@ -101,5 +101,22 @@ describe('syntax GitHub does not render', () => {
     for (const text of ['`==x==`', '$a^2^$', '~~gone~~', 'see[^1] and [^2]', 'a == b == c', '```\n==x==\n```', 'a = b']) {
       expect(await run(text, rule), text).toEqual([]);
     }
+  });
+});
+
+// The same table drives the Rust render test (src-tauri/src/render/markdown.rs): whenever the rule flags, the page
+// is identical without the whitespace there; whenever the page would change, the rule leaves it alone.
+
+/** Apply the first fix of each diagnostic to the string (the editor does it as one transaction). */
+function applyFixes(text: string, found: Diagnostic[]): string {
+  const edits = found.flatMap((d) => d.fixes[0]?.changes ?? []).sort((a, b) => b.from - a.from);
+  return edits.reduce((out, c) => out.slice(0, c.from) + c.insert + out.slice(c.to), text);
+}
+
+describe('only whitespace whose removal keeps the render is flagged', () => {
+  it.each(cases)('$name', async (c) => {
+    const found = await run(c.text, TRAILING);
+    expect(found.length > 0, JSON.stringify(c.text)).toBe(c.flag);
+    expect(applyFixes(c.text, found)).toBe(c.flag ? c.stripped : c.text);
   });
 });

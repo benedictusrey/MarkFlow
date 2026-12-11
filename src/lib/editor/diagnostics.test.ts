@@ -7,7 +7,7 @@ import { hygieneSource } from '../suggest/hygiene';
 import { registerDiagnosticSource } from '../suggest/sources';
 import { defaultSettings, settings } from '../state/settings.svelte';
 import type { Diagnostic } from '../suggest/types';
-import { applyAll, applyFix, canOpenQuickFix, diagnosticAt, diagnosticList, fixableCount, forgetSnapshots, ignoreOnce, mapFix, walkDiagnostics } from './diagnostics';
+import { applyAll, applyFix, canOpenQuickFix, diagnosticAt, diagnosticList, fixableCount, forgetSnapshots, ignoreOnce, mapFix, retainedHistory, walkDiagnostics } from './diagnostics';
 import { ChangeSet } from '@codemirror/state';
 import { createEditor, type EditorHandle } from './createEditor';
 
@@ -666,5 +666,34 @@ describe('fixes follow the text, each edit on its own (minor 7)', () => {
       expect(mapFix(fix, set('0123456789ABCDEF', [{ from: 4, insert: 'q' }]))).not.toBeNull();
       expect(mapFix(fix, set('0123456789ABCDEF', [{ from: 0, to: 2 }]))!.changes[0]).toEqual({ from: 0, to: 2, insert: 'x' });
     });
+  });
+});
+
+describe('history kept for fixes stays bounded', () => {
+  it('a diagnostic that lives through 1000 edits holds on to a few steps only, and its fix still lands right', async () => {
+    const off = registerDiagnosticSource({
+      id: 'two',
+      kind: 'hygiene',
+      run: (doc): Diagnostic[] => {
+        const text = doc.toString();
+        const a = text.indexOf('AAA');
+        const c = text.indexOf('CCC');
+        return a < 0 || c < 0
+          ? []
+          : [{ from: a, to: a + 3, kind: 'hygiene', rule: 'test.two', message: 'Two places', fixes: [{ label: 'Both', safe: true, changes: [{ from: a, to: a + 3, insert: 'X' }, { from: c, to: c + 3, insert: 'Y' }] }] }];
+      },
+    });
+    try {
+      const { view } = make('AAA bbb CCC\n\nend\n');
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      await ms(450);
+      expect(diagnosticList(view.state).some((d) => d.rule === 'test.two')).toBe(true);
+      for (let i = 0; i < 1000; i++) view.dispatch({ changes: { from: view.state.doc.length, insert: 'x' } });
+      expect(retainedHistory(view.state)).toBeLessThanOrEqual(64);
+      expect(applyFix(view, diagnosticList(view.state).find((d) => d.rule === 'test.two')!.id)).toBe(true);
+      expect(view.state.doc.toString().startsWith('X bbb Y\n\nend\n')).toBe(true);
+    } finally {
+      off();
+    }
   });
 });

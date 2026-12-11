@@ -28,12 +28,14 @@ class Link {
   constructor(readonly changes: ChangeSet) {}
 }
 
-/** What the decoration of a diagnostic carries: the diagnostic, where in the history it was added, and its fixes moved up to `upTo`. */
+/** What the decoration of a diagnostic carries: the diagnostic and its fixes, moved through the history up to `upTo`. */
 interface Entry {
   shown: Shown;
-  at: Link;
   memo: { upTo: Link; fixes: Fix[] };
 }
+
+/** After this many changes the fixes of every diagnostic are brought up to date, so old history can be let go. */
+const COMPACT_EVERY = 64;
 
 /**
  * A fix moved through a change, each of its edits on its own (a fix may edit in several places; a uniform shift
@@ -87,6 +89,8 @@ interface DiagState {
   bulb: number | null;
   /** The newest step of the document's history. */
   tail: Link;
+  /** Changes since the fixes were last brought up to date. */
+  since: number;
 }
 
 const addDiagnostics = StateEffect.define<Shown[]>();
@@ -99,7 +103,7 @@ const valueOf = (deco: Decoration): Shown => entryOf(deco).shown;
 let nextId = 1;
 
 const markFor = (d: Shown, at: Link): Decoration => {
-  const entry: Entry = { shown: d, at, memo: { upTo: at, fixes: d.fixes } };
+  const entry: Entry = { shown: d, memo: { upTo: at, fixes: d.fixes } };
   return Decoration.mark({ class: `mf-diag mf-diag-${d.kind}`, attributes: { title: d.message }, entry });
 };
 
@@ -116,16 +120,22 @@ function dropTouched<V extends RangeValue | Decoration>(set: RangeSet<V>, change
 }
 
 const diagField = StateField.define<DiagState>({
-  create: () => ({ set: Decoration.none, once: RangeSet.empty, bulb: null, tail: new Link(ChangeSet.empty(0)) }),
+  create: () => ({ set: Decoration.none, once: RangeSet.empty, bulb: null, tail: new Link(ChangeSet.empty(0)), since: 0 }),
   update(value, tr) {
-    let { set, once, bulb, tail } = value;
+    let { set, once, bulb, tail, since } = value;
     if (tr.docChanged) {
       const link = new Link(tr.changes);
       tail.next = link;
       tail = link;
+      since++;
       if (set.size) set = dropTouched(set.map(tr.changes), tr.changes);
       if (once.size) once = dropTouched(once.map(tr.changes), tr.changes);
       if (bulb !== null) bulb = tr.changes.mapPos(bulb, -1);
+      if (since >= COMPACT_EVERY) {
+        // Each diagnostic holds the history from where its fixes were last moved to; moving them now lets the rest go.
+        for (const it = set.iter(); it.value; it.next()) fixesNow(entryOf(it.value), tail);
+        since = 0;
+      }
     }
     for (const e of tr.effects) {
       if (e.is(addDiagnostics)) {
@@ -140,14 +150,14 @@ const diagField = StateField.define<DiagState>({
       } else if (e.is(setBulb)) bulb = e.value;
     }
     if (set === value.set && once === value.once && bulb === value.bulb && tail === value.tail) return value;
-    return { set, once, bulb, tail };
+    return { set, once, bulb, tail, since };
   },
   provide: (f) => EditorView.decorations.from(f, (v) => v.set),
 });
 
 // ---- Reading the state ------------------------------------------------------------------------------------
 
-/** Move `fixes` from step `from` up to `tail`; null when `tail` cannot be reached from there. */
+/** Move `fixes` from step `from` up to `tail`; null when `tail` cannot be reached from there (an unrelated state). */
 function carry(fixes: Fix[], from: Link, tail: Link): Fix[] | null {
   let out = fixes;
   for (let l: Link | null = from; l !== tail; ) {
@@ -162,7 +172,8 @@ function carry(fixes: Fix[], from: Link, tail: Link): Fix[] | null {
 function fixesNow(entry: Entry, tail: Link): Fix[] {
   const memo = entry.memo;
   if (memo.upTo === tail) return memo.fixes;
-  const fixes = carry(memo.fixes, memo.upTo, tail) ?? carry(entry.shown.fixes, entry.at, tail);
+  const fixes = carry(memo.fixes, memo.upTo, tail);
+  // Reading a state older than what was already moved to: nothing safe to offer.
   if (!fixes) return [];
   memo.upTo = tail;
   memo.fixes = fixes;
@@ -173,6 +184,19 @@ function itemOf(state: EditorState, from: number, to: number, entry: Entry): Dia
   const d = entry.shown;
   const tail = state.field(diagField).tail;
   return { id: d.id, from, to, kind: d.kind, rule: d.rule, message: d.message, fixes: fixesNow(entry, tail), line: state.doc.lineAt(from).number };
+}
+
+/** How many history steps the diagnostics of a state still hold on to (for tests: it stays bounded however long the session). */
+export function retainedHistory(state: EditorState): number {
+  const cur = state.field(diagField, false);
+  if (!cur) return 0;
+  let deepest = 0;
+  for (const it = cur.set.iter(); it.value; it.next()) {
+    let n = 0;
+    for (let l: Link | null = entryOf(it.value).memo.upTo; l && l !== cur.tail; l = l.next) n++;
+    deepest = Math.max(deepest, n);
+  }
+  return deepest;
 }
 
 /** Every diagnostic on the page, in document order, with its current position. */

@@ -1,0 +1,270 @@
+[
+  {
+    "name": "hard break, two spaces",
+    "text": "text  \nmore\n",
+    "flag": false,
+    "stripped": "text\nmore\n",
+    "differs": true
+  },
+  {
+    "name": "hard break, three spaces",
+    "text": "text   \nmore\n",
+    "flag": false,
+    "stripped": "text\nmore\n",
+    "differs": true
+  },
+  {
+    "name": "hard break, tab then two spaces",
+    "text": "text\t  \nmore\n",
+    "flag": false,
+    "stripped": "text\nmore\n",
+    "differs": true
+  },
+  {
+    "name": "single trailing space",
+    "text": "text \nmore\n",
+    "flag": true,
+    "stripped": "text\nmore\n"
+  },
+  {
+    "name": "trailing tab",
+    "text": "text\t\nmore\n",
+    "flag": true,
+    "stripped": "text\nmore\n"
+  },
+  {
+    "name": "two spaces then a tab",
+    "text": "text  \t\nmore\n",
+    "flag": true,
+    "stripped": "text\nmore\n"
+  },
+  {
+    "name": "before a blank line",
+    "text": "text  \n\nmore\n",
+    "flag": true,
+    "stripped": "text\n\nmore\n"
+  },
+  {
+    "name": "at the end of the document",
+    "text": "text  ",
+    "flag": true,
+    "stripped": "text"
+  },
+  {
+    "name": "before an ATX heading",
+    "text": "text  \n# Head\n",
+    "flag": true,
+    "stripped": "text\n# Head\n"
+  },
+  {
+    "name": "before a thematic break",
+    "text": "text  \n***\n",
+    "flag": true,
+    "stripped": "text\n***\n"
+  },
+  {
+    "name": "before a setext underline",
+    "text": "text  \n---\n",
+    "flag": true,
+    "stripped": "text\n---\n"
+  },
+  {
+    "name": "before a blockquote",
+    "text": "text  \n> quote\n",
+    "flag": true,
+    "stripped": "text\n> quote\n"
+  },
+  {
+    "name": "before a backtick fence",
+    "text": "text  \n```js\ncode\n```\n",
+    "flag": true,
+    "stripped": "text\n```js\ncode\n```\n"
+  },
+  {
+    "name": "before a tilde fence",
+    "text": "text  \n~~~\ncode\n~~~\n",
+    "flag": true,
+    "stripped": "text\n~~~\ncode\n~~~\n"
+  },
+  {
+    "name": "backtick fence with a backtick in its info string",
+    "text": "text  \n```a`b\nmore\n",
+    "flag": false,
+    "stripped": "text\n```a`b\nmore\n",
+    "differs": true
+  },
+  {
+    "name": "before a bullet item",
+    "text": "text  \n- item\n",
+    "flag": true,
+    "stripped": "text\n- item\n"
+  },
+  {
+    "name": "before an empty bullet item",
+    "text": "text  \n*\nmore\n",
+    "flag": false,
+    "stripped": "text\n*\nmore\n",
+    "differs": true
+  },
+  {
+    "name": "before an ordered item starting at 1",
+    "text": "text  \n1. item\n",
+    "flag": true,
+    "stripped": "text\n1. item\n"
+  },
+  {
+    "name": "before an ordered item with a parenthesis",
+    "text": "text  \n1) item\n",
+    "flag": true,
+    "stripped": "text\n1) item\n"
+  },
+  {
+    "name": "before an ordered item not starting at 1",
+    "text": "text  \n2. item\n",
+    "flag": false,
+    "stripped": "text\n2. item\n",
+    "differs": true
+  },
+  {
+    "name": "before an empty ordered item",
+    "text": "text  \n1.\nmore\n",
+    "flag": false,
+    "stripped": "text\n1.\nmore\n",
+    "differs": true
+  },
+  {
+    "name": "before an HTML block of type 6",
+    "text": "text  \n<div>x</div>\n",
+    "flag": true,
+    "stripped": "text\n<div>x</div>\n"
+  },
+  {
+    "name": "before an HTML comment",
+    "text": "text  \n<!-- c -->\n",
+    "flag": true,
+    "stripped": "text\n<!-- c -->\n"
+  },
+  {
+    "name": "before an HTML tag of type 7",
+    "text": "text  \n<span>x</span> more\n",
+    "flag": false,
+    "stripped": "text\n<span>x</span> more\n",
+    "differs": true
+  },
+  {
+    "name": "before a line starting with a pipe that is no table",
+    "text": "text  \n| not a table\n",
+    "flag": false,
+    "stripped": "text\n| not a table\n",
+    "differs": true
+  },
+  {
+    "name": "before a table",
+    "text": "text  \n| a | b |\n| - | - |\n| 1 | 2 |\n",
+    "flag": true,
+    "stripped": "text\n| a | b |\n| - | - |\n| 1 | 2 |\n"
+  },
+  {
+    "name": "before a header row whose delimiter has other cells",
+    "text": "text  \n| a | b |\n| - |\n",
+    "flag": false,
+    "stripped": "text\n| a | b |\n| - |\n",
+    "differs": true
+  },
+  {
+    "name": "before a delimiter row alone",
+    "text": "text  \n| - | - |\n",
+    "flag": false,
+    "stripped": "text\n| - | - |\n",
+    "differs": true
+  },
+  {
+    "name": "a backslash then a space",
+    "text": "a\\ \nb\n",
+    "flag": false,
+    "stripped": "a\\\nb\n",
+    "differs": true
+  },
+  {
+    "name": "a backslash then spaces before a blank line",
+    "text": "a\\ \n\nb\n",
+    "flag": false,
+    "stripped": "a\\\n\nb\n"
+  },
+  {
+    "name": "an escaped backslash then a space",
+    "text": "a\\\\ \nb\n",
+    "flag": false,
+    "stripped": "a\\\\\nb\n"
+  },
+  {
+    "name": "an indented continuation",
+    "text": "text  \n    more\n",
+    "flag": false,
+    "stripped": "text\n    more\n",
+    "differs": true
+  },
+  {
+    "name": "inside a quote",
+    "text": "> text  \n> more\n",
+    "flag": false,
+    "stripped": "> text\n> more\n",
+    "differs": true
+  },
+  {
+    "name": "quote then end",
+    "text": "> text  \n",
+    "flag": true,
+    "stripped": "> text\n"
+  },
+  {
+    "name": "list item continuation",
+    "text": "- item  \n  more\n",
+    "flag": false,
+    "stripped": "- item\n  more\n",
+    "differs": true
+  },
+  {
+    "name": "a heading with trailing spaces",
+    "text": "# Head  \ntext\n",
+    "flag": true,
+    "stripped": "# Head\ntext\n"
+  },
+  {
+    "name": "a rule with trailing spaces",
+    "text": "***  \ntext\n",
+    "flag": true,
+    "stripped": "***\ntext\n"
+  },
+  {
+    "name": "a line of only spaces",
+    "text": "a\n   \nb\n",
+    "flag": true,
+    "stripped": "a\n\nb\n"
+  },
+  {
+    "name": "inside an HTML block",
+    "text": "<div>  \ntext\n</div>\n",
+    "flag": false,
+    "stripped": "<div>\ntext\n</div>\n"
+  },
+  {
+    "name": "an HTML comment spanning a blank line",
+    "text": "<!-- a  \n\nb -->\n\ntext\n",
+    "flag": false,
+    "stripped": "<!-- a\n\nb -->\n\ntext\n"
+  },
+  {
+    "name": "a paragraph after an HTML block",
+    "text": "<div>\nx\n</div>\n\ntext  \n\nmore\n",
+    "flag": true,
+    "stripped": "<div>\nx\n</div>\n\ntext\n\nmore\n"
+  },
+  {
+    "name": "an inline mark",
+    "text": "**bold**   \nnext\n",
+    "flag": false,
+    "stripped": "**bold**\nnext\n",
+    "differs": true
+  }
+]

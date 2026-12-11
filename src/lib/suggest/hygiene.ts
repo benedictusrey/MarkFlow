@@ -1,5 +1,5 @@
 // The built-in Markdown hygiene source: trailing spaces and syntax GitHub does not render. Line based, so a block
-// is checked without a parse; code and front matter are skipped.
+// is checked without a parse; code, HTML blocks and front matter are skipped.
 import type { Text } from '@codemirror/state';
 import { t } from '../i18n/t';
 import { registerDiagnosticSource } from './sources';
@@ -17,50 +17,79 @@ const NON_PORTABLE: RegExp[] = [
 ];
 
 const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
-const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 const QUOTE = /^ {0,3}>/;
 const THEMATIC = /^ {0,3}([-*_])(?: *\1){2,} *$/;
 const SETEXT = /^ {0,3}(?:=+|-+) *$/;
-const TABLE = /^ {0,3}\|/;
-const TABLE_DELIM = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$/;
+/** Only an item with content, and an ordered one only when it starts at 1, can interrupt a paragraph (CommonMark 5.2). */
+const INTERRUPTING_ITEM = /^ {0,3}(?:[-*+]|1[.)])[ \t]+\S/;
+const ANY_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+const TABLE_DELIM = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+/** A fence that can interrupt: a backtick fence may not have a backtick in its info string. */
+const OPENING_FENCE = /^ {0,3}(?:`{3,}[^`]*|~{3,}.*)$/;
 
-/** A line that starts a block of its own, so a paragraph does not run on into it. */
-const startsBlock = (line: string): boolean =>
-  HEADING.test(line) ||
-  LIST_ITEM.test(line) ||
-  FENCE.test(line) ||
-  QUOTE.test(line) ||
-  THEMATIC.test(line) ||
-  SETEXT.test(line) ||
-  TABLE.test(line) ||
-  TABLE_DELIM.test(line);
+const HTML_BLOCK_NAMES =
+  'address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|h2|h3|h4|h5|h6|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul';
+/** HTML blocks that end at a marker (types 1 to 5): how they start, and how they end. */
+const HTML_UNTIL: Array<[RegExp, RegExp]> = [
+  [/^ {0,3}<(?:script|pre|style|textarea)(?:[ \t>]|$)/i, /<\/(?:script|pre|style|textarea)>/i],
+  [/^ {0,3}<!--/, /-->/],
+  [/^ {0,3}<\?/, /\?>/],
+  [/^ {0,3}<!\[CDATA\[/, /\]\]>/],
+  [/^ {0,3}<![A-Za-z]/, />/],
+];
+const HTML_TYPE_6 = new RegExp(`^ {0,3}</?(?:${HTML_BLOCK_NAMES})(?:[ \\t]|/?>|$)`, 'i');
+const HTML_TYPE_7 = /^ {0,3}(?:<[A-Za-z][A-Za-z0-9-]*(?:[ \t][^>]*)?\/?>|<\/[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*$/;
 
-/** A line that can hold a hard line break at all: paragraph text, not a heading, a rule or a table row. */
-const isParagraphText = (line: string): boolean =>
-  !HEADING.test(line) && !THEMATIC.test(line) && !SETEXT.test(line) && !TABLE.test(line) && !TABLE_DELIM.test(line);
+interface HtmlBlock {
+  /** The marker that ends the block, or null: it ends at the next blank line. */
+  until: RegExp | null;
+}
+
+/** The HTML block that starts on this line, if one does (type 7 cannot interrupt a paragraph). */
+function htmlStart(line: string, afterBlank: boolean): HtmlBlock | null {
+  for (const [start, end] of HTML_UNTIL) if (start.test(line)) return { until: end };
+  if (HTML_TYPE_6.test(line)) return { until: null };
+  if (afterBlank && HTML_TYPE_7.test(line)) return { until: null };
+  return null;
+}
+
+const cellCount = (row: string): number => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).length;
+
+/**
+ * Does `next` (with `after` below it) start something that ends the paragraph above? Only what CommonMark lets
+ * interrupt a paragraph counts: anything else is a continuation, and two trailing spaces before it are a hard
+ * break that must stay.
+ */
+function interrupts(next: string, after: string | null): boolean {
+  if (HEADING.test(next) || QUOTE.test(next) || THEMATIC.test(next) || SETEXT.test(next) || OPENING_FENCE.test(next) || INTERRUPTING_ITEM.test(next)) return true;
+  if (HTML_UNTIL.some(([start]) => start.test(next)) || HTML_TYPE_6.test(next)) return true;
+  // A table takes the paragraph's last line as its header only when the delimiter row follows and the cells agree.
+  return next.includes('|') && after !== null && after.includes('-') && TABLE_DELIM.test(after) && cellCount(next) === cellCount(after);
+}
+
+/** A line that can hold a hard line break at all: paragraph text, not a heading or a rule. */
+const isParagraphText = (line: string): boolean => !HEADING.test(line) && !THEMATIC.test(line) && !SETEXT.test(line);
 
 /** The same-length text with inline code and math blanked out, so the patterns do not see into them. */
 function maskInline(line: string): string {
   return line.replace(/(`+)[^`]*?\1|\$\$[^$]*\$\$|\$[^$\n]+\$/g, (m) => ' '.repeat(m.length));
 }
 
-function lineDiagnostics(text: string, start: number, following: string | null, out: Diagnostic[]): void {
-  // Inside a quote the next line is judged without its marker: `> a  ` then `> b` is one paragraph.
-  const nextLine = following !== null && QUOTE.test(text) && QUOTE.test(following) ? following.replace(/^ {0,3}> ?/, '') : following;
+function lineDiagnostics(text: string, start: number, following: string | null, afterFollowing: string | null, out: Diagnostic[]): void {
+  // Inside a quote the next lines are judged without their marker: `> a  ` then `> b` is one paragraph.
+  const quoted = QUOTE.test(text);
+  const unquote = (l: string | null) => (l !== null && quoted && QUOTE.test(l) ? l.replace(/^ {0,3}> ?/, '') : l);
+  const nextLine = unquote(following);
+  const after = unquote(afterFollowing);
   const trimmed = text.replace(/[ \t]+$/, '');
   const trail = text.slice(trimmed.length);
-  // Two or more spaces after text, with more of the same paragraph below, are a hard line break (CommonMark).
-  // Only spaces count: a tab, or a single space, is never one. Before a blank line, a block start or the end of
-  // the document it is just trailing whitespace.
+  // Flag only whitespace whose removal leaves the rendered page as it was. Two or more spaces at the end, with more
+  // of the paragraph below, are a hard line break (CommonMark). A backslash before the whitespace would turn into a
+  // hard break once the whitespace is gone. Anything else (a single space, tabs, before a blank line, a block that
+  // really interrupts, the end of the document) is trailing whitespace the renderer drops.
   const hardBreak =
-    trail.length >= 2 &&
-    /^ +$/.test(trail) &&
-    trimmed.length > 0 &&
-    isParagraphText(text) &&
-    nextLine !== null &&
-    nextLine.trim() !== '' &&
-    !startsBlock(nextLine);
-  if (trail.length > 0 && !hardBreak) {
+    / {2,}$/.test(trail) && trimmed.length > 0 && isParagraphText(text) && nextLine !== null && nextLine.trim() !== '' && !interrupts(nextLine, after);
+  if (trail.length > 0 && !hardBreak && !trimmed.endsWith('\\')) {
     const from = start + trimmed.length;
     out.push({
       from,
@@ -95,12 +124,14 @@ export function checkHygiene(doc: Text, ranges: TextRange[]): Diagnostic[] {
   const last = Math.min(doc.length, Math.max(...ranges.map((r) => r.to)));
   const lastLine = doc.lineAt(last).number;
   const wanted = (from: number, to: number) => ranges.some((r) => r.from <= to && from <= r.to);
+  const lineText = (n: number): string | null => (n <= doc.lines ? doc.line(n).text : null);
   const out: Diagnostic[] = [];
   let fence: { ch: string; len: number } | null = null;
   let frontMatter = doc.lines > 0 && doc.line(1).text.trimEnd() === '---';
   let prevBlank = true;
   let inCode = false; // inside an indented code block
   let inList = false; // an indented line after a blank is then list content, not code
+  let html: HtmlBlock | null = null; // inside an HTML block: its text goes out as written
   for (let n = 1; n <= lastLine; n++) {
     const line = doc.line(n);
     const text = line.text;
@@ -114,6 +145,12 @@ export function checkHygiene(doc: Text, ranges: TextRange[]): Diagnostic[] {
       if (open && open[1]![0] === fence.ch && open[1]!.length >= fence.len && text.trim() === open[1]) fence = null;
       continue;
     }
+    if (html) {
+      const blank = text.trim() === '';
+      if (html.until === null ? blank : html.until.test(text)) html = null;
+      prevBlank = blank;
+      continue;
+    }
     if (open) {
       fence = { ch: open[1]![0]!, len: open[1]!.length };
       prevBlank = false;
@@ -122,21 +159,30 @@ export function checkHygiene(doc: Text, ranges: TextRange[]): Diagnostic[] {
     }
     if (text.trim() === '') {
       // A whitespace-only line is trailing whitespace too, except inside indented code.
-      if (!inCode && text.length > 0 && wanted(line.from, line.to)) lineDiagnostics(text, line.from, null, out);
+      if (!inCode && text.length > 0 && wanted(line.from, line.to)) lineDiagnostics(text, line.from, null, null, out);
       prevBlank = true;
       continue;
     }
     const indented = /^(?: {4}|\t)/.test(text);
+    if (!indented || (!inCode && !prevBlank)) {
+      const opens = htmlStart(text, prevBlank);
+      if (opens) {
+        prevBlank = false;
+        inCode = false;
+        html = opens.until && opens.until.test(text) ? null : opens;
+        continue;
+      }
+    }
     if (indented && !inList && (prevBlank || inCode)) {
       inCode = true;
       prevBlank = false;
       continue;
     }
     inCode = false;
-    if (LIST_ITEM.test(text)) inList = true;
+    if (ANY_ITEM.test(text)) inList = true;
     else if (!indented && prevBlank) inList = false;
     prevBlank = false;
-    if (wanted(line.from, line.to)) lineDiagnostics(text, line.from, n < doc.lines ? doc.line(n + 1).text : null, out);
+    if (wanted(line.from, line.to)) lineDiagnostics(text, line.from, lineText(n + 1), lineText(n + 2), out);
   }
   return out;
 }

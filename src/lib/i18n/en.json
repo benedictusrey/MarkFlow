@@ -755,7 +755,6 @@
   "suggest.kindLower.hygiene": "Markdown",
   "suggest.trailingSpaces": "Trailing spaces at the end of the line.",
   "suggest.fix.removeTrailing": "Remove trailing spaces",
-  "suggest.fix.removeMarks": "Remove the marks",
   "suggest.menu.label": "Quick fixes",
   "suggest.menu.fixAll": "Fix all {kind} suggestions ({count})",
   "suggest.menu.ignoreOnce": "Ignore this once",

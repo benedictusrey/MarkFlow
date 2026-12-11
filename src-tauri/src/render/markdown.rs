@@ -376,6 +376,27 @@ mod tests {
         out
     }
 
+    /// The same table as src/lib/suggest/trailing-cases.json drives in hygiene.test.ts: whenever the suggestion rule
+    /// flags trailing whitespace, the page is identical without it; whenever the page would change, the rule leaves
+    /// the whitespace alone. A fix that is "safe" must never change the render.
+    #[test]
+    fn flagged_trailing_whitespace_never_changes_the_page() {
+        let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!("../../../src/lib/suggest/trailing-cases.json")).unwrap();
+        assert!(cases.len() > 30);
+        for c in cases {
+            let name = c["name"].as_str().unwrap();
+            let (text, stripped) = (c["text"].as_str().unwrap(), c["stripped"].as_str().unwrap());
+            let same = page(text) == page(stripped);
+            if c["flag"].as_bool().unwrap() {
+                assert!(same, "flagged, but the page changes: {name}\n{}\n{}", page(text), page(stripped));
+            }
+            if c["differs"].as_bool().unwrap_or(false) {
+                assert!(!same, "listed as changing the page, but it does not: {name}");
+                assert!(!c["flag"].as_bool().unwrap(), "flagged, but the page changes: {name}");
+            }
+        }
+    }
+
     #[test]
     fn trailing_spaces_are_a_hard_break_only_before_more_of_the_paragraph() {
         // The suggestion pipeline (src/lib/suggest/hygiene.ts) leaves two or more spaces before a paragraph
