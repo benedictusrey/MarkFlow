@@ -6,20 +6,54 @@ import { ChangeSet, Compartment, EditorState, RangeSet, RangeSetBuilder, RangeVa
 import { Decoration, EditorView, GutterMarker, ViewPlugin, gutter, type DecorationSet, type PluginValue, type ViewUpdate } from '@codemirror/view';
 import { activeEditor } from './active';
 import { t } from '../i18n/t';
-import { docPath, diagnosticAllowed, ignores, onSuggestionSettings, published, suggestionEnabled } from '../suggest/engine.svelte';
+import { docPath, diagnosticAllowed, ignores, onSuggestionSettings, published, suggestionConfigKey, suggestionEnabled } from '../suggest/engine.svelte';
 import { createPolicy, QUIET_MS, wordAt, type Policy } from '../suggest/policy';
 import { diagnosticSources, subscribeSources } from '../suggest/sources';
 import { visibleSurface } from '../suggest/surfaces';
-import type { DiagKind, Diagnostic, Fix, TextRange } from '../suggest/types';
+import type { DiagKind, Diagnostic, Fix, TextChange, TextRange } from '../suggest/types';
 import { openQuickFixAt } from '../suggest/quickfix.svelte';
 
 /** A diagnostic that is held or on the page: what the source said, plus where it came from and a stable id. */
 export interface Shown extends Diagnostic {
   id: number;
   source: string;
-  /** `from` when the diagnostic was made: its fixes are written for that, and are moved by the difference. */
-  base: number;
 }
+
+/**
+ * One step of the document's history, linked forward. A diagnostic remembers the step it was added at, so the
+ * changes made since can be found without keeping every step for ever (steps nobody points at are collected).
+ */
+class Link {
+  next: Link | null = null;
+  constructor(readonly changes: ChangeSet) {}
+}
+
+/** What the decoration of a diagnostic carries: the diagnostic, where in the history it was added, and its fixes moved up to `upTo`. */
+interface Entry {
+  shown: Shown;
+  at: Link;
+  memo: { upTo: Link; fixes: Fix[] };
+}
+
+/**
+ * A fix moved through a change, each of its edits on its own (a fix may edit in several places; a uniform shift
+ * would put the later ones in the wrong place). Null when the change touched text a fix edits: such a fix is stale.
+ */
+export function mapFix(fix: Fix, changes: ChangeSet): Fix | null {
+  const moved: TextChange[] = [];
+  for (const c of fix.changes) {
+    let hit = false;
+    changes.iterChangedRanges((fa, ta) => {
+      if (c.from === c.to ? fa < c.from && c.from < ta : fa < c.to && c.from < ta) hit = true;
+    });
+    if (hit) return null;
+    const from = changes.mapPos(c.from, 1);
+    moved.push({ ...c, from, to: c.from === c.to ? from : changes.mapPos(c.to, -1) });
+  }
+  return { ...fix, changes: moved };
+}
+
+const mapFixes = (fixes: Fix[], changes: ChangeSet): Fix[] => fixes.flatMap((f) => mapFix(f, changes) ?? []);
 
 /** A diagnostic as it stands now (positions follow the text), for the menu and the Review pane. */
 export interface DiagItem {
@@ -51,6 +85,8 @@ interface DiagState {
   once: RangeSet<OnceMark>;
   /** Start of the line that shows the lightbulb. */
   bulb: number | null;
+  /** The newest step of the document's history. */
+  tail: Link;
 }
 
 const addDiagnostics = StateEffect.define<Shown[]>();
@@ -58,11 +94,14 @@ const removeDiagnostics = StateEffect.define<(d: Shown) => boolean>();
 const ignoreOnceMark = StateEffect.define<{ from: number; to: number; rule: string }>();
 const setBulb = StateEffect.define<number | null>();
 
-const valueOf = (deco: Decoration): Shown => (deco.spec as { shown: Shown }).shown;
+const entryOf = (deco: Decoration): Entry => (deco.spec as { entry: Entry }).entry;
+const valueOf = (deco: Decoration): Shown => entryOf(deco).shown;
 let nextId = 1;
 
-const markFor = (d: Shown): Decoration =>
-  Decoration.mark({ class: `mf-diag mf-diag-${d.kind}`, attributes: { title: d.message }, shown: d });
+const markFor = (d: Shown, at: Link): Decoration => {
+  const entry: Entry = { shown: d, at, memo: { upTo: at, fixes: d.fixes } };
+  return Decoration.mark({ class: `mf-diag mf-diag-${d.kind}`, attributes: { title: d.message }, entry });
+};
 
 /** Marks that the change touched are dropped (the text under them is not what was judged any more). */
 function dropTouched<V extends RangeValue | Decoration>(set: RangeSet<V>, changes: ChangeSet): RangeSet<V> {
@@ -77,17 +116,20 @@ function dropTouched<V extends RangeValue | Decoration>(set: RangeSet<V>, change
 }
 
 const diagField = StateField.define<DiagState>({
-  create: () => ({ set: Decoration.none, once: RangeSet.empty, bulb: null }),
+  create: () => ({ set: Decoration.none, once: RangeSet.empty, bulb: null, tail: new Link(ChangeSet.empty(0)) }),
   update(value, tr) {
-    let { set, once, bulb } = value;
+    let { set, once, bulb, tail } = value;
     if (tr.docChanged) {
+      const link = new Link(tr.changes);
+      tail.next = link;
+      tail = link;
       if (set.size) set = dropTouched(set.map(tr.changes), tr.changes);
       if (once.size) once = dropTouched(once.map(tr.changes), tr.changes);
       if (bulb !== null) bulb = tr.changes.mapPos(bulb, -1);
     }
     for (const e of tr.effects) {
       if (e.is(addDiagnostics)) {
-        const add = e.value.filter((d) => d.to > d.from && d.to <= tr.state.doc.length).map((d) => markFor(d).range(d.from, d.to));
+        const add = e.value.filter((d) => d.to > d.from && d.to <= tr.state.doc.length).map((d) => markFor(d, tail).range(d.from, d.to));
         if (add.length) set = set.update({ add, sort: true });
       } else if (e.is(removeDiagnostics)) {
         const doomed = e.value;
@@ -97,18 +139,40 @@ const diagField = StateField.define<DiagState>({
         once = once.update({ add: [new OnceMark(rule).range(from, to)], sort: true });
       } else if (e.is(setBulb)) bulb = e.value;
     }
-    if (set === value.set && once === value.once && bulb === value.bulb) return value;
-    return { set, once, bulb };
+    if (set === value.set && once === value.once && bulb === value.bulb && tail === value.tail) return value;
+    return { set, once, bulb, tail };
   },
   provide: (f) => EditorView.decorations.from(f, (v) => v.set),
 });
 
 // ---- Reading the state ------------------------------------------------------------------------------------
 
-function itemOf(state: EditorState, from: number, to: number, d: Shown): DiagItem {
-  const shift = from - d.base;
-  const fixes = shift === 0 ? d.fixes : d.fixes.map((f) => ({ label: f.label, changes: f.changes.map((c) => ({ ...c, from: c.from + shift, to: c.to + shift })) }));
-  return { id: d.id, from, to, kind: d.kind, rule: d.rule, message: d.message, fixes, line: state.doc.lineAt(from).number };
+/** Move `fixes` from step `from` up to `tail`; null when `tail` cannot be reached from there. */
+function carry(fixes: Fix[], from: Link, tail: Link): Fix[] | null {
+  let out = fixes;
+  for (let l: Link | null = from; l !== tail; ) {
+    l = l.next;
+    if (!l) return null;
+    out = mapFixes(out, l.changes);
+  }
+  return out;
+}
+
+/** The fixes of a diagnostic in the text as it is now: each edit moved through the changes made since it was found. */
+function fixesNow(entry: Entry, tail: Link): Fix[] {
+  const memo = entry.memo;
+  if (memo.upTo === tail) return memo.fixes;
+  const fixes = carry(memo.fixes, memo.upTo, tail) ?? carry(entry.shown.fixes, entry.at, tail);
+  if (!fixes) return [];
+  memo.upTo = tail;
+  memo.fixes = fixes;
+  return fixes;
+}
+
+function itemOf(state: EditorState, from: number, to: number, entry: Entry): DiagItem {
+  const d = entry.shown;
+  const tail = state.field(diagField).tail;
+  return { id: d.id, from, to, kind: d.kind, rule: d.rule, message: d.message, fixes: fixesNow(entry, tail), line: state.doc.lineAt(from).number };
 }
 
 /** Every diagnostic on the page, in document order, with its current position. */
@@ -116,7 +180,7 @@ export function diagnosticList(state: EditorState): DiagItem[] {
   const out: DiagItem[] = [];
   const cur = state.field(diagField, false);
   if (!cur) return out;
-  for (const it = cur.set.iter(); it.value; it.next()) out.push(itemOf(state, it.from, it.to, valueOf(it.value)));
+  for (const it = cur.set.iter(); it.value; it.next()) out.push(itemOf(state, it.from, it.to, entryOf(it.value)));
   return out;
 }
 
@@ -130,7 +194,7 @@ export function diagnosticAt(state: EditorState, pos: number): DiagItem | null {
   if (!cur || cur.set.size === 0) return null;
   let best: DiagItem | null = null;
   cur.set.between(pos, pos, (from, to, deco) => {
-    if (!best || to - from < best.to - best.from) best = itemOf(state, from, to, valueOf(deco));
+    if (!best || to - from < best.to - best.from) best = itemOf(state, from, to, entryOf(deco));
   });
   return best;
 }
@@ -151,14 +215,17 @@ export function applyFix(view: EditorView, id: number, fixIndex = 0): boolean {
   return true;
 }
 
-/** The first fix of every diagnostic of `kind` (or of `rule` when given), in one transaction: one undo step. Returns how many were applied. */
+/**
+ * The first safe (lossless) fix of every diagnostic of `kind`, in one transaction: one undo step. Fixes that are
+ * not safe (a rewrite of the author's words) are left to be chosen one by one. Returns how many were applied.
+ */
 export function applyAll(view: EditorView, kind: DiagKind): number {
   if (view.state.readOnly) return 0;
   const changes: ChangeSpec[] = [];
   let applied = 0;
   let end = -1;
   for (const d of diagnosticList(view.state)) {
-    const fix = d.kind === kind ? d.fixes[0] : undefined;
+    const fix = d.kind === kind ? d.fixes.find((f) => f.safe) : undefined;
     if (!fix || fix.changes.length === 0) continue;
     const from = Math.min(...fix.changes.map((c) => c.from));
     const to = Math.max(...fix.changes.map((c) => c.to));
@@ -172,8 +239,8 @@ export function applyAll(view: EditorView, kind: DiagKind): number {
   return applied;
 }
 
-/** How many diagnostics of `kind` have a fix. */
-export const fixableCount = (state: EditorState, kind: DiagKind): number => diagnosticList(state).filter((d) => d.kind === kind && d.fixes.length > 0).length;
+/** How many diagnostics of `kind` have a safe fix, the ones fix-all would apply. */
+export const fixableCount = (state: EditorState, kind: DiagKind): number => diagnosticList(state).filter((d) => d.kind === kind && d.fixes.some((f) => f.safe)).length;
 
 /** Ignore this one occurrence for the session. */
 export function ignoreOnce(view: EditorView, id: number): boolean {
@@ -269,7 +336,8 @@ const suggestGutter = gutter({
       if (!target) return false;
       event.preventDefault();
       const d = diagnosticAt(view.state, view.state.selection.main.head);
-      if (d) openQuickFixAt(view, d.id, target as HTMLElement);
+      // A click on the lightbulb is a request like Ctrl+., and is held to the same rules (not mid-composition).
+      if (d && canOpenQuickFix(view)) openQuickFixAt(view, d.id, target as HTMLElement);
       return true;
     },
   },
@@ -281,6 +349,8 @@ const suggestGutter = gutter({
 const WHOLE_DOC_MAX = 500_000;
 const BLOCK_LINES = 400;
 const POLL_MS = 500;
+/** A compositionstart with no change after it for this long is not a composition the editor knows of. */
+const COMPOSITION_HINT_MS = 1000;
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph']);
 
 /** Widen to whole blocks (runs of non-blank lines), so a source judges a paragraph rather than a fragment. */
@@ -305,6 +375,36 @@ function blocks(doc: Text, ranges: TextRange[]): TextRange[] {
 
 const touches = (a: TextRange, ranges: TextRange[]) => ranges.some((r) => a.from <= r.to && r.from <= a.to);
 
+/** What a view's scanner knew about its document when the view let go of it (a tab switch), so coming back is cheap. */
+interface Snapshot {
+  doc: Text;
+  /** The marks on the page when it was kept: the snapshot only fits a state that still has these very marks. */
+  marks: DiagState;
+  /** The sources, settings and ignores it was judged under. */
+  config: string;
+  /** Diagnostics found but not yet shown (positions are in `doc`). */
+  held: Shown[];
+}
+
+const SNAPSHOTS_MAX = 8;
+const snapshots = new Map<string, Snapshot>();
+const scanners = new WeakMap<EditorView, Scanner>();
+
+/** Forget what was kept about documents (tests, and a document that was closed). */
+export function forgetSnapshots(docId?: string): void {
+  if (docId === undefined) snapshots.clear();
+  else snapshots.delete(docId);
+}
+
+/**
+ * May a request for the quick-fix menu (Ctrl+. or a click on the lightbulb) be served now? The menu only opens
+ * when asked for, and even then never during IME composition or a drag (A7 rules 2 and 5).
+ */
+export function canOpenQuickFix(view: EditorView): boolean {
+  const scanner = scanners.get(view);
+  return scanner ? scanner.canOpenQuickFix() : !view.composing;
+}
+
 interface ScanOptions {
   docId: string;
   /** Holds the gutter, which is only in the editor while there is something to mark. */
@@ -321,8 +421,13 @@ class Scanner implements PluginValue {
   private destroyed = false;
   private busy = false;
   private again = false;
-  private composing = false;
+  /** The window lost focus in the middle of a composition: the browser will not finish it, so it is over. */
+  private compositionLost = false;
+  /** When a compositionstart was last seen. The editor counts a composition only from its first change, so this covers the gap. */
+  private compositionHintAt: number | null = null;
   private dragging = false;
+  /** Marks to remove that waited for a composition to end. */
+  private readonly staleWaiting = new Set<number>();
   /** Text positions the next scan must look at, valid before `sinceDirty`. */
   private dirty: TextRange[] = [];
   private sinceDirty: ChangeSet | null = null;
@@ -351,9 +456,40 @@ class Scanner implements PluginValue {
     );
     view.dom.ownerDocument.addEventListener('mouseup', this.onUp, true);
     view.dom.ownerDocument.addEventListener('dragend', this.onUp, true);
+    scanners.set(view, this);
+    this.gutterOn = this.gutterSlot.get(view.state) === suggestGutter;
+    const snap = snapshots.get(this.docId);
+    snapshots.delete(this.docId);
+    const config = suggestionConfigKey(this.docId, diagnosticSources().map((x) => x.id));
     void ignores.load(this.docId, docPath(this.docId));
-    this.rescanAll();
-    queueMicrotask(() => published(view));
+    if (snap && snap.marks === view.state.field(diagField, false) && snap.doc.eq(view.state.doc) && snap.config === config) {
+      // Back on a document that has not changed: what was found stands, no pass over the whole text.
+      this.policy.queue(snap.held);
+      queueMicrotask(() => {
+        if (this.destroyed) return;
+        this.syncGutter();
+        this.schedule();
+        published(view);
+      });
+    } else {
+      this.rescanAll();
+      queueMicrotask(() => published(view));
+    }
+  }
+
+  /** The editor's own word on whether a composition is going on; the events only prompt a look. */
+  private syncComposition(): boolean {
+    if (this.compositionLost && !this.view.composing) this.compositionLost = false;
+    const hinted = this.compositionHintAt !== null && Date.now() - this.compositionHintAt < COMPOSITION_HINT_MS;
+    const now = !this.compositionLost && (this.view.composing || hinted);
+    this.policy.noteComposition(now);
+    return now;
+  }
+
+  canOpenQuickFix(): boolean {
+    if (this.syncComposition()) return false;
+    this.policy.setSurface(visibleSurface()?.kind ?? null);
+    return this.policy.canShow('quickfix', { explicit: true });
   }
 
   update(u: ViewUpdate): void {
@@ -383,15 +519,24 @@ class Scanner implements PluginValue {
         this.policy.noteDrag(false);
       }
     },
+    // The events are hints that make the policy hold off at once; `view.composing` is what settles it.
     compositionstart: () => {
-      this.composing = true;
+      this.compositionLost = false;
+      this.compositionHintAt = Date.now();
       this.policy.noteComposition(true);
       this.policy.noteKeystroke();
     },
     compositionend: () => {
-      this.composing = false;
+      this.compositionHintAt = null;
       this.policy.noteComposition(false);
       this.policy.noteKeystroke();
+      this.schedule();
+    },
+    blur: () => {
+      // A composition cut off by losing focus may never send its end.
+      if (this.view.composing) this.compositionLost = true;
+      this.compositionHintAt = null;
+      this.policy.noteComposition(false);
       this.schedule();
     },
     mousedown: (e: MouseEvent) => {
@@ -463,14 +608,19 @@ class Scanner implements PluginValue {
       if (touches(d, touched)) return null;
       const from = changes.mapPos(d.from, 1);
       const to = changes.mapPos(d.to, -1);
-      return to > from ? { ...d, from, to } : null;
+      return to > from ? { ...d, from, to, fixes: mapFixes(d.fixes, changes) } : null;
     });
   }
 
   private async tick(): Promise<void> {
     if (this.destroyed) return;
-    // Composition and drags end with their own event, which schedules again.
-    if (this.composing || this.dragging) return;
+    // A drag ends with its own event, which schedules again. A composition is looked at again soon, so one whose
+    // end never came cannot hold suggestions back for good.
+    if (this.syncComposition()) {
+      this.schedule();
+      return;
+    }
+    if (this.dragging) return;
     const quiet = this.policy.sinceKeystroke();
     if (quiet < QUIET_MS) {
       this.timer = setTimeout(() => void this.tick(), QUIET_MS - quiet + 1);
@@ -534,9 +684,7 @@ class Scanner implements PluginValue {
         if (d.to <= d.from || d.to > doc.length || !touches(d, ranges) || touches(d, changedMeanwhile)) continue;
         const from = moved ? moved.mapPos(d.from, 1) : d.from;
         const to = moved ? moved.mapPos(d.to, -1) : d.to;
-        const shift = from - d.from;
-        const fixes = shift === 0 ? d.fixes : d.fixes.map((f) => ({ label: f.label, changes: f.changes.map((c) => ({ ...c, from: moved!.mapPos(c.from, 1), to: moved!.mapPos(c.to, -1) })) }));
-        found.push({ ...d, from, to, fixes, source, id: nextId++, base: from });
+        found.push({ ...d, from, to, fixes: moved ? mapFixes(d.fixes, moved) : d.fixes, source, id: nextId++ });
       }
     }
     // What the sources that ran said about these blocks replaces what was held and what is shown there.
@@ -554,7 +702,9 @@ class Scanner implements PluginValue {
       else if (this.allowed(d)) fresh.push(d);
     }
     const stale = new Set(shown.filter((s) => !keep.has(s.id) && ran.has(s.source)).map((s) => s.id));
-    if (stale.size) this.view.dispatch({ effects: removeDiagnostics.of((d) => stale.has(d.id)) });
+    // The marks come off the page after a composition, not in the middle of one.
+    if (this.syncComposition()) stale.forEach((id) => this.staleWaiting.add(id));
+    else if (stale.size) this.view.dispatch({ effects: removeDiagnostics.of((d) => stale.has(d.id)) });
     this.policy.queue(fresh);
   }
 
@@ -563,6 +713,12 @@ class Scanner implements PluginValue {
     clearTimeout(this.poll);
     if (this.destroyed) return;
     this.syncQueue();
+    const composing = this.syncComposition();
+    if (this.staleWaiting.size && !composing) {
+      const stale = new Set(this.staleWaiting);
+      this.staleWaiting.clear();
+      this.view.dispatch({ effects: removeDiagnostics.of((d) => stale.has(d.id)) });
+    }
     if (this.policy.pending() === 0) return;
     const state = this.view.state;
     const head = state.selection.main.head;
@@ -571,16 +727,37 @@ class Scanner implements PluginValue {
     const editing = this.editAt !== null && this.editAt <= state.doc.length && state.doc.lineAt(this.editAt).number === line.number;
     if (!editing) this.editAt = null;
     this.policy.setSurface(visibleSurface()?.kind ?? null);
-    const out = this.policy.release({
+    const ctx = {
       caretWord: word ? { from: line.from + word.from, to: line.from + word.to } : null,
       caretLine: editing ? { from: line.from, to: line.to } : null,
-    });
+    };
+    const out = this.policy.release(ctx);
     if (out.length) {
       this.view.dispatch({ effects: addDiagnostics.of(out) });
       this.syncGutter();
       published(this.view);
     }
-    if (this.policy.pending() > 0) this.poll = setTimeout(() => this.flush(), POLL_MS);
+    // Only what is waiting for the rate limit needs the clock. What waits for the caret to leave a word or a line,
+    // or for a composition or a drag to end, is looked at again when that happens (each schedules a pass).
+    if (this.policy.releasable(ctx) > 0) this.poll = setTimeout(() => this.flush(), POLL_MS);
+  }
+
+  /** Remember what is known about the document, if it is all settled: nothing waiting to be looked at or removed. */
+  private keep(): void {
+    const settled = this.dirty.length === 0 && !this.sinceDirty && !this.busy && !this.scanning && this.staleWaiting.size === 0;
+    if (!settled) return;
+    this.syncQueue();
+    const held: Shown[] = [];
+    this.policy.remap((d) => {
+      held.push(d);
+      return d;
+    });
+    snapshots.delete(this.docId);
+    snapshots.set(this.docId, { doc: this.view.state.doc, marks: this.view.state.field(diagField), config: suggestionConfigKey(this.docId, diagnosticSources().map((x) => x.id)), held });
+    for (const old of snapshots.keys()) {
+      if (snapshots.size <= SNAPSHOTS_MAX) break;
+      snapshots.delete(old);
+    }
   }
 
   /** The gutter is part of the editor only while there is a mark or a lightbulb to show (no empty column of rows otherwise). */
@@ -597,10 +774,11 @@ class Scanner implements PluginValue {
     const state = this.view.state;
     const cur = state.field(diagField, false);
     if (!cur) return;
+    const composing = this.syncComposition();
     const d = diagnosticAt(state, state.selection.main.head);
     const want = d && this.policy.canShow('lightbulb', { diagKind: d.kind }) ? state.doc.lineAt(d.from).from : null;
     if (d && want === null) return;
-    if (!d && (this.composing || this.dragging)) return;
+    if (!d && (composing || this.dragging)) return;
     if (want !== cur.bulb) this.view.dispatch({ effects: setBulb.of(want) });
   }
 
@@ -608,6 +786,7 @@ class Scanner implements PluginValue {
     this.destroyed = true;
     clearTimeout(this.timer);
     clearTimeout(this.poll);
+    this.keep();
     this.offs.forEach((off) => off());
     this.view.dom.ownerDocument.removeEventListener('mouseup', this.onUp, true);
     this.view.dom.ownerDocument.removeEventListener('dragend', this.onUp, true);
@@ -640,6 +819,9 @@ export function diagnostics(opts: DiagnosticsOptions): Extension {
         },
         compositionend(this: Scanner) {
           this.handlers.compositionend();
+        },
+        blur(this: Scanner) {
+          this.handlers.blur();
         },
         mousedown(this: Scanner, e: MouseEvent) {
           this.handlers.mousedown(e);

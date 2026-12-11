@@ -7,6 +7,7 @@
   import { documents } from '../state/documents.svelte';
   import { settings } from '../state/settings.svelte';
   import { setDocPathProvider, ignores } from '../suggest/engine.svelte';
+  import { forgetSnapshots } from './diagnostics';
   import { ui } from '../state/ui.svelte';
   import { notifyActiveChanged, setActiveEditor } from './active';
   import { followCaret, readCaret } from './caret.svelte';
@@ -88,6 +89,7 @@
         if (!ids.has(id)) {
           handle?.dropDocument(id);
           ignores.forget(id);
+          forgetSnapshots(id);
           known.delete(id);
         }
       }

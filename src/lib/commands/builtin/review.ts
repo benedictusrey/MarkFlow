@@ -4,7 +4,7 @@ import { t } from '../../i18n/t';
 import { settings, update, type Intensity } from '../../state/settings.svelte';
 import { ui } from '../../state/ui.svelte';
 import { activeEditor, editorEditable, editorShown } from '../../editor/active';
-import { diagnosticAt, walkDiagnostics } from '../../editor/diagnostics';
+import { canOpenQuickFix, diagnosticAt, walkDiagnostics } from '../../editor/diagnostics';
 import { fixAllOfKind, setKindEnabled } from '../../suggest/actions';
 import { openQuickFixAt } from '../../suggest/quickfix.svelte';
 import { togglePanel } from '../../state/sidebar.svelte';
@@ -30,7 +30,7 @@ function walk(dir: 1 | -1): void {
 /** Ctrl+.: the fix menu of the diagnostic under the caret, opened by the user (never during IME composition). */
 function openQuickFix(): void {
   const ed = activeEditor();
-  if (!ed || ed.view.composing) return;
+  if (!ed || !canOpenQuickFix(ed.view)) return;
   const d = diagnosticAt(ed.view.state, ed.view.state.selection.main.head);
   if (d) openQuickFixAt(ed.view, d.id, null);
   else notify(t('suggest.menu.none'));

@@ -210,6 +210,85 @@ describe('F8, Shift+F8 and Ctrl+.', () => {
   });
 });
 
+describe('the menu is a request, served inside the quiet window but not mid-composition or mid-drag', () => {
+  const bulbClick = () => host.querySelector('.mf-gutter-bulb')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+
+  it('Ctrl+. right after a keystroke opens it', async () => {
+    mount('one   \n\nplain\n', 3);
+    render(QuickFixHost);
+    await ms(450);
+    ed.view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+    await execute('review.quickFix');
+    expect(await screen.findByRole('menu', { name: 'Quick fixes' })).toBeTruthy();
+  });
+
+  it('the lightbulb opens it, unless a composition or a drag is going on', async () => {
+    mount('one   \n\nplain\n', 3);
+    render(QuickFixHost);
+    await ms(450);
+    expect(host.querySelector('.mf-gutter-bulb')).not.toBeNull();
+    ed.view.contentDOM.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    bulbClick();
+    await ms(10);
+    expect(screen.queryByRole('menu')).toBeNull();
+    ed.view.contentDOM.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    ed.view.contentDOM.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    bulbClick();
+    await ms(10);
+    expect(screen.queryByRole('menu')).toBeNull();
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    // (a real press would have moved the caret; put it back on the flagged spaces)
+    ed.view.dispatch({ selection: { anchor: 3 } });
+    await ms(450);
+    bulbClick();
+    await ms(10);
+    expect(await screen.findByRole('menu', { name: 'Quick fixes' })).toBeTruthy();
+  });
+
+  it('Ctrl+. is refused during a drag', async () => {
+    mount('one   \n\nplain\n', 3);
+    render(QuickFixHost);
+    await ms(450);
+    ed.view.contentDOM.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    await execute('review.quickFix');
+    await ms(10);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});
+
+describe('Markdown that GitHub does not render, and hard line breaks', () => {
+  it('offers only ways to ignore the non-portable syntax: no fix, no fix-all', async () => {
+    mount('a ==mark== b\n\nplain\n', 4);
+    render(QuickFixHost);
+    await ms(450);
+    await execute('review.quickFix');
+    const menu = await screen.findByRole('menu', { name: 'Quick fixes' });
+    expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual([
+      'Ignore this once',
+      'Ignore this rule in this document',
+      'Turn off this rule everywhere',
+      'Turn off Markdown suggestions',
+    ]);
+    expect(within(menu).getByText(/Not supported on GitHub/)).toBeTruthy();
+  });
+
+  it('Fix all Markdown issues keeps a three-space hard break and what it breaks, and leaves ==marks== as written', async () => {
+    const text = 'first   \nsecond\n\nx ==mark== y\n\nthird   \n';
+    mount(text, 0);
+    await ms(450);
+    await execute('review.fixAll');
+    expect(ed.getText()).toBe('first   \nsecond\n\nx ==mark== y\n\nthird\n');
+  });
+
+  it('Fix all on a document that only has a hard break changes nothing and says so', async () => {
+    mount('first   \nsecond\n', 0);
+    await ms(450);
+    await execute('review.fixAll');
+    expect(ed.getText()).toBe('first   \nsecond\n');
+    expect(documents.bar?.message).toBe('Nothing to fix here');
+  });
+});
+
 describe('the quick-fix menu', () => {
   async function open(text: string, caret: number) {
     mount(text, caret);

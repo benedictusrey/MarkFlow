@@ -79,6 +79,8 @@ export interface Policy<T extends Diagnostic = Diagnostic> {
   /** The held diagnostics that may appear now: at most 3 per 10 s while typing goes on, all of them after a pause. */
   release(ctx?: ReleaseContext): T[];
   pending(): number;
+  /** How many of the held ones would show now but for the rate limit (those need the clock; the rest wait for something to happen). */
+  releasable(ctx?: ReleaseContext): number;
   /** Change or drop what is held (positions moved, or a source ran again). Return null to drop. */
   remap(fn: (d: T) => T | null): void;
   clear(): void;
@@ -168,6 +170,11 @@ export function createPolicy<T extends Diagnostic = Diagnostic>(opts: PolicyOpti
       return out;
     },
     pending: () => held.size,
+    releasable(ctx = {}) {
+      let n = 0;
+      for (const d of held.values()) if (enabled(d.kind) && canShow('underline', { diagKind: d.kind, range: d, caretWord: ctx.caretWord, caretLine: ctx.caretLine })) n++;
+      return n;
+    },
     remap(fn) {
       const next = new Map<string, T>();
       for (const d of held.values()) {

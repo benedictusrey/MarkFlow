@@ -362,6 +362,33 @@ mod tests {
         assert_eq!(out.headings[0].line, 5);
     }
 
+    /// The page without the source positions (they differ when only trailing spaces differ).
+    fn page(text: &str) -> String {
+        let html = r(text).html;
+        let mut out = String::new();
+        let mut rest = html.as_str();
+        while let Some(at) = rest.find(" data-sourcepos=\"") {
+            out.push_str(&rest[..at]);
+            let tail = &rest[at + " data-sourcepos=\"".len()..];
+            rest = &tail[tail.find('"').map_or(0, |q| q + 1)..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    #[test]
+    fn trailing_spaces_are_a_hard_break_only_before_more_of_the_paragraph() {
+        // The suggestion pipeline (src/lib/suggest/hygiene.ts) leaves two or more spaces before a paragraph
+        // continuation alone and removes trailing whitespace everywhere else. The preview must agree.
+        for spaces in ["  ", "   ", "     "] {
+            let kept = page(&format!("one{spaces}\ntwo\n"));
+            assert!(kept.contains("<br"), "{} spaces: {kept}", spaces.len());
+            assert_ne!(kept, page("one\ntwo\n"), "removing a hard break changes the page");
+        }
+        assert_eq!(page("para   \n\n# head  \n\n- item  \n- next\n\nlast   "), page("para\n\n# head\n\n- item\n- next\n\nlast"));
+        assert_eq!(page("one \ntwo\n"), page("one\ntwo\n"), "a single trailing space is not a break");
+    }
+
     #[test]
     fn front_matter_yaml() {
         let out = r("---\ntitle: \"Hello\"\ntags: [a, b]\ndraft: true\n# comment\n---\nBody\n");

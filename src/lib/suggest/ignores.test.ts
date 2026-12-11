@@ -93,3 +93,46 @@ describe('ignores kept for a document', () => {
     expect(store.isIgnored('d1', 'a.b')).toBe(false);
   });
 });
+
+describe('a sidecar that could not be read', () => {
+  it('is read again the next time, the failure is not remembered', async () => {
+    let failures = 1;
+    mockIPC((cmd, args) => {
+      if (cmd === 'suggest_ignores_get') {
+        if (failures-- > 0) throw new Error('disk busy');
+        void args;
+        return { rules: ['hygiene.trailing-spaces'] };
+      }
+      return null;
+    });
+    const store = createIgnoreStore();
+    expect(await store.load('d1', 'C:\\n\\a.md')).toBe(false);
+    expect(store.isIgnored('d1', 'hygiene.trailing-spaces')).toBe(false);
+    expect(await store.load('d1', 'C:\\n\\a.md')).toBe(true);
+    expect(store.isIgnored('d1', 'hygiene.trailing-spaces')).toBe(true);
+    // And once read, it is not read again.
+    failures = 1;
+    expect(await store.load('d1', 'C:\\n\\a.md')).toBe(false);
+    expect(failures).toBe(1);
+  });
+
+  it('an ignore made after a failed read still reads the sidecar first, so nothing in it is overwritten', async () => {
+    const writes: string[][] = [];
+    let failures = 1;
+    mockIPC((cmd, args) => {
+      if (cmd === 'suggest_ignores_get') {
+        if (failures-- > 0) throw new Error('disk busy');
+        return { rules: ['style.filler'] };
+      }
+      if (cmd === 'suggest_ignores_set') {
+        writes.push((args as { ignores: { rules: string[] } }).ignores.rules);
+        return args;
+      }
+      return null;
+    });
+    const store = createIgnoreStore();
+    await store.load('d1', 'C:\\n\\a.md');
+    await store.ignoreRule('d1', 'C:\\n\\a.md', 'hygiene.trailing-spaces');
+    expect(writes.at(-1)!.sort()).toEqual(['hygiene.trailing-spaces', 'style.filler']);
+  });
+});

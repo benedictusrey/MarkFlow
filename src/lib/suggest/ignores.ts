@@ -37,6 +37,8 @@ export function createIgnoreStore(): IgnoreStore {
     try {
       stored = (await suggestIgnoresGet(path)).rules;
     } catch {
+      // Not cached: the next look tries again.
+      loading.delete(docId);
       return false;
     }
     const mine = byDoc.get(docId) ?? new Set<string>();
@@ -54,6 +56,7 @@ export function createIgnoreStore(): IgnoreStore {
     const known = loading.get(docId);
     if (known) return known.then(() => false);
     const p = read(docId, path);
+    // Set after the call starts: a failure inside `read` deletes the entry, and must find it there.
     loading.set(docId, p);
     return p;
   }

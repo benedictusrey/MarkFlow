@@ -22,6 +22,8 @@ export interface TextChange {
 /** One way to put a diagnostic right. All positions are in the document the diagnostic was made for. */
 export interface Fix {
   label: string;
+  /** True only when applying it can never change what the document means or renders. Fix-all applies safe fixes only. */
+  safe: boolean;
   changes: TextChange[];
 }
 

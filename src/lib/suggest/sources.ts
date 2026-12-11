@@ -1,5 +1,9 @@
 // Where diagnostics come from. A source registers itself and is asked, after the typing pause, about the blocks
 // that changed. The built-in hygiene source is one; spelling and style (Task 18) are others.
+//
+// A source marks a fix safe (Fix.safe) only when it is lossless: the document means and renders the same after it (trailing
+// whitespace that is not a hard break, say). Fix-all, in the menu and as a command, applies safe fixes and nothing
+// else, so a rewrite of the author's words (a spelling or style change) is never safe.
 import type { DiagnosticSource } from './types';
 
 const sources = new Map<string, DiagnosticSource>();

@@ -5,7 +5,7 @@ import { untrack } from 'svelte';
 import { settings } from '../state/settings.svelte';
 import { createIgnoreStore } from './ignores';
 import { kindEnabled, type KindSwitches } from './policy';
-import type { Diagnostic, SuggestionKind } from './types';
+import { SUGGESTION_KINDS, type Diagnostic, type SuggestionKind } from './types';
 
 export const ignores = createIgnoreStore();
 
@@ -21,6 +21,12 @@ export const ruleTurnedOff = (rule: string): boolean => settings.suggestions.dis
 /** May this diagnostic show in the document `docId`? */
 export function diagnosticAllowed(docId: string, d: Pick<Diagnostic, 'kind' | 'rule'>): boolean {
   return suggestionEnabled(d.kind) && !ruleTurnedOff(d.rule) && !ignores.isIgnored(docId, d.rule);
+}
+
+/** What a document's suggestions were judged under: if it is the same later, they still stand. */
+export function suggestionConfigKey(docId: string, sourceIds: string[] = []): string {
+  const s = settings.suggestions;
+  return [SUGGESTION_KINDS.map((k) => (suggestionEnabled(k) ? 1 : 0)).join(''), s.disabledRules.join(','), [...ignores.rules(docId)].sort().join(','), sourceIds.join(',')].join('|');
 }
 
 // ---- Where a document lives -------------------------------------------------------------------------------
@@ -56,8 +62,21 @@ export function onSuggestionSettings(cb: () => void): () => void {
   }
   return () => {
     settingListeners.delete(cb);
+    // Nobody is listening: the watcher goes too (it starts again with the next listener).
+    if (settingListeners.size === 0) disposeSuggestionWatcher();
   };
 }
+
+/** Stop watching the settings (the last listener left, a test ended, or the module is being replaced). */
+export function disposeSuggestionWatcher(): void {
+  stopWatching?.();
+  stopWatching = null;
+}
+
+import.meta.hot?.dispose(() => {
+  disposeSuggestionWatcher();
+  settingListeners.clear();
+});
 
 // ---- Telling the Review pane ------------------------------------------------------------------------------
 

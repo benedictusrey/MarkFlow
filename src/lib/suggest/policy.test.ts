@@ -222,3 +222,24 @@ describe('rule 8: intensity', () => {
     expect(policy.pending()).toBe(0);
   });
 });
+
+describe('what still needs the clock', () => {
+  it('counts only the held ones that wait for the rate limit, not those that wait for the caret or a composition', () => {
+    const { policy, advance } = setup();
+    advance(PAUSE_MS - 1);
+    policy.noteKeystroke();
+    advance(QUIET_MS + 1);
+    policy.queue([diag(1), diag(10), diag(20), diag(30), diag(40)]);
+    expect(policy.releasable()).toBe(5);
+    expect(policy.release()).toHaveLength(3);
+    expect(policy.pending()).toBe(2);
+    expect(policy.releasable()).toBe(2);
+    // The caret sits on the next one: it waits for the caret, the other for the clock.
+    expect(policy.releasable({ caretWord: { from: 30, to: 33 } })).toBe(1);
+    expect(policy.releasable({ caretWord: { from: 0, to: 100 } })).toBe(0);
+    policy.noteComposition(true);
+    expect(policy.releasable()).toBe(0);
+    policy.noteComposition(false);
+    expect(policy.releasable()).toBe(2);
+  });
+});

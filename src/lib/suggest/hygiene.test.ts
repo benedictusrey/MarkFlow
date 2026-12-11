@@ -10,29 +10,76 @@ const run = async (text: string, only?: string): Promise<Diagnostic[]> => {
 };
 const slice = (text: string, d: Diagnostic) => text.slice(d.from, d.to);
 
+const TRAILING = 'hygiene.trailing-spaces';
+const flagged = async (text: string) => (await run(text, TRAILING)).map((d) => slice(text, d));
+
 describe('trailing spaces', () => {
-  it('flags spaces and tabs at the end of a line, with a fix that removes them', async () => {
-    const text = 'one   \ntwo\nthree\t \n';
-    const found = await run(text, 'hygiene.trailing-spaces');
+  it('flags spaces and tabs at the end of a line, with a safe fix that removes them', async () => {
+    const text = 'one   \n\ntwo\n\nthree\t \n';
+    const found = await run(text, TRAILING);
     expect(found.map((d) => slice(text, d))).toEqual(['   ', '\t ']);
     expect(found[0]!.kind).toBe('hygiene');
-    expect(found[0]!.fixes).toEqual([{ label: 'Remove trailing spaces', changes: [{ from: 3, to: 6, insert: '' }] }]);
+    expect(found[0]!.fixes).toEqual([{ label: 'Remove trailing spaces', safe: true, changes: [{ from: 3, to: 6, insert: '' }] }]);
   });
-  it('allows the two spaces that make a hard line break', async () => {
-    expect(await run('line one  \nline two\n', 'hygiene.trailing-spaces')).toEqual([]);
-    expect((await run('line one  \n\nnext\n', 'hygiene.trailing-spaces')).length).toBe(1);
-    expect((await run('line one   \nline two\n', 'hygiene.trailing-spaces')).length).toBe(1);
-    expect((await run('last line  ', 'hygiene.trailing-spaces')).length).toBe(1);
+
+  describe('a hard line break (two or more spaces, then more of the paragraph) is never flagged', () => {
+    it.each([2, 3, 4, 7])('%i spaces', async (n) => {
+      expect(await flagged(`line one${' '.repeat(n)}\nline two\n`)).toEqual([]);
+    });
+    it('in a chain of lines, in a list item, in a quote, and after an inline mark', async () => {
+      expect(await flagged('a  \nb   \nc\n')).toEqual([]);
+      expect(await flagged('- item one  \n  continues\n')).toEqual([]);
+      expect(await flagged('> quoted   \n> goes on\n')).toEqual([]);
+      expect(await flagged('**bold**   \nnext\n')).toEqual([]);
+    });
   });
-  it('flags a line of only spaces', async () => {
-    const text = 'a\n   \nb';
-    expect((await run(text, 'hygiene.trailing-spaces')).map((d) => slice(text, d))).toEqual(['   ']);
+
+  describe('trailing whitespace anywhere else is flagged', () => {
+    it('before a blank line, and at the end of the document', async () => {
+      expect(await flagged('line one  \n\nnext\n')).toEqual(['  ']);
+      expect(await flagged('line one   \n\nnext\n')).toEqual(['   ']);
+      expect(await flagged('last line  ')).toEqual(['  ']);
+      expect(await flagged('last line   \n')).toEqual(['   ']);
+    });
+    it('before a block start: heading, list item, fence, quote, rule, table', async () => {
+      for (const next of ['# Heading', '## Heading', '- item', '1. item', '```js', '> quote', '---', '***', '| a | b |', '|---|---|']) {
+        expect(await flagged(`text  \n${next}\n`), next).toEqual(['  ']);
+      }
+    });
+    it('on a heading, a rule or a table row (they hold no hard break)', async () => {
+      expect(await flagged('# Heading  \ntext\n')).toEqual(['  ']);
+      expect(await flagged('| a | b |  \n|---|---|\n')).toEqual(['  ']);
+    });
+    it('a single trailing space, or trailing tabs, even before a continuation line', async () => {
+      expect(await flagged('one \ntwo\n')).toEqual([' ']);
+      expect(await flagged('one\t\ntwo\n')).toEqual(['\t']);
+      expect(await flagged('one\t\t\ntwo\n')).toEqual(['\t\t']);
+      expect(await flagged('one  \t\ntwo\n')).toEqual(['  \t']);
+    });
+    it('a line of only spaces', async () => {
+      const text = 'a\n   \nb';
+      expect(await flagged(text)).toEqual(['   ']);
+    });
   });
-  it('leaves code blocks and front matter alone', async () => {
-    expect(await run('```\ncode   \n```\n', 'hygiene.trailing-spaces')).toEqual([]);
-    expect(await run('---\ntitle: x   \n---\ntext\n', 'hygiene.trailing-spaces')).toEqual([]);
-    expect((await run('~~~\nx\n~~~\nafter   \n', 'hygiene.trailing-spaces')).length).toBe(1);
+
+  describe('code is never flagged', () => {
+    it('fenced code, front matter', async () => {
+      expect(await flagged('```\ncode   \n```\n')).toEqual([]);
+      expect(await flagged('~~~\nx  \t\n~~~\n')).toEqual([]);
+      expect(await flagged('---\ntitle: x   \n---\ntext\n')).toEqual([]);
+      expect(await flagged('~~~\nx\n~~~\nafter   \n')).toEqual(['   ']);
+    });
+    it('indented code', async () => {
+      expect(await flagged('para\n\n    code   \n    more \t\n\nafter   \n')).toEqual(['   ']);
+      expect(await flagged('    code   \n')).toEqual([]);
+      expect(await flagged('para\n\n\tcode  \n')).toEqual([]);
+    });
+    it('but an indented line that continues a paragraph or a list item is text', async () => {
+      expect(await flagged('para\n    still para \n')).toEqual([' ']);
+      expect(await flagged('- item\n\n    more of the item \n')).toEqual([' ']);
+    });
   });
+
   it('looks only inside the blocks it is given', async () => {
     const text = 'a   \n\nb   \n';
     const doc = Text.of(text.split('\n'));
@@ -43,12 +90,12 @@ describe('trailing spaces', () => {
 
 describe('syntax GitHub does not render', () => {
   const rule = 'hygiene.non-portable';
-  it('flags highlight, superscript and subscript, with a fix that keeps the text', async () => {
+  it('flags highlight, superscript and subscript as a hint, with no automatic fix', async () => {
     const text = 'a ==mark== b x^2^ c H~2~O d';
     const found = await run(text, rule);
     expect(found.map((d) => slice(text, d))).toEqual(['==mark==', '^2^', '~2~']);
     expect(found[0]!.message).toBe('Not supported on GitHub: this appears as plain text there.');
-    expect(found[0]!.fixes[0]!.changes).toEqual([{ from: 2, to: 10, insert: 'mark' }]);
+    for (const d of found) expect(d.fixes).toEqual([]);
   });
   it('leaves code, math, strikethrough, footnotes and equals signs alone', async () => {
     for (const text of ['`==x==`', '$a^2^$', '~~gone~~', 'see[^1] and [^2]', 'a == b == c', '```\n==x==\n```', 'a = b']) {
