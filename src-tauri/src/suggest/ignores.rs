@@ -1,0 +1,203 @@
+//! Per-document suggestion ignores: rules the user turned off for one document. They live in the app data folder
+//! (`<dir>/<fnv1a64 of the canonical path>.json`), never in the Markdown file. Written with the atomic writer.
+use crate::doc::history::{fnv1a, normalise};
+use crate::doc::io::atomic_write;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// A document cannot ignore more rules than there are rules; this only bounds a damaged or hostile file.
+pub const MAX_RULES: usize = 200;
+const MAX_RULE_LEN: usize = 80;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DocIgnores {
+    pub rules: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    path: String,
+    rules: Vec<String>,
+}
+
+pub struct IgnoreStore {
+    dir: PathBuf,
+}
+
+/// The folder of the sidecar files inside the app data folder (the test base in debug runs that set it).
+pub fn folder_in(base: &Path) -> PathBuf {
+    base.join("suggest")
+}
+
+/// The path with symlinks and `..` resolved when the file exists; otherwise as given.
+fn canonical(path: &Path) -> PathBuf {
+    let c = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    // Windows hands back `\\?\C:\...`; the same file must hash the same either way.
+    let s = c.to_string_lossy();
+    match s.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => PathBuf::from(format!(r"\\{rest}")),
+        None => PathBuf::from(s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()),
+    }
+}
+
+fn valid_rule(rule: &str) -> bool {
+    !rule.is_empty() && rule.len() <= MAX_RULE_LEN && rule.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+/// The rules as they are stored: valid ids only, sorted, without repeats, bounded.
+pub fn clean(rules: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = rules.iter().filter(|r| valid_rule(r)).cloned().collect();
+    out.sort();
+    out.dedup();
+    out.truncate(MAX_RULES);
+    out
+}
+
+impl IgnoreStore {
+    pub fn new(dir: PathBuf) -> Self {
+        IgnoreStore { dir }
+    }
+
+    pub fn file_for(&self, path: &Path) -> PathBuf {
+        self.dir.join(format!("{}.json", fnv1a(&normalise(&canonical(path)))))
+    }
+
+    pub fn get(&self, path: &Path) -> DocIgnores {
+        let Ok(bytes) = std::fs::read(self.file_for(path)) else { return DocIgnores::default() };
+        let Ok(stored) = serde_json::from_slice::<Stored>(&bytes) else { return DocIgnores::default() };
+        DocIgnores { rules: clean(&stored.rules) }
+    }
+
+    /// Store `ignores` for `path`. An empty list removes the file. Only files under the store's folder are touched.
+    pub fn set(&self, path: &Path, ignores: &DocIgnores) -> Result<DocIgnores, String> {
+        let rules = clean(&ignores.rules);
+        let file = self.file_for(path);
+        if rules.is_empty() {
+            return match std::fs::remove_file(&file) {
+                Ok(()) => Ok(DocIgnores::default()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(DocIgnores::default()),
+                Err(e) => Err(e.to_string()),
+            };
+        }
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let bytes = serde_json::to_vec(&Stored { path: canonical(path).to_string_lossy().into_owned(), rules: rules.clone() }).map_err(|e| e.to_string())?;
+        atomic_write(&file, &bytes).map_err(|e| e.to_string())?;
+        Ok(DocIgnores { rules })
+    }
+}
+
+#[tauri::command]
+pub async fn suggest_ignores_get(path: PathBuf, store: tauri::State<'_, IgnoreStore>) -> Result<DocIgnores, String> {
+    Ok(store.get(&path))
+}
+
+#[tauri::command]
+pub async fn suggest_ignores_set(path: PathBuf, ignores: DocIgnores, store: tauri::State<'_, IgnoreStore>) -> Result<DocIgnores, String> {
+    store.set(&path, &ignores)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules(v: &[&str]) -> DocIgnores {
+        DocIgnores { rules: v.iter().map(|s| s.to_string()).collect() }
+    }
+
+    #[test]
+    fn the_same_file_hashes_to_one_sidecar_however_it_is_written() {
+        let d = tempfile::tempdir().unwrap();
+        let s = IgnoreStore::new(d.path().join("suggest"));
+        let a = s.file_for(Path::new("C:/Notes/a.md"));
+        assert_eq!(a, s.file_for(Path::new("c:\\notes\\A.md")));
+        assert_ne!(a, s.file_for(Path::new("C:/Notes/b.md")));
+        assert_eq!(a.parent().unwrap(), d.path().join("suggest"));
+        let name = a.file_stem().unwrap().to_string_lossy().into_owned();
+        assert_eq!(name.len(), 16);
+        assert!(name.bytes().all(|b| b.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn a_real_file_and_its_verbatim_path_share_a_sidecar() {
+        let d = tempfile::tempdir().unwrap();
+        let doc = d.path().join("n.md");
+        std::fs::write(&doc, "x").unwrap();
+        let s = IgnoreStore::new(d.path().join("suggest"));
+        let verbatim = std::fs::canonicalize(&doc).unwrap();
+        assert_eq!(s.file_for(&doc), s.file_for(&verbatim));
+    }
+
+    #[test]
+    fn rules_survive_a_round_trip_and_come_back_sorted_and_unique() {
+        let d = tempfile::tempdir().unwrap();
+        let s = IgnoreStore::new(d.path().join("suggest"));
+        let p = Path::new("C:/n/a.md");
+        assert!(s.get(p).rules.is_empty());
+        let out = s.set(p, &rules(&["style.long-sentence", "hygiene.trailing-spaces", "style.long-sentence"])).unwrap();
+        assert_eq!(out.rules, ["hygiene.trailing-spaces", "style.long-sentence"]);
+        let fresh = IgnoreStore::new(d.path().join("suggest"));
+        assert_eq!(fresh.get(p), out);
+        assert!(fresh.get(Path::new("C:/n/other.md")).rules.is_empty());
+    }
+
+    #[test]
+    fn an_empty_list_removes_the_file_and_nothing_else_is_left_behind() {
+        let d = tempfile::tempdir().unwrap();
+        let s = IgnoreStore::new(d.path().join("suggest"));
+        let p = Path::new("C:/n/a.md");
+        s.set(p, &rules(&["a.b"])).unwrap();
+        assert!(s.file_for(p).exists());
+        s.set(p, &rules(&[])).unwrap();
+        assert!(!s.file_for(p).exists());
+        assert_eq!(std::fs::read_dir(d.path().join("suggest")).unwrap().count(), 0);
+        assert!(s.set(p, &rules(&[])).is_ok());
+    }
+
+    #[test]
+    fn invalid_ids_are_dropped_and_the_list_is_bounded() {
+        let d = tempfile::tempdir().unwrap();
+        let s = IgnoreStore::new(d.path().join("suggest"));
+        let p = Path::new("C:/n/a.md");
+        let long = "x".repeat(81);
+        let many: Vec<String> = (0..300).map(|i| format!("r.{i}")).collect();
+        let out = s.set(p, &rules(&["ok.rule", "", "has space", "../../x", &long])).unwrap();
+        assert_eq!(out.rules, ["ok.rule"]);
+        assert_eq!(s.set(p, &DocIgnores { rules: many }).unwrap().rules.len(), MAX_RULES);
+    }
+
+    #[test]
+    fn the_write_is_atomic_and_leaves_the_markdown_file_alone() {
+        let d = tempfile::tempdir().unwrap();
+        let doc = d.path().join("n.md");
+        let bytes = b"# Title  \r\nsome text   \n";
+        std::fs::write(&doc, bytes).unwrap();
+        let before = std::fs::metadata(&doc).unwrap().modified().unwrap();
+        let s = IgnoreStore::new(d.path().join("data").join("suggest"));
+        s.set(&doc, &rules(&["hygiene.trailing-spaces"])).unwrap();
+        s.set(&doc, &rules(&["hygiene.trailing-spaces", "style.filler"])).unwrap();
+        assert_eq!(std::fs::read(&doc).unwrap(), bytes);
+        assert_eq!(std::fs::metadata(&doc).unwrap().modified().unwrap(), before);
+        // Only the sidecar exists in the store folder: no temp file is left.
+        let names: Vec<_> = std::fs::read_dir(d.path().join("data").join("suggest")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names.len(), 1);
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(s.file_for(&doc)).unwrap()).unwrap();
+        assert_eq!(v["rules"], serde_json::json!(["hygiene.trailing-spaces", "style.filler"]));
+    }
+
+    #[test]
+    fn a_damaged_sidecar_reads_as_no_ignores() {
+        let d = tempfile::tempdir().unwrap();
+        let s = IgnoreStore::new(d.path().join("suggest"));
+        let p = Path::new("C:/n/a.md");
+        s.set(p, &rules(&["a.b"])).unwrap();
+        std::fs::write(s.file_for(p), "{ nope").unwrap();
+        assert!(s.get(p).rules.is_empty());
+    }
+
+    #[test]
+    fn the_store_lives_under_the_test_base_when_one_is_set() {
+        let base = crate::base_from(Some("C:\\iso".into())).unwrap();
+        assert_eq!(folder_in(&base), PathBuf::from("C:\\iso").join("MarkFlow").join("suggest"));
+    }
+}

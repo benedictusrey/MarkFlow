@@ -54,6 +54,7 @@ pub fn run() {
                 }),
             ));
             app.manage(doc::history::History::new(data.join("history")));
+            app.manage(suggest::ignores::IgnoreStore::new(suggest::ignores::folder_in(&data)));
             let recovery = doc::recovery::Recovery::new(data.join("recovery"), doc::recovery::IDLE_WRITE);
             app.manage(recovery.clone());
             #[cfg(windows)]
@@ -80,6 +81,8 @@ pub fn run() {
             settings::settings_set,
             settings::settings_path,
             settings::settings_issues,
+            suggest::ignores::suggest_ignores_get,
+            suggest::ignores::suggest_ignores_set,
             backstage::doc_info,
             backstage::templates_list,
             backstage::templates_open_folder,

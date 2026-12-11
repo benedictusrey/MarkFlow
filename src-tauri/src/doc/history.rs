@@ -42,12 +42,12 @@ pub struct History {
 }
 
 /// Windows paths are case-insensitive and take both separators.
-fn normalise(path: &Path) -> String {
+pub(crate) fn normalise(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/").to_lowercase()
 }
 
 /// FNV-1a, 64 bit, written out as 16 hex digits: a stable folder name for a path.
-fn fnv1a(s: &str) -> String {
+pub(crate) fn fnv1a(s: &str) -> String {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in s.bytes() {
         h ^= u64::from(b);

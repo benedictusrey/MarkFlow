@@ -86,6 +86,7 @@ pub enum SidebarPanel {
     Explorer,
     Outline,
     Search,
+    Review,
 }
 
 impl Default for SidebarSettings {
@@ -106,6 +107,20 @@ pub struct SuggestionSettings {
     pub intensity: Intensity,
     /// Spelling marks on or off.
     pub spelling: bool,
+    /// Rules the user turned off everywhere (ids such as `hygiene.trailing-spaces`).
+    pub disabled_rules: Vec<String>,
+    /// Which kinds of suggestion are on (the intensity decides which of them may run at all).
+    pub kinds: SuggestionKinds,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SuggestionKinds {
+    pub spelling: bool,
+    pub style: bool,
+    pub hygiene: bool,
+    pub completions: bool,
+    pub ai: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,7 +209,12 @@ impl Default for PreviewSettings {
 }
 impl Default for SuggestionSettings {
     fn default() -> Self {
-        Self { intensity: Intensity::Quiet, spelling: true }
+        Self { intensity: Intensity::Quiet, spelling: true, disabled_rules: Vec::new(), kinds: SuggestionKinds::default() }
+    }
+}
+impl Default for SuggestionKinds {
+    fn default() -> Self {
+        Self { spelling: true, style: true, hygiene: true, completions: true, ai: true }
     }
 }
 
@@ -541,6 +561,22 @@ mod tests {
         assert_eq!(s.ui.hints_seen, vec!["nonPortable".to_string()]);
         assert!(set(d.path(), json!({"editor":{"focusMode":"yes"}})).is_err());
         assert!(set(d.path(), json!({"ui":{"hintsSeen":"x"}})).is_err());
+    }
+
+    #[test]
+    fn suggestion_rules_and_kinds_default_on_and_validate() {
+        let d = tempfile::tempdir().unwrap();
+        let s = load(d.path()).unwrap();
+        assert!(s.suggestions.disabled_rules.is_empty());
+        assert_eq!(s.suggestions.kinds, SuggestionKinds { spelling: true, style: true, hygiene: true, completions: true, ai: true });
+        let s = set(d.path(), json!({"suggestions":{"disabledRules":["hygiene.trailing-spaces"],"kinds":{"style":false}}})).unwrap();
+        assert_eq!(s.suggestions.disabled_rules, ["hygiene.trailing-spaces"]);
+        assert!(!s.suggestions.kinds.style && s.suggestions.kinds.hygiene);
+        assert_eq!(s.suggestions.intensity, Intensity::Quiet);
+        assert!(set(d.path(), json!({"suggestions":{"disabledRules":"x"}})).is_err());
+        assert!(set(d.path(), json!({"suggestions":{"kinds":{"ai":"no"}}})).is_err());
+        let s = set(d.path(), json!({"ui":{"sidebar":{"open":true,"panel":"review"}}})).unwrap();
+        assert_eq!(s.ui.sidebar.panel, SidebarPanel::Review);
     }
 
     #[test]
