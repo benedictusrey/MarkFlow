@@ -1,0 +1,47 @@
+// The Markdown link the caret is in, and what the Link tab does to it.
+import { EditorSelection, type EditorState, type StateCommand } from '@codemirror/state';
+
+export interface LinkInfo {
+  from: number;
+  to: number;
+  text: string;
+  url: string;
+}
+
+const LINK = /(?<!!)\[([^\]\n]*)\]\(\s*<?([^)\s>]*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
+
+export function linkAt(state: EditorState): LinkInfo | null {
+  const head = state.selection.main.head;
+  const line = state.doc.lineAt(head);
+  for (const m of line.text.matchAll(LINK)) {
+    const from = line.from + m.index!;
+    if (head >= from && head <= from + m[0].length) return { from, to: from + m[0].length, text: m[1]!, url: m[2]! };
+  }
+  return null;
+}
+
+export type LinkKind = 'web' | 'anchor' | 'file' | 'other';
+
+export function classifyLink(url: string): LinkKind {
+  const u = url.trim();
+  if (!u) return 'other';
+  if (/^(?:https?:|mailto:)/i.test(u)) return 'web';
+  if (u.startsWith('#')) return u.length > 1 ? 'anchor' : 'other';
+  if (/^[a-z][a-z0-9+.-]*:/i.test(u) || u.startsWith('//')) return 'other';
+  return 'file';
+}
+
+export const editLink = (text: string, url: string): StateCommand => ({ state, dispatch }) => {
+  const l = linkAt(state);
+  if (!l) return false;
+  const out = `[${text.replace(/[[\]\n]/g, ' ')}](${url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20')})`;
+  dispatch(state.update({ changes: { from: l.from, to: l.to, insert: out }, selection: EditorSelection.cursor(l.from + out.length), userEvent: 'input.format', scrollIntoView: true }));
+  return true;
+};
+
+export const unlink: StateCommand = ({ state, dispatch }) => {
+  const l = linkAt(state);
+  if (!l) return false;
+  dispatch(state.update({ changes: { from: l.from, to: l.to, insert: l.text }, selection: EditorSelection.cursor(l.from + l.text.length), userEvent: 'input.format', scrollIntoView: true }));
+  return true;
+};
