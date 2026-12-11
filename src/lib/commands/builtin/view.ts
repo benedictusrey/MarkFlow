@@ -1,8 +1,26 @@
 import { t } from '../../i18n/t';
 import { toggleRibbonCollapse } from '../../shell/ribbon/mode';
-import { settings } from '../../state/settings.svelte';
+import { toggleFullscreen } from '../../ipc/api';
+import { settings, update } from '../../state/settings.svelte';
 import { toggleMode, ui } from '../../state/ui.svelte';
 import { register, type Command } from '../registry';
+
+export const ZOOM_MIN = 10;
+export const ZOOM_MAX = 32;
+export const ZOOM_STEP = 2;
+export const ZOOM_DEFAULT = 16;
+
+const zoomTo = (px: number) => update({ editor: { fontSize: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, px)) } });
+
+type EditorFlag = 'focusMode' | 'typewriter' | 'lineNumbers' | 'wordWrap' | 'readableWidth' | 'syntaxMarks';
+/** A View switch kept in the settings: the editor follows the setting, no restart and no new editor. */
+const flag = (id: string, key: EditorFlag, icon: string): Command => ({
+  id,
+  title: t(id),
+  icon,
+  checked: () => settings.editor[key],
+  run: () => update({ editor: { [key]: !settings.editor[key] } }),
+});
 
 export function viewCommands(): Command[] {
   return [
@@ -40,6 +58,55 @@ export function viewCommands(): Command[] {
       keys: ['Mod-F1'],
       checked: () => settings.ui.ribbonMode === 'autoHide',
       run: toggleRibbonCollapse,
+    },
+    flag('view.focusMode', 'focusMode', 'focus'),
+    flag('view.typewriter', 'typewriter', 'align-vertical-justify-center'),
+    {
+      id: 'view.fullscreen',
+      title: t('view.fullscreen'),
+      icon: 'maximize',
+      keys: ['F11'],
+      run: () => void toggleFullscreen(),
+    },
+    {
+      id: 'view.zen',
+      title: t('view.zen'),
+      icon: 'sparkle',
+      checked: () => ui.zen,
+      run: () => {
+        ui.zen = !ui.zen;
+      },
+    },
+    // Escape leaves Zen; anywhere else it is not ours.
+    { id: 'view.exitZen', title: t('view.exitZen'), icon: 'minimize', keys: ['Escape'], when: () => ui.zen, run: () => void (ui.zen = false) },
+    flag('view.lineNumbers', 'lineNumbers', 'list-ordered'),
+    flag('view.syntaxMarks', 'syntaxMarks', 'hash'),
+    flag('view.wordWrap', 'wordWrap', 'text-wrap'),
+    flag('view.readableWidth', 'readableWidth', 'between-vertical-start'),
+    {
+      id: 'view.zoomIn',
+      title: t('view.zoomIn'),
+      icon: 'zoom-in',
+      keys: ['Mod-='],
+      enabled: () => settings.editor.fontSize < ZOOM_MAX,
+      run: () => zoomTo(settings.editor.fontSize + ZOOM_STEP),
+    },
+    {
+      id: 'view.zoomOut',
+      title: t('view.zoomOut'),
+      icon: 'zoom-out',
+      keys: ['Mod--'],
+      enabled: () => settings.editor.fontSize > ZOOM_MIN,
+      run: () => zoomTo(settings.editor.fontSize - ZOOM_STEP),
+    },
+    { id: 'view.zoomReset', title: t('view.zoomReset'), icon: 'rotate-ccw', keys: ['Mod-Alt-0'], run: () => zoomTo(ZOOM_DEFAULT) },
+    {
+      id: 'view.followSystem',
+      title: t('view.followSystem'),
+      icon: 'sun-moon',
+      checked: () => settings.theme.followSystem,
+      // The setting is kept now; the theme itself switches with the theme task.
+      run: () => update({ theme: { followSystem: !settings.theme.followSystem } }),
     },
   ];
 }

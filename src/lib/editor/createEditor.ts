@@ -1,12 +1,15 @@
 // The one CodeMirror view for the app. Each document keeps its own EditorState (so undo history is per
 // document); switching tabs swaps the state in. The editor is the source of truth while typing.
-import { history, historyKeymap, standardKeymap } from '@codemirror/commands';
+import { history, standardKeymap, undo, redo } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { Annotation, Compartment, EditorState, type Extension } from '@codemirror/state';
-import { drawSelection, EditorView, keymap, lineNumbers } from '@codemirror/view';
-import { liveStyle, refreshImages } from './liveStyle';
+import { drawSelection, EditorView, keymap, lineNumbers, type KeyBinding } from '@codemirror/view';
+import { alwaysMarks, liveStyle, refreshImages } from './liveStyle';
 import { markdownKeymap, renumberOnDelete } from './mdCommands';
 import { smartPaste } from './paste';
+import { searchExtension } from './search';
+import { stylePreview } from './stylePreview';
+import { focusMode, typewriter } from './viewModes';
 import { editorTheme } from './theme';
 
 export interface EditorOpts {
@@ -18,6 +21,12 @@ export interface EditorOpts {
   wordWrap?: boolean;
   /** The lock: no edits, no editing caret. */
   readOnly?: boolean;
+  /** Markdown syntax marks stay visible everywhere. */
+  syntaxMarks?: boolean;
+  /** Everything but the paragraph being written is dimmed. */
+  focusMode?: boolean;
+  /** The caret line stays in the middle of the window. */
+  typewriter?: boolean;
   /** Documents longer than this (characters) get large-file mode. Default 5 MB. */
   largeFileThreshold?: number;
   /** From this many characters pushes are debounced instead of immediate. Default 1 MB. */
@@ -45,7 +54,7 @@ export interface EditorHandle {
   onSelect(cb: () => void): () => void;
   /** Called after the user's own edits; never for `setText` / `setDocument`. Returns an unsubscribe function. */
   onChange(cb: ChangeListener): () => void;
-  setOptions(next: Pick<EditorOpts, 'lineNumbers' | 'wordWrap' | 'readOnly'>): void;
+  setOptions(next: Pick<EditorOpts, 'lineNumbers' | 'wordWrap' | 'readOnly' | 'syntaxMarks' | 'focusMode' | 'typewriter'>): void;
   /** Look at image lines again (the document moved folder, or the asset scope just opened). */
   refreshImages(): void;
   focus(): void;
@@ -56,6 +65,19 @@ export interface EditorHandle {
 export const DEBOUNCE_FROM = 1_000_000;
 export const DEBOUNCE_MS = 150;
 const LARGE_FILE = 5_000_000;
+
+/**
+ * Undo and redo only. CodeMirror's own history map also binds Mod-u and Alt-u (undo and redo of the selection),
+ * which would swallow keys of the app (Alt starts the ribbon's KeyTips).
+ */
+const historyKeys: KeyBinding[] = [
+  { key: 'Mod-z', run: undo, preventDefault: true },
+  { key: 'Mod-y', mac: 'Mod-Shift-z', run: redo, preventDefault: true },
+  { linux: 'Ctrl-Shift-z', run: redo, preventDefault: true },
+];
+
+/** Deliberately small: Enter, Backspace and Tab for lists and tables, then movement, deletion and history. */
+export const editorKeys: KeyBinding[] = [...markdownKeymap, ...standardKeymap, ...historyKeys];
 
 /** Marks transactions that come from the store, so they are not echoed back to it. */
 const fromStore = Annotation.define<boolean>();
@@ -76,15 +98,21 @@ const isHighSurrogate = (c: number) => c >= 0xd800 && c < 0xdc00;
 const isLowSurrogate = (c: number) => c >= 0xdc00 && c < 0xe000;
 
 export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts = {}): EditorHandle {
-  const options = { lineNumbers: false, wordWrap: true, readOnly: false, ...opts };
+  const options = { lineNumbers: false, wordWrap: true, readOnly: false, syntaxMarks: false, focusMode: false, typewriter: false, ...opts };
   const numbers = new Compartment();
   const wrap = new Compartment();
   const lock = new Compartment();
+  const marks = new Compartment();
+  const focus = new Compartment();
+  const typing = new Compartment();
   const locked = (): Extension => (options.readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []);
   const configs = (): Extension[] => [
     numbers.of(options.lineNumbers ? lineNumbers() : []),
     wrap.of(options.wordWrap ? EditorView.lineWrapping : []),
     lock.of(locked()),
+    marks.of(alwaysMarks.of(options.syntaxMarks)),
+    focus.of(options.focusMode ? focusMode() : []),
+    typing.of(options.typewriter ? typewriter() : []),
   ];
 
   const states = new Map<string, EditorState>();
@@ -133,9 +161,10 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
 
   const common: Extension[] = [
     history(),
-    // Deliberately small: Enter, Backspace and Tab for lists and tables, then movement, deletion and history,
-    // so every app shortcut reaches the app.
-    keymap.of([...markdownKeymap, ...standardKeymap, ...historyKeymap]),
+    // So every app shortcut reaches the app.
+    keymap.of(editorKeys),
+    searchExtension(),
+    stylePreview(),
     renumberOnDelete,
     smartPaste(),
     drawSelection(),
@@ -199,6 +228,9 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
         numbers.reconfigure(options.lineNumbers ? lineNumbers() : []),
         wrap.reconfigure(options.wordWrap ? EditorView.lineWrapping : []),
         lock.reconfigure(locked()),
+        marks.reconfigure(alwaysMarks.of(options.syntaxMarks)),
+        focus.reconfigure(options.focusMode ? focusMode() : []),
+        typing.reconfigure(options.typewriter ? typewriter() : []),
       ],
     });
     configVersion.set(currentId, version);
@@ -257,7 +289,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     },
     setOptions(next) {
       let changed = false;
-      for (const k of ['lineNumbers', 'wordWrap', 'readOnly'] as const) {
+      for (const k of ['lineNumbers', 'wordWrap', 'readOnly', 'syntaxMarks', 'focusMode', 'typewriter'] as const) {
         if (next[k] !== undefined && next[k] !== options[k]) {
           options[k] = next[k];
           changed = true;

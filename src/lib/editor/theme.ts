@@ -83,5 +83,47 @@ export const editorTheme = EditorView.theme({
   '.cm-md-image img': { display: 'block', maxWidth: '100%', maxHeight: '320px', borderRadius: 'var(--radius-control)' },
   '.cm-md-image-missing': { color: 'var(--text-muted)', fontFamily: 'var(--font-ui)', fontSize: 'var(--text-sm)', lineHeight: 'var(--leading-ui)' },
 
+  // Find and replace (the search panel keeps CodeMirror's markup; only the look is ours)
+  '.cm-panels': { backgroundColor: 'var(--bg-chrome)', color: 'var(--text-primary)', fontFamily: 'var(--font-ui)', fontSize: 'var(--text-base)' },
+  '.cm-panels-top': { borderBottom: '1px solid var(--border-subtle)' },
+  '.cm-search': { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-3) var(--space-8) var(--space-3) var(--space-5)' },
+  '.cm-search br': { display: 'none' },
+  '.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' },
+  '.cm-search .cm-textfield': {
+    padding: 'var(--space-2) var(--space-3)',
+    border: '1px solid var(--border-subtle)',
+    borderRadius: 'var(--radius-control)',
+    backgroundColor: 'var(--bg-editor)',
+    color: 'var(--text-primary)',
+    font: 'inherit',
+  },
+  '.cm-search .cm-textfield:focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '-1px' },
+  '.cm-search .cm-button': {
+    padding: 'var(--space-2) var(--space-4)',
+    border: '1px solid var(--border-subtle)',
+    borderRadius: 'var(--radius-control)',
+    backgroundColor: 'var(--bg-elevated)',
+    backgroundImage: 'none',
+    color: 'var(--text-primary)',
+    font: 'inherit',
+  },
+  '.cm-search .cm-button:hover': { backgroundColor: 'var(--bg-panel)' },
+  '.cm-search .cm-button:focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '-1px' },
+  '.cm-search [name=close]': { position: 'absolute', top: 'var(--space-2)', right: 'var(--space-3)', border: 'none', background: 'transparent', color: 'var(--text-muted)', fontSize: '1.2em' },
+  '.cm-searchMatch': { backgroundColor: 'color-mix(in srgb, var(--signal-amber) 30%, transparent)', outline: 'none' },
+  '.cm-searchMatch-selected': { backgroundColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' },
+
+  // Focus mode, typewriter scrolling, and the style preview of the Styles gallery
+  '.cm-md-dim': { opacity: '0.38' },
+  '.cm-typewriter .cm-scroller': { paddingBottom: '50vh' },
+  '.cm-md-pv0': { fontSize: '1em !important', fontWeight: '400 !important' },
+  '.cm-md-pv1, .cm-md-pv2, .cm-md-pv3, .cm-md-pv4, .cm-md-pv5, .cm-md-pv6': { fontWeight: 'var(--heading-weight) !important', lineHeight: '1.3' },
+  '.cm-md-pv1': { fontSize: 'var(--heading-1) !important' },
+  '.cm-md-pv2': { fontSize: 'var(--heading-2) !important' },
+  '.cm-md-pv3': { fontSize: 'var(--heading-3) !important' },
+  '.cm-md-pv4': { fontSize: 'var(--heading-4) !important' },
+  '.cm-md-pv5': { fontSize: 'var(--heading-5) !important' },
+  '.cm-md-pv6': { fontSize: 'var(--heading-6) !important' },
+
   '@media (prefers-reduced-motion: reduce)': { '.cm-cursorLayer': { animation: 'none !important' } },
 });

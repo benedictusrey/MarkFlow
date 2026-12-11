@@ -230,3 +230,12 @@ describe('createEditor', () => {
     expect(store).toBe(ed.getText());
   });
 });
+
+describe('history keys', () => {
+  it('bind undo and redo only: no Mod-u or Alt-u, which would swallow keys the app uses', async () => {
+    const { editorKeys } = await import('./createEditor');
+    const keys = editorKeys.flatMap((k) => [k.key, k.win, k.linux, k.mac].filter((x): x is string => !!x));
+    expect(keys).toEqual(expect.arrayContaining(['Mod-z', 'Mod-y']));
+    for (const k of keys) expect(['Mod-u', 'Alt-u', 'Mod-Shift-u']).not.toContain(k);
+  });
+});

@@ -5,7 +5,7 @@
 // selection or the parse tree changes. Image previews are block widgets, which CodeMirror only accepts
 // from a state field, so they live in their own field and are rescanned a changed line at a time.
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
+import { Facet, StateEffect, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { t } from '../i18n/t';
 
@@ -15,6 +15,9 @@ export interface LiveStyleOptions {
   /** Maps the URL written in the Markdown to one the webview can load; '' means it cannot be resolved. */
   resolveImage?: (src: string) => string;
 }
+
+/** On: syntax marks stay visible everywhere, not only around the caret. */
+export const alwaysMarks = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
 
 /** Tables taller than this are styled but not column-aligned. */
 const MAX_ALIGNED_ROWS = 300;
@@ -205,7 +208,8 @@ function build(view: EditorView, largeFile: boolean): DecorationSet {
   const doc = state.doc;
   const sel = state.selection.ranges;
   const out: Range<Decoration>[] = [];
-  const touches = (from: number, to: number) => sel.some((r) => r.from <= to && r.to >= from);
+  const always = state.facet(alwaysMarks);
+  const touches = (from: number, to: number) => always || sel.some((r) => r.from <= to && r.to >= from);
   /** A syntax mark: dimmed while its owner is being edited, folded away otherwise. */
   const fold = (from: number, to: number, ownerFrom: number, ownerTo: number) => {
     if (from >= to) return;
@@ -323,7 +327,7 @@ export function liveStyle(opts: LiveStyleOptions = {}): Extension {
         this.decorations = build(view, !!opts.largeFile);
       }
       update(u: ViewUpdate) {
-        if (u.docChanged || u.viewportChanged || u.selectionSet || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = build(u.view, !!opts.largeFile);
+        if (u.docChanged || u.viewportChanged || u.selectionSet || syntaxTree(u.startState) !== syntaxTree(u.state) || u.startState.facet(alwaysMarks) !== u.state.facet(alwaysMarks)) this.decorations = build(u.view, !!opts.largeFile);
       }
     },
     { decorations: (v) => v.decorations },

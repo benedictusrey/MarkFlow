@@ -42,7 +42,7 @@ describe('view commands', () => {
     expect(effectiveKeys('view.split')).toEqual(['Mod-\\']);
     expect(effectiveKeys('view.lock')).toEqual([]);
     expect(effectiveKeys('view.toggleRibbon')).toEqual(['Mod-F1']);
-    expect(all().filter((c) => c.id.startsWith('view.'))).toHaveLength(4);
+    for (const id of ['view.toggleMode', 'view.split', 'view.lock', 'view.toggleRibbon']) expect(get(id), id).toBeDefined();
   });
 
   it('the shortcut starts the mode switch without sliding, a plain run slides', async () => {

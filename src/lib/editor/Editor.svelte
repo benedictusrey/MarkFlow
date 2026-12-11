@@ -25,6 +25,9 @@
       label: t('doc.label'),
       lineNumbers: settings.editor.lineNumbers,
       wordWrap: settings.editor.wordWrap,
+      syntaxMarks: settings.editor.syntaxMarks,
+      focusMode: settings.editor.focusMode,
+      typewriter: settings.editor.typewriter,
       readOnly: ui.locked,
       resolveImage: (src) => resolveImageSrc(src, dirOf(documents.active.path)),
     });
@@ -88,8 +91,8 @@
   });
 
   $effect(() => {
-    const { lineNumbers, wordWrap } = settings.editor;
-    untrack(() => handle?.setOptions({ lineNumbers, wordWrap }));
+    const { lineNumbers, wordWrap, syntaxMarks, focusMode, typewriter } = settings.editor;
+    untrack(() => handle?.setOptions({ lineNumbers, wordWrap, syntaxMarks, focusMode, typewriter }));
   });
 
   $effect(() => {
@@ -115,6 +118,7 @@
 
 <div
   class="host"
+  class:code-nowrap={!ui.codeWrap}
   bind:this={host}
   style:--editor-size="{settings.editor.fontSize}px"
   style:--editor-leading={settings.editor.lineHeight}
@@ -125,5 +129,9 @@
   .host {
     height: 100%;
     background: var(--bg-editor);
+  }
+  /* The Code tab's Wrap switch: code blocks scroll sideways instead of wrapping. */
+  .host.code-nowrap :global(.cm-line.cm-md-codeblock) {
+    white-space: pre;
   }
 </style>
