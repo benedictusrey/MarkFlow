@@ -27,3 +27,14 @@ describe('settings store', () => {
     expect(settings.editor.lineHeight).toBe(1.65);
   });
 });
+
+describe('settings store errors', () => {
+  it('rejects update and leaves state unchanged when settings_set fails', async () => {
+    const before = JSON.stringify(settings);
+    mockIPC(() => {
+      throw 'settings JSON error: invalid type';
+    });
+    await expect(update({ editor: { fontSize: 'x' } })).rejects.toBeTruthy();
+    expect(JSON.stringify(settings)).toBe(before);
+  });
+});

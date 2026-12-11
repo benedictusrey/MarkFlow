@@ -152,11 +152,27 @@ fn defaults_value() -> Value {
     serde_json::to_value(Settings::default()).expect("defaults serialize")
 }
 
-/// Typed settings: the raw value deep-merged over the defaults. Invalid values fall back to defaults.
-pub fn typed(raw: &Value) -> Settings {
+fn merged_over_defaults(raw: &Value) -> Value {
     let mut merged = defaults_value();
     deep_merge(&mut merged, raw);
-    serde_json::from_value(merged).unwrap_or_default()
+    merged
+}
+
+/// Typed settings: the raw value deep-merged over the defaults. An invalid section falls back to
+/// that section's default; valid sections keep their values.
+pub fn typed(raw: &Value) -> Settings {
+    let m = merged_over_defaults(raw);
+    fn section<T: serde::de::DeserializeOwned + Default>(m: &Value, key: &str) -> T {
+        m.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+    }
+    Settings {
+        version: m.get("version").and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()).unwrap_or(CURRENT_VERSION),
+        theme: section(&m, "theme"),
+        editor: section(&m, "editor"),
+        ui: section(&m, "ui"),
+        files: section(&m, "files"),
+        suggestions: section(&m, "suggestions"),
+    }
 }
 
 fn path_of(dir: &Path) -> std::path::PathBuf {
@@ -211,10 +227,15 @@ pub fn load(dir: &Path) -> Result<Settings, SettingsError> {
 }
 
 pub fn set(dir: &Path, patch: Value) -> Result<Settings, SettingsError> {
+    if !patch.is_object() {
+        return Err(SettingsError::State("settings patch must be a JSON object".into()));
+    }
     let mut raw = load_raw(dir)?;
     deep_merge(&mut raw, &patch);
+    // Strict validation: reject the whole patch (nothing written) if the result is not a valid Settings.
+    let strict: Settings = serde_json::from_value(merged_over_defaults(&raw))?;
     write_atomic(dir, &raw)?;
-    Ok(typed(&raw))
+    Ok(strict)
 }
 
 pub struct SettingsState {
@@ -320,5 +341,39 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         write(d.path(), r#"{"version":1,"ui":{"ribbonMode":"bogus"}}"#);
         assert_eq!(load(d.path()).unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn invalid_section_falls_back_but_other_sections_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let text = r#"{"version":1,"ui":{"ribbonMode":"bogus"},"editor":{"fontSize":22},"theme":{"id":"dawn"}}"#;
+        write(d.path(), text);
+        let s = load(d.path()).unwrap();
+        assert_eq!(s.ui, UiSettings::default());
+        assert_eq!(s.editor.font_size, 22.0);
+        assert_eq!(s.theme.id, "dawn");
+        assert_eq!(std::fs::read_to_string(d.path().join("settings.json")).unwrap(), text);
+    }
+
+    #[test]
+    fn set_with_invalid_value_errors_and_file_unchanged() {
+        let d = tempfile::tempdir().unwrap();
+        set(d.path(), json!({"editor":{"fontSize":20}})).unwrap();
+        let before = std::fs::read_to_string(d.path().join("settings.json")).unwrap();
+        assert!(set(d.path(), json!({"editor":{"fontSize":"x"}})).is_err());
+        assert!(set(d.path(), json!({"theme":"dawn"})).is_err());
+        assert!(set(d.path(), json!({"ui":{"ribbonMode":"bogus"}})).is_err());
+        assert_eq!(std::fs::read_to_string(d.path().join("settings.json")).unwrap(), before);
+    }
+
+    #[test]
+    fn set_with_non_object_patch_errors_and_file_unchanged() {
+        let d = tempfile::tempdir().unwrap();
+        set(d.path(), json!({"editor":{"fontSize":20}})).unwrap();
+        let before = std::fs::read_to_string(d.path().join("settings.json")).unwrap();
+        for p in [json!(5), json!([]), Value::Null] {
+            assert!(set(d.path(), p).is_err());
+        }
+        assert_eq!(std::fs::read_to_string(d.path().join("settings.json")).unwrap(), before);
     }
 }
