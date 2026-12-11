@@ -36,7 +36,8 @@
   /** The document's text is written through the editor, so it is one step in the undo history. */
   function apply(id: string, rows: FmRow[]) {
     if (!documents.list.some((d) => d.id === id)) return;
-    documents.beforeRead?.();
+    // The editor hands over typing for the document it shows; another document has nothing waiting there.
+    if (id === documents.active.id) documents.beforeRead?.();
     documents.setText(id, writeFrontMatter(textOf(id), rows));
   }
   const rowsOf = (id: string): FmRow[] => {

@@ -88,7 +88,7 @@ describe('writeFrontMatter', () => {
     r[0]!.value = '';
     r[1]!.value = '';
     expect(writeFrontMatter(text, r)).toBe('---\na: ""\nb: ""\nc:\n---\n');
-    expect(writeFrontMatter('---\n---\n', [{ key: 'k', value: '' }])).toBe('---\nk:\n---\n');
+    expect(writeFrontMatter('---\n---\n', [{ key: 'k', value: '' }])).toBe('---\nk: ""\n---\n');
   });
 
   it('reads and adds keys with letters from any language', () => {

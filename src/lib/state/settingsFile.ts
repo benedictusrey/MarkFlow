@@ -8,7 +8,18 @@ import { loadSettings } from './settings.svelte';
 
 let known: string | null = null;
 
-const same = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
+/** A path as compared: no `\\?\` prefix, one separator style and no doubled ones, `.` and `..` resolved, case ignored. */
+export function normalisePath(p: string): string {
+  const parts: string[] = [];
+  for (const seg of p.replace(/^\\\\\?\\/, '').replace(/\\/g, '/').split('/')) {
+    if (seg === '..') {
+      if (parts.length > 1) parts.pop();
+    } else if (seg !== '.' && (seg !== '' || parts.length === 0)) parts.push(seg);
+  }
+  return parts.join('/').toLowerCase();
+}
+
+const same = (a: string, b: string) => normalisePath(a) === normalisePath(b);
 
 export function noteSettingsFile(path: string): void {
   known = path;

@@ -339,12 +339,6 @@ describe('saving the settings.json tab', () => {
     expect(calls.of('doc_save')).toHaveLength(0);
     expect(documents.isDirty(id!)).toBe(true);
     expect(documents.bar?.message).toContain("isn't valid JSON");
-    // Another document, saved or copied onto the settings path.
-    const other = documents.newUntitled();
-    documents.setText(other, 'not json');
-    expect(await documents.saveCopy(other)).toBe(false);
-    expect(await documents.saveAs(other)).toBe(false);
-    expect(calls.of('doc_save')).toHaveLength(0);
     documents.setText(id!, '{ "editor": {} }');
     expect(await documents.save(id!)).toBe(true);
     await settle();
@@ -352,6 +346,32 @@ describe('saving the settings.json tab', () => {
     expect(calls.of('settings_get')).toHaveLength(1);
     documents.afterSave = null;
     documents.validateWrite = null;
+  });
+
+  it('Save as and Save a copy onto settings.json, which is open in no tab, write nothing and give the JSON refusal', async () => {
+    const calls = mockBackend({ settings_path: () => file, dialog_save: () => file, doc_save: () => ({ mtime: 2, size: 2 }), recent_add: () => null });
+    await initSettingsFile();
+    documents.validateWrite = validateSettingsWrite;
+    const other = documents.newUntitled();
+    documents.setText(other, 'not json');
+    for (const run of [() => documents.saveCopy(other), () => documents.saveAs(other)]) {
+      documents.bar = null;
+      expect(await run()).toBe(false);
+      expect(calls.of('doc_save')).toHaveLength(0);
+      const message = (): string | undefined => documents.bar?.message;
+      expect(message()).toBe(validateSettingsWrite(file, 'not json'));
+      expect(message()).toMatch(/^settings\.json isn't valid JSON: .+ Nothing was saved\./);
+      expect(documents.list.find((d) => d.id === other)!.path).toBeNull();
+    }
+    documents.validateWrite = null;
+  });
+
+  it('recognises the settings path however it is spelled', () => {
+    noteSettingsFile('C:\\cfg\\MarkFlow\\settings.json');
+    for (const p of ['c:/CFG/markflow/settings.json', '\\\\?\\C:\\cfg\\MarkFlow\\settings.json', 'C:\\cfg\\\\MarkFlow//settings.json', 'C:\\cfg\\x\\..\\MarkFlow\\.\\settings.json']) {
+      expect(isSettingsFile(p), p).toBe(true);
+    }
+    for (const p of ['C:\\cfg\\MarkFlow\\settings.json.bak', 'C:\\cfg\\..\\MarkFlow\\settings.json', 'D:\\cfg\\MarkFlow\\settings.json']) expect(isSettingsFile(p), p).toBe(false);
   });
 
   it('leaves every other document alone', async () => {

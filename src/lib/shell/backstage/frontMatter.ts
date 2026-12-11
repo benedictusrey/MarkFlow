@@ -70,8 +70,8 @@ const TYPED = /^(?:true|false|yes|no|on|off|y|n|null|~|[-+]?(?:\d[\d_]*\.?\d*|\.
 /** A value as YAML: plain when that reads back the same string, quoted otherwise or when it was quoted before. */
 function scalar(r: FmRow): string {
   const v = r.value;
-  // A cleared value that was a string stays one (`key:` alone would read as null).
-  if (v === '') return r.quote === 'single' ? "''" : r.original !== undefined && r.original !== '' ? '""' : r.quote ? '""' : '';
+  // An empty value is an empty string: `key:` alone would read as null. (A line left as it was is never rewritten.)
+  if (v === '') return r.quote === 'single' ? "''" : '""';
   const risky = /^(?:[-?:](?:\s|$)|[,[\]{}#&*!|>'"%@`])/.test(v) || /^\s|\s$/.test(v) || /:(?:\s|$)/.test(v) || /\s#/.test(v) || /[\n\r]/.test(v);
   // A row that was a plain true/123/date keeps that type; any other value that would turn into one is quoted.
   const keepsType = r.quote === undefined && r.original !== undefined && TYPED.test(r.original);
@@ -79,7 +79,7 @@ function scalar(r: FmRow): string {
   return risky || r.quote || (TYPED.test(v) && !keepsType) ? JSON.stringify(v) : v;
 }
 
-const lineOf = (r: FmRow): string => (r.raw !== undefined && (r.fixed || r.value === r.original) ? r.raw : `${r.key.trim()}:${scalar(r) === '' ? '' : ` ${scalar(r)}`}`);
+const lineOf = (r: FmRow): string => (r.raw !== undefined && (r.fixed || r.value === r.original) ? r.raw : `${r.key.trim()}:${` ${scalar(r)}`}`);
 
 /** `text` with its front matter replaced by `rows` (no rows: no block). Throws for a block that is not made of plain rows. */
 export function writeFrontMatter(text: string, rows: FmRow[]): string {

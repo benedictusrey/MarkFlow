@@ -278,6 +278,30 @@ describe('Properties page', () => {
     expect(documents.list.find((d) => d.id === second)!.text).toBe('---\ntitle: Other\n---\nBody\n');
   });
 
+  it('switching documents before the pause: the typed value goes to its own document, the other one is untouched, and the editor is not asked', async () => {
+    vi.useFakeTimers();
+    try {
+      mockBackend();
+      const first = documents.active.id;
+      documents.setText(first, '---\ntitle: One\n---\nBody\n');
+      let flushes = 0;
+      documents.beforeRead = () => void flushes++;
+      const { unmount } = render(PropertiesPage);
+      await fireEvent.input(screen.getByRole('textbox', { name: 'Value of title' }), { target: { value: 'Typed' } });
+      const second = documents.newUntitled();
+      documents.setText(second, 'second doc\n');
+      vi.advanceTimersByTime(500);
+      expect(documents.list.find((d) => d.id === first)!.text).toBe('---\ntitle: Typed\n---\nBody\n');
+      expect(documents.list.find((d) => d.id === second)!.text).toBe('second doc\n');
+      expect(flushes).toBe(0);
+      unmount();
+      expect(documents.list.find((d) => d.id === second)!.text).toBe('second doc\n');
+      documents.beforeRead = null;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('writes a typed value after a short pause', async () => {
     vi.useFakeTimers();
     try {
