@@ -90,6 +90,14 @@ function dirname(path: string): string | null {
 /** Windows paths are case-insensitive and accept both separators. */
 const samePath = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
 
+/** The part of `path` below `folder` (with its leading separator), '' when it is the folder itself, null when it lies elsewhere. */
+function below(path: string, folder: string): string | null {
+  const p = path.replace(/\\/g, '/');
+  const f = folder.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (p.toLowerCase() === f.toLowerCase()) return '';
+  return p.toLowerCase().startsWith(f.toLowerCase() + '/') ? path.slice(f.length) : null;
+}
+
 class Documents {
   list: Doc[] = $state([]);
   activeId = $state('');
@@ -366,6 +374,29 @@ class Documents {
     this.folder = dir;
     void this.#recent(dir, 'folder');
     return dir;
+  }
+
+  /** A file or folder was renamed in the Explorer: every open document under it follows, keeping its text and tab. */
+  renamePath(from: string, to: string): void {
+    for (const d of this.list) {
+      if (d.path === null) continue;
+      const rest = below(d.path, from);
+      if (rest === null) continue;
+      d.path = to.replace(/[\\/]+$/, '') + rest;
+      d.name = basename(d.path);
+    }
+  }
+
+  /** A file or folder was moved to the Recycle Bin: open documents under it keep their tab and text and count as unsaved. */
+  pathRemoved(path: string): void {
+    let last: Doc | null = null;
+    for (const d of this.list) {
+      if (d.path !== null && below(d.path, path) !== null) {
+        this.#markMissing(d);
+        last = d;
+      }
+    }
+    if (last) this.bar = { tone: 'warning', message: t('bar.deleted', { name: last.name }), docId: last.id };
   }
 
   /** Write `doc` to `path`; on failure raise the error bar for `doc` and return null. */

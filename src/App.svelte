@@ -3,6 +3,8 @@
   import { bindKeys } from './lib/commands/keymap';
   import { registerAllBuiltins } from './lib/commands/builtin';
   import { execute, get, getContext } from './lib/commands/registry';
+  import { picker } from './lib/state/picker.svelte';
+  import SidebarHost from './lib/shell/sidebar/SidebarHost.svelte';
   import { activeEditor } from './lib/editor/active';
   import { headingsOf } from './lib/editor/headings';
   import { refreshToc, tocChange } from './lib/editor/toc';
@@ -126,7 +128,10 @@
     {#if documents.bar}
       <InlineBar tone={documents.bar.tone} message={documents.bar.message} actions={barActions} />
     {/if}
-    <main class="surface"><Workspace /></main>
+    <div class="body">
+      <SidebarHost />
+      <main class="surface"><Workspace /></main>
+    </div>
     {#if !ui.zen}
       <StatusBar />
     {:else}
@@ -139,6 +144,12 @@
   {/if}
 </div>
 <PopupHost />
+<!-- The palette and quick open are fetched when first opened. -->
+{#if picker.kind === 'palette'}
+  {#await import('./lib/shell/CommandPalette.svelte') then m}<m.default />{/await}
+{:else if picker.kind === 'quick'}
+  {#await import('./lib/shell/QuickOpen.svelte') then m}<m.default />{/await}
+{/if}
 <!-- The Help dialogs are fetched when first opened. -->
 {#if ui.dialog === 'guide'}
   {#await import('./lib/shell/dialogs/GuideDialog.svelte') then m}<m.default onclose={() => (ui.dialog = null)} />{/await}
@@ -173,9 +184,15 @@
   .rest {
     display: contents;
   }
+  .body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
   .surface {
     flex: 1;
     min-height: 0;
+    min-width: 0;
   }
   .app {
     position: relative;

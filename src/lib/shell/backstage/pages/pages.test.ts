@@ -5,6 +5,7 @@ import { EditorView } from '@codemirror/view';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { registerAllBuiltins } from '../../../commands/builtin';
 import { documents } from '../../../state/documents.svelte';
+import { workspace } from '../../../state/workspace.svelte';
 import Editor from '../../../editor/Editor.svelte';
 import { backstage } from '../backstageState.svelte';
 import { mockBackend, settle } from '../testSupport';
@@ -20,6 +21,7 @@ import SavePage from './SavePage.svelte';
 let offs: Array<() => void> = [];
 beforeEach(() => {
   documents.reset();
+  workspace.root = null;
   backstage.open = true;
   backstage.mounted = true;
   offs = [registerAllBuiltins()];
@@ -132,16 +134,53 @@ describe('Open page', () => {
     expect(calls.of('recent_remove')).toEqual([{ path: 'C:\\docs\\old.md' }]);
   });
 
-  it('shows recent folders as a list only, and Open folder as not available yet', async () => {
+  it('Open folder picks a folder, opens it in the Explorer and steps aside', async () => {
+    const calls = recentBackend();
+    mockBackend({
+      recent_list: () => ({ files: [], folders: [] }),
+      dialog_open: () => ['C:\\docs'],
+      workspace_open: () => ({ root: 'C:\\docs', name: 'docs', entries: [] }),
+      recent_add: () => null,
+    });
+    void calls;
+    render(OpenPage);
+    await settle();
+    await fireEvent.click(screen.getByRole('button', { name: /Open folder/ }));
+    await settle();
+    expect(workspace.root).toBe('C:\\docs');
+    expect(documents.folder).toBe('C:\\docs');
+    expect(backstage.open).toBe(false);
+  });
+
+  it('recent folders are buttons that open the folder', async () => {
     recentBackend();
+    mockBackend({
+      recent_list: () => ({ files: [], folders: [{ path: 'C:\\docs', pinned: false, lastOpened: 1, exists: true }] }),
+      workspace_open: (a) => ({ root: a.dir, name: 'docs', entries: [] }),
+      recent_add: () => null,
+    });
     render(OpenPage);
     await settle();
     const folders = screen.getByRole('list', { name: 'Recent folders' });
-    expect(within(folders).getByText('C:\\docs')).toBeTruthy();
-    expect(within(folders).queryByRole('button')).toBeNull();
-    const openFolder = screen.getByRole('button', { name: /Open folder/ }) as HTMLButtonElement;
-    expect(openFolder.disabled).toBe(true);
-    expect(openFolder.title).toBe('Not available yet');
+    await fireEvent.click(within(folders).getByRole('button', { name: /C:\\docs/ }));
+    await settle();
+    expect(workspace.root).toBe('C:\\docs');
+    expect(backstage.open).toBe(false);
+  });
+
+  it('a recent folder that is gone says so and the page stays', async () => {
+    mockBackend({
+      recent_list: () => ({ files: [], folders: [{ path: 'C:\\gone', pinned: false, lastOpened: 1, exists: false }] }),
+      workspace_open: () => {
+        throw { kind: 'NotFound', message: 'The file or folder no longer exists.' };
+      },
+    });
+    render(OpenPage);
+    await settle();
+    await fireEvent.click(within(screen.getByRole('list', { name: 'Recent folders' })).getByRole('button'));
+    await settle();
+    expect(backstage.open).toBe(true);
+    expect(documents.bar?.tone).toBe('error');
   });
 
   it('opens a recent file into a tab and steps aside', async () => {

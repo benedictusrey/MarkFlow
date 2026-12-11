@@ -6,12 +6,8 @@ import { later, registerAll } from './util';
 
 export function laterCommands(): Command[] {
   return [
-    later('view.explorer', t('view.explorer'), 'folder-tree', ['Mod-Shift-e']),
-    later('view.outline', t('view.outline'), 'list-tree', ['Mod-Shift-o']),
     later('view.themes', t('view.themes'), 'palette'),
     later('view.themeStudio', t('view.themeStudio'), 'paintbrush'),
-    later('palette.open', t('palette.open'), 'terminal'),
-    later('quickOpen.open', t('quickOpen.open'), 'file-search', ['Mod-p']),
     later('file.print', t('file.print'), 'printer', ['Mod-Alt-p']),
     later('export.html', t('export.html'), 'file-code'),
     later('export.pdf', t('export.pdf'), 'file-text'),

@@ -12,6 +12,7 @@ import { registerLaterCommands } from './later';
 import { registerReviewCommands } from './review';
 import { registerStatusCommands } from './status';
 import { registerViewCommands } from './view';
+import { registerWorkspaceCommands } from './workspace';
 
 /** Register all built-in commands; returns a function that removes them again. */
 export function registerAllBuiltins(): () => void {
@@ -29,6 +30,7 @@ export function registerAllBuiltins(): () => void {
     registerContextualCommands(),
     registerLaterCommands(),
     registerStatusCommands(),
+    registerWorkspaceCommands(),
   ];
   return () => offs.forEach((off) => off());
 }

@@ -3,6 +3,7 @@ import { setKeyOverrides } from '../commands/keymap';
 
 export type RibbonMode = 'classic' | 'simplified' | 'autoHide';
 export type PreviewFont = 'sans' | 'serif';
+export type SidebarPanel = 'explorer' | 'outline' | 'search';
 export type Intensity = 'off' | 'quiet' | 'helpful';
 
 /** Mirrors the Rust `Settings` schema (src-tauri/src/settings.rs), version 1. */
@@ -22,7 +23,7 @@ export interface Settings {
     /** The caret line stays in the middle of the window. */
     typewriter: boolean;
   };
-  ui: { ribbonMode: RibbonMode; /** Quick Access Toolbar: command ids, in order. */ qat: string[]; /** One-time hints already shown. */ hintsSeen: string[] };
+  ui: { ribbonMode: RibbonMode; /** Quick Access Toolbar: command ids, in order. */ qat: string[]; /** One-time hints already shown. */ hintsSeen: string[]; sidebar: { open: boolean; panel: SidebarPanel }; /** Commands run from the palette, newest first (at most 20). */ recentCommands: string[] };
   suggestions: { intensity: Intensity; spelling: boolean };
   preview: { font: PreviewFont; /** Load http and https images in the preview and the editor. */ remoteImages: boolean };
   appearance: { /** Mica backdrop behind the title bar on Windows 11. */ mica: boolean; /** Show the Snap Layouts flyout when resting on the maximise button. */ snapHover: boolean };
@@ -37,7 +38,7 @@ export function defaultSettings(): Settings {
     version: 1,
     theme: { id: 'dusk', followSystem: true },
     editor: { fontSize: 16, lineHeight: 1.65, readableWidth: true, wordWrap: true, lineNumbers: false, syntaxMarks: false, focusMode: false, typewriter: false },
-    ui: { ribbonMode: 'classic', qat: ['file.save', 'edit.undo', 'edit.redo'], hintsSeen: [] },
+    ui: { ribbonMode: 'classic', qat: ['file.save', 'edit.undo', 'edit.redo'], hintsSeen: [], sidebar: { open: false, panel: 'explorer' }, recentCommands: [] },
     suggestions: { intensity: 'quiet', spelling: true },
     preview: { font: 'sans', remoteImages: true },
     appearance: { mica: true, snapHover: true },

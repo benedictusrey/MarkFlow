@@ -167,7 +167,7 @@ describe('Zen', () => {
 
 describe('what belongs to later tasks', () => {
   const later = [
-    'view.explorer', 'view.outline', 'view.themes', 'view.themeStudio', 'palette.open', 'quickOpen.open', 'edit.copyRich',
+    'view.themes', 'view.themeStudio', 'edit.copyRich',
     'file.print', 'export.html', 'export.pdf', 'export.docx',
     'help.checkUpdates', 'help.reportIssue', 'review.pane', 'review.next', 'review.previous', 'review.fixAll',
     'review.readability', 'review.outlineCheck', 'review.linkChecker', 'review.compareSnapshot', 'review.language', 'review.addToDictionary', 'review.compareSaved',

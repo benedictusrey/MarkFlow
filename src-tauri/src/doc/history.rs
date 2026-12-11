@@ -113,6 +113,14 @@ impl History {
         Ok(format!("{}/{at}", folder.file_name().and_then(|n| n.to_str()).unwrap_or_default()))
     }
 
+    /// A renamed file keeps its history: the snapshots move to the folder of the new path (nothing is overwritten).
+    pub fn rename(&self, from: &Path, to: &Path) {
+        let (a, b) = (self.folder(from), self.folder(to));
+        if a != b && a.is_dir() && !b.exists() {
+            let _ = std::fs::rename(a, b);
+        }
+    }
+
     /// Record a snapshot after a successful save. A failure is logged and never fails the save.
     pub fn record(&self, path: &Path, text: &str, enc: &Enc, bom: bool, eol: Eol) {
         if let Err(e) = self.record_at(path, text, enc, bom, eol, now_ms()) {

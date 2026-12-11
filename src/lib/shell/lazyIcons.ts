@@ -17,6 +17,7 @@ import EyeOff from '@lucide/svelte/icons/eye-off';
 import FileSearch from '@lucide/svelte/icons/file-search';
 import FileText from '@lucide/svelte/icons/file-text';
 import FileType from '@lucide/svelte/icons/file-type';
+import FolderPlus from '@lucide/svelte/icons/folder-plus';
 import FolderSearch from '@lucide/svelte/icons/folder-search';
 import FolderTree from '@lucide/svelte/icons/folder-tree';
 import GitCompare from '@lucide/svelte/icons/git-compare';
@@ -85,6 +86,7 @@ export const lazyIcons: Readonly<Record<string, IconComponent>> = {
   'file-search': FileSearch,
   'file-text': FileText,
   'file-type': FileType,
+  'folder-plus': FolderPlus,
   'folder-search': FolderSearch,
   'folder-tree': FolderTree,
   'git-compare': GitCompare,

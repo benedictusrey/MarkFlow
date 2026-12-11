@@ -5,6 +5,7 @@
   import { t } from '../../../i18n/t';
   import { recentList, recentPin, recentRemove, type Recent } from '../../../ipc/api';
   import { basename, documents } from '../../../state/documents.svelte';
+  import { openFolderAt, pickFolder } from '../../../state/workspace.svelte';
   import Action from '../parts/Action.svelte';
   import { closeBackstage } from '../backstageState.svelte';
   import { folderOf } from '../format';
@@ -35,6 +36,13 @@
     if (await documents.open(path)) closeBackstage();
     else await load();
   }
+  async function openFolder() {
+    if (await pickFolder()) closeBackstage();
+  }
+  async function openRecentFolder(path: string) {
+    if (await openFolderAt(path)) closeBackstage();
+    else await load();
+  }
   async function pin(path: string, pinned: boolean) {
     await recentPin(path, pinned).catch(() => {});
     await load();
@@ -47,7 +55,7 @@
 
 <div class="page">
   <Action label={t('file.open')} hint={t('open.fileHint')} keys={formatKeys(displayKeys('file.open'), getContext().platform)} onclick={() => void openFile()} />
-  <Action label={t('file.openFolder')} hint={t('open.folderHint')} disabled reason={t('common.notAvailableYet')} onclick={() => {}} />
+  <Action label={t('file.openFolder')} hint={t('open.folderHint')} keys={formatKeys(displayKeys('file.openFolder'), getContext().platform)} onclick={() => void openFolder()} />
 
   <h3>{t('open.recent')}</h3>
   <input type="search" class="filter" aria-label={t('open.filter')} placeholder={t('open.filter')} bind:value={query} />
@@ -74,7 +82,11 @@
   {#if recent.folders.length}
     <ul class="folders" aria-label={t('open.folders')}>
       {#each recent.folders as f (f.path)}
-        <li>{f.path}</li>
+        <li class:missing={!f.exists}>
+          <button type="button" class="file" onclick={() => void openRecentFolder(f.path)}>
+            <span class="name">{f.path}{#if !f.exists}<span class="tag">{t('open.missing')}</span>{/if}</span>
+          </button>
+        </li>
       {/each}
     </ul>
   {:else if loaded}
@@ -180,11 +192,10 @@
     outline-offset: -2px;
   }
   .folders li {
-    padding: var(--space-2) var(--space-5);
-    color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    border-radius: var(--radius-control);
+  }
+  .folders li:hover {
+    background: var(--bg-panel);
   }
   .note {
     margin: 0;

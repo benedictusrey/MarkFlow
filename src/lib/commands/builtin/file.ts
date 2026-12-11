@@ -1,6 +1,7 @@
 import { t } from '../../i18n/t';
 import { closeWindow } from '../../ipc/api';
 import { documents } from '../../state/documents.svelte';
+import { pickFolder } from '../../state/workspace.svelte';
 import { register, type Command } from '../registry';
 
 const hasPath = () => documents.active.path !== null;
@@ -9,7 +10,7 @@ export function fileCommands(): Command[] {
   return [
     { id: 'file.new', title: t('file.new'), icon: 'file-plus', keys: ['Mod-n'], run: () => void documents.newUntitled() },
     { id: 'file.open', title: t('file.open'), icon: 'folder-open', keys: ['Mod-o'], run: async () => void (await documents.open()) },
-    { id: 'file.openFolder', title: t('file.openFolder'), icon: 'folder', run: async () => void (await documents.openFolder()) },
+    { id: 'file.openFolder', title: t('file.openFolder'), icon: 'folder', run: async () => void (await pickFolder()) },
     { id: 'file.save', title: t('file.save'), icon: 'save', keys: ['Mod-s'], run: async () => void (await documents.save(documents.active.id)) },
     {
       id: 'file.saveAs',

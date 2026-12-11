@@ -191,6 +191,7 @@ export const lazyIconNames: ReadonlySet<string> = new Set([
   'file-search',
   'file-text',
   'file-type',
+  'folder-plus',
   'folder-search',
   'folder-tree',
   'git-compare',

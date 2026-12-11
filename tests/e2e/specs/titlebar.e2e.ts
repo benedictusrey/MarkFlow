@@ -29,8 +29,8 @@ describe('title bar and status bar', () => {
     expect(await browser.getTitle()).toBe('crlf.md — MarkFlow');
   });
 
-  it('has the command search box (disabled until the palette exists), the QAT and the three window buttons', async () => {
-    await expect($('.titlebar .search')).toBeDisabled();
+  it('has the command search box, the QAT and the three window buttons', async () => {
+    await expect($('.titlebar .search')).not.toBeDisabled();
     await expect($('.titlebar .search')).toHaveText(expect.stringContaining('Alt+Q'));
     const qat = await browser.execute(() => [...document.querySelectorAll('.titlebar [role="toolbar"] button')].map((b) => b.getAttribute('aria-label')));
     expect(qat.length).toBe(3);

@@ -41,6 +41,7 @@ pub fn run() {
             let dir = config_dir(app.handle())?;
             app.manage(doc::recent::RecentState { dir: dir.clone(), lock: std::sync::Mutex::new(()) });
             app.manage(doc::image::KnownPaths::default());
+            app.manage(workspace::Workspace::default());
             app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()) });
 
             let data = data_dir(app.handle())?;
@@ -94,6 +95,15 @@ pub fn run() {
             commands::dialog_save,
             commands::startup_paths,
             doc::watch::watch_set,
+            workspace::index::workspace_open,
+            workspace::index::workspace_close,
+            workspace::index::workspace_list,
+            workspace::index::workspace_index,
+            workspace::index::workspace_headings,
+            workspace::search::workspace_search,
+            workspace::ops::workspace_create,
+            workspace::ops::workspace_rename,
+            workspace::ops::workspace_delete,
             doc::recovery::recovery_push,
             doc::recovery::recovery_flush,
             doc::recovery::recovery_list,

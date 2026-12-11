@@ -67,6 +67,31 @@ pub struct UiSettings {
     pub qat: Vec<String>,
     /// One-time hints already shown (ids), so each appears once.
     pub hints_seen: Vec<String>,
+    /// The sidebar: shown or not, and which panel.
+    pub sidebar: SidebarSettings,
+    /// The commands run from the palette most recently, newest first (at most 20).
+    pub recent_commands: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SidebarSettings {
+    pub open: bool,
+    pub panel: SidebarPanel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SidebarPanel {
+    Explorer,
+    Outline,
+    Search,
+}
+
+impl Default for SidebarSettings {
+    fn default() -> Self {
+        Self { open: false, panel: SidebarPanel::Explorer }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -154,7 +179,7 @@ impl Default for EditorSettings {
 }
 impl Default for UiSettings {
     fn default() -> Self {
-        Self { ribbon_mode: RibbonMode::Classic, qat: vec!["file.save".into(), "edit.undo".into(), "edit.redo".into()], hints_seen: Vec::new() }
+        Self { ribbon_mode: RibbonMode::Classic, qat: vec!["file.save".into(), "edit.undo".into(), "edit.redo".into()], hints_seen: Vec::new(), sidebar: SidebarSettings::default(), recent_commands: Vec::new() }
     }
 }
 impl Default for FileSettings {
