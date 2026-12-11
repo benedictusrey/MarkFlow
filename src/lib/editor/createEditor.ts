@@ -41,6 +41,8 @@ export interface EditorHandle {
   dropDocument(id: string): void;
   /** Hand any debounced (large document) push to the listeners now. */
   flush(): void;
+  /** Called after any change of the caret or the text, from the user or from outside. Returns an unsubscribe function. */
+  onSelect(cb: () => void): () => void;
   /** Called after the user's own edits; never for `setText` / `setDocument`. Returns an unsubscribe function. */
   onChange(cb: ChangeListener): () => void;
   setOptions(next: Pick<EditorOpts, 'lineNumbers' | 'wordWrap' | 'readOnly'>): void;
@@ -89,6 +91,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
   const scrolls = new Map<string, number>();
   const configVersion = new Map<string, number>();
   const listeners = new Set<ChangeListener>();
+  const selectListeners = new Set<() => void>();
   let version = 0;
   let currentId = opts.docId ?? '';
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -151,6 +154,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
       },
     }),
     EditorView.updateListener.of((u) => {
+      if (u.selectionSet || u.docChanged) selectListeners.forEach((cb) => cb());
       if (!u.docChanged || u.transactions.every((tr) => tr.annotation(fromStore))) return;
       if (u.state.doc.length >= (opts.debounceFrom ?? DEBOUNCE_FROM)) {
         clearTimeout(timer);
@@ -247,6 +251,10 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
       listeners.add(cb);
       return () => listeners.delete(cb);
     },
+    onSelect(cb) {
+      selectListeners.add(cb);
+      return () => selectListeners.delete(cb);
+    },
     setOptions(next) {
       let changed = false;
       for (const k of ['lineNumbers', 'wordWrap', 'readOnly'] as const) {
@@ -265,6 +273,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
       flush();
       clearTimeout(retry);
       listeners.clear();
+      selectListeners.clear();
       view.destroy();
     },
   };

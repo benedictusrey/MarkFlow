@@ -17,6 +17,11 @@
   --signal-amber: #e8b45c;
   --brand-violet: #9b6bde;
 
+  /* Window close button: coral, with the text colour that reads on it (the dark ink in Dusk). */
+  --close-hover-bg: var(--signal-coral);
+  --close-hover-text: var(--bg-chrome);
+  --close-press-bg: color-mix(in srgb, var(--signal-coral) 78%, var(--bg-chrome));
+
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
   --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 1px rgb(255 255 255 / 0.03);
   --scrim: rgb(4 8 16 / 0.55);
@@ -50,6 +55,10 @@
   --signal-amber: #9a6400;
   --brand-violet: #7a4fc4;
 
+  --close-hover-bg: var(--signal-coral);
+  --close-hover-text: var(--bg-editor);
+  --close-press-bg: color-mix(in srgb, var(--signal-coral) 78%, var(--bg-editor));
+
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
   --shadow-raised: 0 1px 2px rgb(16 24 40 / 0.16), 0 0 0 1px rgb(16 24 40 / 0.04);
   --scrim: rgb(16 24 40 / 0.32);
@@ -67,6 +76,9 @@
 }
 
 :root {
+  /* Title bar and ribbon over the Mica backdrop: the chrome colour, let through a little. */
+  --chrome-translucent: color-mix(in srgb, var(--bg-chrome) 72%, transparent);
+
   /* Spacing, 4 px base */
   --space-1: 2px;
   --space-2: 4px;

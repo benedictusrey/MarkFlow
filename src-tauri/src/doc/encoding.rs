@@ -193,6 +193,35 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded, DocError> {
     Ok(Decoded { text: normalize_eol(&text), encoding, bom, eol, mixed_eol, lossy })
 }
 
+/// Decode `bytes` as `forced` whatever they look like (the user picked the encoding). A byte order mark that
+/// belongs to that encoding is stripped and remembered. Bytes the encoding cannot map become U+FFFD and the
+/// result is flagged lossy, so a later save asks before it would change them.
+pub fn decode_as(bytes: &[u8], forced: &Enc) -> Result<Decoded, DocError> {
+    let (bom, text) = match forced {
+        Enc::Utf8 => match bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+            Some(rest) => (true, String::from_utf8_lossy(rest).into_owned()),
+            None => (false, String::from_utf8_lossy(bytes).into_owned()),
+        },
+        Enc::Utf16Le => match bytes.strip_prefix(&[0xFF, 0xFE]) {
+            Some(rest) => (true, decode_utf16(rest, true)?),
+            None => (false, decode_utf16(bytes, true)?),
+        },
+        Enc::Utf16Be => match bytes.strip_prefix(&[0xFE, 0xFF]) {
+            Some(rest) => (true, decode_utf16(rest, false)?),
+            None => (false, decode_utf16(bytes, false)?),
+        },
+        other => {
+            let enc = encoding_rs::Encoding::for_label(other.label().as_bytes())
+                .ok_or_else(|| DocError::InvalidEncoding(format!("Unknown encoding: {}", other.label())))?;
+            let (cow, _) = enc.decode_without_bom_handling(bytes);
+            (false, cow.into_owned())
+        }
+    };
+    let lossy = encode_raw(&text, forced, bom).map(|b| b != bytes).unwrap_or(true);
+    let (eol, mixed_eol) = detect_eol(&text);
+    Ok(Decoded { text: normalize_eol(&text), encoding: forced.clone(), bom, eol, mixed_eol, lossy })
+}
+
 /// Encode text for saving. Errors (rather than silently corrupting) when a character cannot be
 /// represented in the target encoding.
 pub fn encode(text: &str, encoding: &Enc, bom: bool, eol: Eol) -> Result<Vec<u8>, DocError> {
@@ -264,5 +293,34 @@ mod tests {
         // A guess that does round-trip is kept.
         let sjis = [0x93, 0xfa];
         assert_eq!(resolve_guess(&sjis, encoding_rs::SHIFT_JIS).0, Enc::Other("Shift_JIS".into()));
+    }
+
+    #[test]
+    fn forced_encoding_overrides_detection() {
+        // "caf\xe9" is windows-1252; read as UTF-8 it is malformed, so it decodes lossily.
+        let bytes = b"caf\xe9\r\n";
+        let w = decode_as(bytes, &Enc::Windows1252).unwrap();
+        assert_eq!((w.text.as_str(), w.encoding.clone(), w.bom, w.eol, w.lossy), ("caf\u{e9}\n", Enc::Windows1252, false, Eol::Crlf, false));
+        let u = decode_as(bytes, &Enc::Utf8).unwrap();
+        assert!(u.lossy && u.text.contains('\u{FFFD}'));
+        // Shift_JIS bytes read as Windows-1252 are mojibake but round-trip exactly.
+        let sjis = [0x93, 0xfa, b'\n'];
+        let d = decode_as(&sjis, &Enc::Other("Shift_JIS".into())).unwrap();
+        assert_eq!((d.text.as_str(), d.lossy), ("\u{65e5}\n", false));
+    }
+
+    #[test]
+    fn forced_encoding_keeps_and_strips_its_own_bom() {
+        let le = [0xFF, 0xFE, b'h', 0x00, b'i', 0x00];
+        let d = decode_as(&le, &Enc::Utf16Le).unwrap();
+        assert_eq!((d.text.as_str(), d.bom, d.lossy), ("hi", true, false));
+        // The BOM of another encoding is just text to this one.
+        let d = decode_as(&le, &Enc::Windows1252).unwrap();
+        assert!(!d.bom && d.text.starts_with("\u{ff}\u{fe}"));
+        let u8bom = [0xEF, 0xBB, 0xBF, b'a'];
+        let d = decode_as(&u8bom, &Enc::Utf8).unwrap();
+        assert_eq!((d.text.as_str(), d.bom, d.lossy), ("a", true, false));
+        assert!(matches!(decode_as(&[0xFF, 0xFE, 0x41], &Enc::Utf16Le), Err(DocError::InvalidEncoding(_))));
+        assert!(matches!(decode_as(b"x", &Enc::Other("no-such".into())), Err(DocError::InvalidEncoding(_))));
     }
 }

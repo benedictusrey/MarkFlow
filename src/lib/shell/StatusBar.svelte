@@ -1,0 +1,361 @@
+<script lang="ts">
+  // The status bar (A5): position, word count, encoding, line ending, flavour and save state. Every item that
+  // does something is a button that runs a command.
+  import { tick } from 'svelte';
+  import { caret } from '../editor/caret.svelte';
+  import { execute, get, getContext, subscribe } from '../commands/registry';
+  import { t } from '../i18n/t';
+  import { documents } from '../state/documents.svelte';
+  import { ui, type StatusMenu } from '../state/ui.svelte';
+  import type { Eol } from '../ipc/api';
+  import { encodingLabel, reopenChoices, sameChoice, saveChoices } from './encodings';
+  import Popover from './Popover.svelte';
+  import { docStats, readingTime, type DocStats } from './stats';
+
+  /** A change in the text waits this long before it is counted. */
+  const STATS_DELAY_MS = 150;
+  /** Past this size counting takes long enough to be worth waiting for. */
+  const BIG_DOC = 1_000_000;
+
+  const number = new Intl.NumberFormat();
+  const doc = $derived(documents.active);
+  const status = $derived(documents.saveStatus(doc.id));
+
+  // The commands this bar needs may come and go (the editor, the palette), so their state is looked at again
+  // whenever the registry changes.
+  let registryVersion = $state(0);
+  $effect(() => subscribe(() => registryVersion++));
+  const gotoEnabled = $derived.by(() => {
+    void registryVersion;
+    void ui.mode;
+    void ui.split;
+    const cmd = get('edit.gotoLine');
+    return !!cmd && (cmd.enabled?.(getContext()) ?? true);
+  });
+
+  // ---- Word count: counted after a pause, never while a key is going down ------------------------------
+
+  let stats = $state<DocStats>({ words: 0, characters: 0, minutes: 0 });
+  let countedDoc = '';
+  $effect(() => {
+    const { id, text } = documents.active;
+    const first = id !== countedDoc;
+    countedDoc = id;
+    if (first) {
+      stats = docStats(text);
+      return;
+    }
+    const timer = setTimeout(() => (stats = docStats(text)), text.length > BIG_DOC ? 5 * STATS_DELAY_MS : STATS_DELAY_MS);
+    return () => clearTimeout(timer);
+  });
+
+  const wordsLabel = $derived(stats.words === 1 ? t('status.word') : t('status.words', { count: number.format(stats.words) }));
+  const reading = $derived.by(() => {
+    const r = readingTime(stats.words);
+    return r.kind === 'none' ? t('stats.readingNone') : r.kind === 'under' ? t('stats.readingUnder') : t('stats.readingMinutes', { n: r.minutes });
+  });
+
+  // ---- Encoding and line ending ------------------------------------------------------------------------
+
+  const encName = $derived(encodingLabel(doc.encoding, doc.bom));
+  const eolName = $derived(t(`eol.${doc.eol}`));
+  const eolChoices: Array<{ eol: Eol; hint: string }> = [
+    { eol: 'lf', hint: 'eol.lfHint' },
+    { eol: 'crlf', hint: 'eol.crlfHint' },
+  ];
+
+  let encView = $state<'root' | 'reopen' | 'save'>('root');
+  let buttons: Partial<Record<StatusMenu, HTMLButtonElement>> = $state({});
+
+  $effect(() => {
+    if (ui.statusMenu !== 'encoding') encView = 'root';
+  });
+
+  const closeMenu = (menu: StatusMenu) => {
+    if (ui.statusMenu === menu) ui.statusMenu = null;
+  };
+
+  async function show(view: 'root' | 'reopen' | 'save', from: HTMLElement) {
+    const menu = from.closest<HTMLElement>('[role="menu"]');
+    encView = view;
+    await tick();
+    menu?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus();
+  }
+
+  function onEncodingKey(e: KeyboardEvent) {
+    if (e.key === 'ArrowLeft' && encView !== 'root') {
+      e.preventDefault();
+      e.stopPropagation();
+      void show('root', e.target as HTMLElement);
+    }
+  }
+
+  async function reopen(encoding: string, close: (restore?: boolean) => void) {
+    close();
+    await documents.reopenWithEncoding(doc.id, encoding);
+  }
+</script>
+
+<footer class="status" aria-label={t('status.label')}>
+  <button
+    type="button"
+    class="item"
+    disabled={!gotoEnabled}
+    aria-label={t('status.position', { line: caret.line, col: caret.col })}
+    onclick={() => void execute('edit.gotoLine')}
+  >
+    {t('status.positionShort', { line: number.format(caret.line), col: number.format(caret.col) })}
+  </button>
+
+  <button
+    type="button"
+    class="item"
+    aria-haspopup="dialog"
+    aria-expanded={ui.statusMenu === 'stats'}
+    aria-label={t('status.wordsLabel', { count: number.format(stats.words) })}
+    bind:this={buttons.stats}
+    onclick={() => void execute('status.stats')}
+  >
+    {wordsLabel}
+  </button>
+
+  <button
+    type="button"
+    class="item"
+    aria-haspopup="menu"
+    aria-expanded={ui.statusMenu === 'encoding'}
+    aria-label={t('encoding.label', { name: encName })}
+    bind:this={buttons.encoding}
+    onclick={() => void execute('status.encoding')}
+  >
+    {encName}
+  </button>
+
+  <button
+    type="button"
+    class="item"
+    aria-haspopup="menu"
+    aria-expanded={ui.statusMenu === 'eol'}
+    aria-label={t('eol.label', { name: eolName })}
+    title={doc.mixedEol ? t('eol.mixed', { name: eolName }) : undefined}
+    bind:this={buttons.eol}
+    onclick={() => void execute('status.eol')}
+  >
+    {eolName}
+  </button>
+
+  <span class="plain" aria-label={t('status.flavourLabel')}>{t('status.flavour')}</span>
+
+  <span class="grow"></span>
+
+  {#if status === 'failed'}
+    <button type="button" class="item failed" aria-label={t('status.failedLabel')} onclick={() => documents.showSaveFailure(doc.id)}>
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>
+      {t('status.failed')}
+    </button>
+  {:else}
+    <span class="plain save" aria-live="polite" data-state={status}>{t(`status.${status}`)}</span>
+  {/if}
+
+  {#if ui.statusMenu === 'stats' && buttons.stats}
+    <Popover anchor={buttons.stats} role="dialog" label={t('stats.title')} onclose={() => closeMenu('stats')}>
+      {#snippet children()}
+        <dl class="stats">
+          <dt>{t('stats.words')}</dt>
+          <dd>{number.format(stats.words)}</dd>
+          <dt>{t('stats.characters')}</dt>
+          <dd>{number.format(stats.characters)}</dd>
+          <dt>{t('stats.reading')}</dt>
+          <dd>{reading}</dd>
+        </dl>
+      {/snippet}
+    </Popover>
+  {/if}
+
+  {#if ui.statusMenu === 'eol' && buttons.eol}
+    <Popover anchor={buttons.eol} role="menu" label={t('eol.menu')} onclose={() => closeMenu('eol')}>
+      {#snippet children(close)}
+        {#each eolChoices as c (c.eol)}
+          <button
+            type="button"
+            role="menuitemradio"
+            class="entry"
+            aria-checked={doc.eol === c.eol}
+            onclick={() => {
+              documents.setEol(doc.id, c.eol);
+              close();
+            }}
+          >
+            <span class="tick" aria-hidden="true">{#if doc.eol === c.eol}<svg viewBox="0 0 24 24" width="14" height="14"><path d="M20 6 9 17l-5-5" /></svg>{/if}</span>
+            <span>{t(`eol.${c.eol}`)}</span>
+            <span class="hint">{t(c.hint)}</span>
+          </button>
+        {/each}
+      {/snippet}
+    </Popover>
+  {/if}
+
+  {#if ui.statusMenu === 'encoding' && buttons.encoding}
+    <Popover anchor={buttons.encoding} role="menu" label={t('encoding.menu')} onclose={() => closeMenu('encoding')}>
+      {#snippet children(close)}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="view" onkeydown={onEncodingKey}>
+          {#if encView === 'root'}
+            <button type="button" role="menuitem" class="entry" disabled={doc.path === null} onclick={(e) => void show('reopen', e.currentTarget)}>
+              <span class="tick" aria-hidden="true"></span><span>{t('encoding.reopen')}</span>
+            </button>
+            <button type="button" role="menuitem" class="entry" onclick={(e) => void show('save', e.currentTarget)}>
+              <span class="tick" aria-hidden="true"></span><span>{t('encoding.saveWith')}</span>
+            </button>
+          {:else}
+            <button type="button" role="menuitem" class="entry back" onclick={(e) => void show('root', e.currentTarget)}>
+              <span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14"><path d="m15 18-6-6 6-6" /></svg></span><span>{encView === 'reopen' ? t('encoding.reopenTitle') : t('encoding.saveTitle')}</span>
+            </button>
+            {#each encView === 'reopen' ? reopenChoices() : saveChoices() as c (c.label)}
+              {@const current = sameChoice(c, doc.encoding, doc.bom)}
+              <button
+                type="button"
+                role="menuitemradio"
+                class="entry"
+                aria-checked={current}
+                onclick={() => {
+                  if (encView === 'reopen') void reopen(c.encoding, close);
+                  else {
+                    documents.setEncoding(doc.id, c.encoding, c.bom);
+                    close();
+                  }
+                }}
+              >
+                <span class="tick" aria-hidden="true">{#if current}<svg viewBox="0 0 24 24" width="14" height="14"><path d="M20 6 9 17l-5-5" /></svg>{/if}</span><span>{c.label}</span>
+              </button>
+            {/each}
+          {/if}
+        </div>
+      {/snippet}
+    </Popover>
+  {/if}
+</footer>
+
+<style>
+  .status {
+    display: flex;
+    align-items: stretch;
+    block-size: 24px;
+    padding-inline: var(--space-2);
+    background: var(--bg-chrome);
+    border-block-start: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    user-select: none;
+  }
+  .item,
+  .plain {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding-inline: var(--space-4);
+    white-space: nowrap;
+  }
+  .item {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: default;
+  }
+  .item:hover:not(:disabled) {
+    background: var(--bg-panel);
+    color: var(--text-primary);
+  }
+  .item:active:not(:disabled) {
+    background: var(--bg-editor);
+  }
+  .item[aria-expanded='true'] {
+    background: var(--bg-panel);
+    color: var(--text-primary);
+  }
+  .item:disabled {
+    opacity: 0.55;
+  }
+  .item:focus-visible {
+    outline-offset: -2px;
+  }
+  .grow {
+    flex: 1;
+  }
+  .failed {
+    color: var(--signal-coral);
+  }
+  .failed svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .stats {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: var(--space-2) var(--space-7);
+    margin: 0;
+    padding: var(--space-3) var(--space-5);
+  }
+  .stats dt {
+    color: var(--text-muted);
+  }
+  .stats dd {
+    margin: 0;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .view {
+    display: grid;
+  }
+  .entry {
+    display: grid;
+    grid-template-columns: 16px 1fr auto;
+    align-items: center;
+    gap: var(--space-3);
+    inline-size: 100%;
+    padding: var(--space-3) var(--space-5) var(--space-3) var(--space-3);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    text-align: start;
+    white-space: nowrap;
+    cursor: default;
+  }
+  .entry:hover:not(:disabled),
+  .entry:focus-visible {
+    background: var(--bg-panel);
+  }
+  .entry:focus-visible {
+    outline-offset: -2px;
+  }
+  .entry:disabled {
+    color: var(--text-muted);
+    opacity: 0.6;
+  }
+  .tick {
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+  }
+  .tick svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .hint {
+    color: var(--text-muted);
+  }
+  .back .tick {
+    color: var(--text-muted);
+  }
+</style>

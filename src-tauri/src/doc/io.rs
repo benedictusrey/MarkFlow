@@ -179,9 +179,17 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), DocError> {
 }
 
 pub fn open(path: &Path) -> Result<LoadedDoc, DocError> {
+    open_as(path, None)
+}
+
+/// Open `path`; with `forced` the bytes are read as that encoding instead of the detected one.
+pub fn open_as(path: &Path, forced: Option<&Enc>) -> Result<LoadedDoc, DocError> {
     let bytes = std::fs::read(path).map_err(map_io)?;
     let mtime = std::fs::metadata(path).and_then(|m| m.modified()).map_err(map_io)?;
-    let d = encoding::decode(&bytes)?;
+    let d = match forced {
+        Some(enc) => encoding::decode_as(&bytes, enc)?,
+        None => encoding::decode(&bytes)?,
+    };
     Ok(LoadedDoc {
         path: path.to_path_buf(),
         text: d.text,
@@ -219,6 +227,14 @@ pub async fn doc_open(app: tauri::AppHandle, path: PathBuf, watch: tauri::State<
     Ok(doc)
 }
 
+/// Read a file again as the encoding the user chose ("Reopen with encoding").
+#[tauri::command]
+pub async fn doc_reopen(path: PathBuf, encoding: Enc, watch: tauri::State<'_, Watcher>) -> Result<LoadedDoc, DocError> {
+    let doc = open_as(&path, Some(&encoding))?;
+    watch.record(&path);
+    Ok(doc)
+}
+
 #[tauri::command]
 pub async fn doc_save(
     app: tauri::AppHandle,
@@ -252,6 +268,22 @@ mod tests {
         let info = save_tracked(&f, "hello", &Enc::Utf8, false, Eol::Lf, &watch, &History::new(blocker)).unwrap();
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "hello");
         assert_eq!(info.size, 5);
+    }
+
+    #[test]
+    fn reopening_with_an_encoding_decodes_the_same_bytes_differently() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("a.md");
+        std::fs::write(&f, [b'c', b'a', b'f', 0xe9, b'\r', b'\n']).unwrap();
+        let detected = open(&f).unwrap();
+        assert_eq!(detected.text, "caf\u{e9}\n");
+        let as_utf8 = open_as(&f, Some(&Enc::Utf8)).unwrap();
+        assert_eq!(as_utf8.encoding, Enc::Utf8);
+        assert!(as_utf8.lossy && as_utf8.text.contains('\u{FFFD}'));
+        let as_latin = open_as(&f, Some(&Enc::Windows1252)).unwrap();
+        assert_eq!((as_latin.text.as_str(), as_latin.eol, as_latin.lossy), ("caf\u{e9}\n", Eol::Crlf, false));
+        // Nothing was written: the file is exactly as it was.
+        assert_eq!(std::fs::read(&f).unwrap(), [b'c', b'a', b'f', 0xe9, b'\r', b'\n']);
     }
 
     #[test]

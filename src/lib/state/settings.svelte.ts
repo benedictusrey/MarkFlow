@@ -10,10 +10,11 @@ export interface Settings {
   version: number;
   theme: { id: string; followSystem: boolean };
   editor: { fontSize: number; lineHeight: number; readableWidth: boolean; wordWrap: boolean; lineNumbers: boolean };
-  ui: { ribbonMode: RibbonMode };
+  ui: { ribbonMode: RibbonMode; /** Quick Access Toolbar: command ids, in order. */ qat: string[] };
   files: { autosave: Autosave };
   suggestions: { intensity: Intensity };
   preview: { font: PreviewFont };
+  appearance: { /** Mica backdrop behind the title bar on Windows 11. */ mica: boolean };
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -23,10 +24,11 @@ export function defaultSettings(): Settings {
     version: 1,
     theme: { id: 'dusk', followSystem: true },
     editor: { fontSize: 16, lineHeight: 1.65, readableWidth: true, wordWrap: true, lineNumbers: false },
-    ui: { ribbonMode: 'classic' },
+    ui: { ribbonMode: 'classic', qat: ['file.save', 'edit.undo', 'edit.redo'] },
     files: { autosave: 'off' },
     suggestions: { intensity: 'quiet' },
     preview: { font: 'sans' },
+    appearance: { mica: true },
   };
 }
 

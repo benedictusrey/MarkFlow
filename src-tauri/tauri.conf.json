@@ -20,6 +20,7 @@
         "minWidth": 720,
         "minHeight": 480,
         "decorations": false,
+        "transparent": true,
         "resizable": true,
         "center": true
       }

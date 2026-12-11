@@ -5,20 +5,28 @@
   import { registerFileCommands } from './lib/commands/builtin/file';
   import { registerFormatCommands } from './lib/commands/builtin/format';
   import { registerInsertCommands } from './lib/commands/builtin/insert';
+  import { registerStatusCommands } from './lib/commands/builtin/status';
   import { registerViewCommands } from './lib/commands/builtin/view';
   import { t } from './lib/i18n/t';
-  import { setWindowTitle } from './lib/ipc/api';
+  import { setWindowMica, setWindowTitle } from './lib/ipc/api';
   import CompareDialog from './lib/shell/CompareDialog.svelte';
   import ConfirmCloseDialog from './lib/shell/ConfirmCloseDialog.svelte';
   import DocTabs from './lib/shell/DocTabs.svelte';
+  import GotoBar from './lib/shell/GotoBar.svelte';
   import InlineBar from './lib/shell/InlineBar.svelte';
   import QuitDialog from './lib/shell/QuitDialog.svelte';
+  import StatusBar from './lib/shell/StatusBar.svelte';
+  import TitleBar from './lib/shell/TitleBar.svelte';
   import Workspace from './lib/shell/Workspace.svelte';
   import { documents } from './lib/state/documents.svelte';
   import { startLifecycle } from './lib/state/lifecycle';
+  import { loadSettings, settings } from './lib/state/settings.svelte';
+  import { ui } from './lib/state/ui.svelte';
 
   onMount(() => {
-    const offs = [registerFileCommands(), registerEditCommands(), registerFormatCommands(), registerInsertCommands(), registerViewCommands(), bindKeys(window)];
+    const offs = [registerFileCommands(), registerEditCommands(), registerFormatCommands(), registerInsertCommands(), registerViewCommands(), registerStatusCommands(), bindKeys(window)];
+    // The saved settings replace the defaults the first frame was drawn with.
+    void loadSettings().catch(() => {});
     let stop: (() => void) | undefined;
     let unmounted = false;
     void startLifecycle().then((s) => (unmounted ? s() : (stop = s)));
@@ -33,6 +41,15 @@
     const title = t('app.windowTitle', { name: documents.active.name });
     document.title = title;
     void setWindowTitle(title);
+  });
+
+  // Mica behind the title bar on Windows 11, when the setting allows it. The page stays solid everywhere else.
+  $effect(() => {
+    const wanted = settings.appearance.mica;
+    void setWindowMica(wanted).then((on) => {
+      ui.mica = on;
+      document.documentElement.dataset.mica = on ? 'on' : 'off';
+    });
   });
 
   const barActions = $derived.by(() => {
@@ -55,11 +72,16 @@
 </script>
 
 <div class="app" inert={documents.prompt !== null || documents.quit !== null || documents.compare !== null}>
+  <TitleBar />
   <DocTabs />
+  {#if ui.gotoLine}
+    <GotoBar />
+  {/if}
   {#if documents.bar}
     <InlineBar tone={documents.bar.tone} message={documents.bar.message} actions={barActions} />
   {/if}
   <main class="surface"><Workspace /></main>
+  <StatusBar />
 </div>
 
 {#if documents.prompt && promptDoc}

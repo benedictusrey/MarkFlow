@@ -8,6 +8,7 @@
   import { settings } from '../state/settings.svelte';
   import { ui } from '../state/ui.svelte';
   import { setActiveEditor } from './active';
+  import { followCaret, readCaret } from './caret.svelte';
   import { createEditor, type EditorHandle } from './createEditor';
   import { dirOf, resolveImageSrc } from './imageSrc';
 
@@ -34,11 +35,13 @@
       documents.setText(id, text);
     });
     h.focus();
+    const stopCaret = followCaret(h.view, h.onSelect);
     // Anything that reads document text from the store first asks the editor to hand over pending typing.
     documents.beforeRead = () => h.flush();
     return () => {
       documents.beforeRead = null;
       setActiveEditor(null);
+      stopCaret();
       off();
       h.destroy();
       handle = undefined;
@@ -54,6 +57,7 @@
       if (id !== h.docId) {
         h.setDocument(id, text);
         agreed = text;
+        readCaret(h.view);
         h.focus();
       } else if (text !== agreed) {
         h.setText(text);

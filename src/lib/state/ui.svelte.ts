@@ -1,6 +1,7 @@
 // Window-level view state. Lives in memory only: the app always opens in Markdown.
 
 export type Mode = 'markdown' | 'preview';
+export type StatusMenu = 'stats' | 'encoding' | 'eol';
 /** What made the change: the shortcut (no slide, focus follows), a click or command (focus follows), or the arrow keys on the switch (focus stays on it). */
 export type Source = 'shortcut' | 'pointer' | 'keyboard-radio';
 
@@ -20,6 +21,12 @@ export const ui = $state({
   splitPct: 50,
   /** Source line a change of mode should put the caret on (a double click in the preview). */
   caretLine: null as number | null,
+  /** The Go to line bar is open. */
+  gotoLine: false,
+  /** The status bar menu or popover that is open. */
+  statusMenu: null as StatusMenu | null,
+  /** The Mica backdrop is showing behind the title bar. */
+  mica: false,
 });
 
 export function setMode(mode: Mode, source: Source = 'pointer'): void {

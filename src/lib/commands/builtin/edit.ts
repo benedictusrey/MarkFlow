@@ -1,10 +1,38 @@
+import { redo, undo } from '@codemirror/commands';
 import { t } from '../../i18n/t';
-import { activeEditor, editorEditable } from '../../editor/active';
+import { activeEditor, editorEditable, editorShown, runEditorCommand } from '../../editor/active';
+import { goToLine } from '../../editor/goto';
+import { ui } from '../../state/ui.svelte';
 import { insertPlainText } from '../../editor/paste';
 import { register, type Command } from '../registry';
 
+/** A text box outside the editor has the focus (the Go to line bar): undo and redo belong to it. */
+const inOtherTextField = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+const canStepHistory = () => editorEditable() && !inOtherTextField();
+
 export function editCommands(): Command[] {
   return [
+    { id: 'edit.undo', title: t('edit.undo'), icon: 'undo-2', keys: ['Mod-z'], enabled: canStepHistory, run: () => void runEditorCommand(undo) },
+    { id: 'edit.redo', title: t('edit.redo'), icon: 'redo-2', keys: ['Mod-y', 'Mod-Shift-z'], enabled: canStepHistory, run: () => void runEditorCommand(redo) },
+    {
+      id: 'edit.gotoLine',
+      title: t('edit.gotoLine'),
+      icon: 'corner-down-right',
+      keys: ['Mod-g'],
+      // Moving about is fine in a locked document; there is just nothing to move in while Preview hides the editor.
+      enabled: editorShown,
+      // With a line number it goes there; without, it asks for one in a bar.
+      run: (_ctx, arg) => {
+        const ed = activeEditor();
+        if (typeof arg === 'number' && ed) {
+          goToLine(ed.view, arg);
+          ui.gotoLine = false;
+          ed.focus();
+        } else {
+          ui.gotoLine = true;
+        }
+      },
+    },
     {
       id: 'edit.pastePlain',
       title: t('edit.pastePlain'),

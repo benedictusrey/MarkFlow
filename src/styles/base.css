@@ -21,3 +21,9 @@ body {
 #app {
   height: 100%;
 }
+
+/* With Mica behind the window the page itself is clear; every surface that wants a solid colour paints its own. */
+html[data-mica='on'],
+html[data-mica='on'] body {
+  background: transparent;
+}

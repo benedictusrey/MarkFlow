@@ -23,6 +23,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // Only the Snap Layouts helper is used (the title bar and its buttons are drawn by the app).
+        .plugin(tauri_plugin_decorum::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             use tauri::Manager;
@@ -66,6 +68,7 @@ pub fn run() {
             settings::settings_get,
             settings::settings_set,
             doc::io::doc_open,
+            doc::io::doc_reopen,
             doc::io::doc_save,
             doc::recent::recent_list,
             doc::recent::recent_add,
@@ -87,7 +90,9 @@ pub fn run() {
             render::html_to_md::html_to_markdown,
             render::markdown::render_markdown,
             commands::open_external,
-            platform::session::session_ending
+            platform::session::session_ending,
+            platform::chrome::windows_11_build,
+            platform::chrome::window_mica
         ])
         .build(tauri::generate_context!())
         .expect("error while building MarkFlow")

@@ -6,6 +6,7 @@ import {
   dialogOpen,
   dialogSave,
   docOpen,
+  docReopen,
   docSave,
   recentAdd,
   recoveryClear,
@@ -34,7 +35,17 @@ export interface Doc {
   missing: boolean;
   /** The "Untitled N" name an untitled document falls back to when its text has no heading. */
   untitledName: string;
+  /** Encoding, byte order mark and line ending the file on disk has: a document that differs counts as edited. */
+  savedEncoding: string;
+  savedBom: boolean;
+  savedEol: Eol;
+  /** A save is being written right now. */
+  saving: boolean;
+  /** Why the last save failed, until a save works. */
+  saveFailure: string | null;
 }
+
+export type SaveStatus = 'saved' | 'edited' | 'saving' | 'failed';
 
 export type PromptAnswer = 'save' | 'discard' | 'cancel';
 /** `close`: Save / Don't save / Cancel. `revert`: Revert (answered `discard`) / Cancel. */
@@ -126,7 +137,55 @@ class Documents {
   }
 
   #dirty(d: Doc): boolean {
-    return d.missing || d.text !== d.savedText;
+    return d.missing || d.text !== d.savedText || d.encoding !== d.savedEncoding || d.bom !== d.savedBom || d.eol !== d.savedEol;
+  }
+
+  /** What the status bar says about this document's file. */
+  saveStatus(id: string): SaveStatus {
+    const d = this.list.find((x) => x.id === id);
+    if (!d) return 'saved';
+    if (d.saving) return 'saving';
+    if (d.saveFailure !== null) return 'failed';
+    return this.#dirty(d) ? 'edited' : 'saved';
+  }
+
+  /** Bring the last save failure back up as a bar. */
+  showSaveFailure(id: string): void {
+    const d = this.list.find((x) => x.id === id);
+    if (d?.saveFailure) this.bar = { tone: 'error', message: d.saveFailure, docId: d.id };
+  }
+
+  /** The line ending the next save writes. The text in memory always uses `\n`. */
+  setEol(id: string, eol: Eol): void {
+    const d = this.list.find((x) => x.id === id);
+    if (d) d.eol = eol;
+  }
+
+  /** The encoding (and byte order mark) the next save writes. */
+  setEncoding(id: string, encoding: string, bom: boolean): void {
+    const d = this.list.find((x) => x.id === id);
+    if (!d) return;
+    d.encoding = encoding;
+    d.bom = bom;
+  }
+
+  /** Read the file again as `encoding`. Needs a saved file and no unsaved changes, so nothing is lost. */
+  async reopenWithEncoding(id: string, encoding: string): Promise<boolean> {
+    this.beforeRead?.();
+    const doc = this.list.find((d) => d.id === id);
+    if (!doc || doc.path === null) return false;
+    if (this.#dirty(doc)) {
+      this.bar = { tone: 'info', message: t('bar.reopenDirty', { name: doc.name }) };
+      return false;
+    }
+    try {
+      this.#apply(doc, await docReopen(doc.path, encoding));
+      this.#conflicts.delete(id);
+      return true;
+    } catch (e) {
+      this.bar = { tone: 'error', message: t('bar.openFailed', { name: doc.name, reason: this.#openReason(asDocError(e)) }) };
+      return false;
+    }
   }
 
   isDirty(id: string): boolean {
@@ -180,9 +239,17 @@ class Documents {
     return n === 1 ? t('doc.untitled') : t('doc.untitledN', { n });
   }
 
-  #add(doc: Omit<Doc, 'id'>): string {
+  #add(doc: Omit<Doc, 'id' | 'savedEncoding' | 'savedBom' | 'savedEol' | 'saving' | 'saveFailure'> & Partial<Pick<Doc, 'savedEncoding' | 'savedBom' | 'savedEol'>>): string {
     const id = `d${++this.#seq}`;
-    this.list.push({ id, ...doc });
+    this.list.push({
+      id,
+      savedEncoding: doc.encoding,
+      savedBom: doc.bom,
+      savedEol: doc.eol,
+      saving: false,
+      saveFailure: null,
+      ...doc,
+    });
     this.activeId = id;
     return id;
   }
@@ -280,15 +347,16 @@ class Documents {
 
   /** Write `doc` to `path`; on failure raise the error bar for `doc` and return null. */
   async #write(doc: Doc, path: string, encoding: string, bom: boolean) {
+    doc.saving = true;
     try {
       return await docSave(path, doc.text, encoding, bom, doc.eol);
     } catch (e) {
-      this.bar = {
-        tone: 'error',
-        message: t('bar.saveFailed', { name: doc.name, reason: this.#saveReason(asDocError(e)) }),
-        docId: doc.id,
-      };
+      const message = t('bar.saveFailed', { name: doc.name, reason: this.#saveReason(asDocError(e)) });
+      doc.saveFailure = message;
+      this.bar = { tone: 'error', message, docId: doc.id };
       return null;
+    } finally {
+      doc.saving = false;
     }
   }
 
@@ -301,10 +369,14 @@ class Documents {
       this.bar = { tone: 'info', message: t('bar.lossy') };
       return this.saveAs(id);
     }
-    const text = doc.text;
-    const info = await this.#write(doc, doc.path, doc.encoding, doc.bom);
+    const { text, encoding, bom, eol } = doc;
+    const info = await this.#write(doc, doc.path, encoding, bom);
     if (!info) return false;
     doc.savedText = text;
+    doc.savedEncoding = encoding;
+    doc.savedBom = bom;
+    doc.savedEol = eol;
+    doc.saveFailure = null;
     doc.mtime = info.mtime;
     doc.missing = false;
     this.#conflicts.delete(doc.id);
@@ -340,9 +412,13 @@ class Documents {
     if (this.#blockedByOtherTab(id, path)) return false;
     // A lossy file would write U+FFFD over its odd bytes in its old encoding; the copy is plain UTF-8.
     const [encoding, bom] = doc.lossy ? ['utf-8', false] : [doc.encoding, doc.bom];
-    const text = doc.text;
+    const { text, eol } = doc;
     const info = await this.#write(doc, path, encoding, bom);
     if (!info) return false;
+    doc.savedEncoding = encoding;
+    doc.savedBom = bom;
+    doc.savedEol = eol;
+    doc.saveFailure = null;
     doc.path = path;
     doc.name = basename(path);
     doc.missing = false;
@@ -399,6 +475,10 @@ class Documents {
       encoding: l.encoding,
       bom: l.bom,
       eol: l.eol,
+      savedEncoding: l.encoding,
+      savedBom: l.bom,
+      savedEol: l.eol,
+      saveFailure: null,
       mixedEol: l.mixedEol,
       lossy: l.lossy,
       mtime: l.mtime,
@@ -682,11 +762,13 @@ class Documents {
       let saved = '';
       let mtime = s.savedMtime ?? 0;
       let disk: LoadedDoc | null = null;
+      let onDisk: Pick<LoadedDoc, 'encoding' | 'bom' | 'eol'> = s;
       if (s.path !== null) {
         try {
           const l = await docOpen(s.path);
           saved = l.text;
           mtime = l.mtime;
+          onDisk = l;
           // The file changed since the snapshot was taken: not a plain edit of what is on disk now.
           if (s.savedMtime !== null && s.savedMtime !== l.mtime && l.text !== s.text) disk = l;
         } catch {
@@ -703,6 +785,9 @@ class Documents {
         encoding: s.encoding,
         bom: s.bom,
         eol: s.eol,
+        savedEncoding: onDisk.encoding,
+        savedBom: onDisk.bom,
+        savedEol: onDisk.eol,
         mixedEol: false,
         lossy: false,
         mtime,

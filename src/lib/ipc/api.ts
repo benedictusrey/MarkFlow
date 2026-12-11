@@ -49,6 +49,8 @@ export interface Recent {
 }
 
 export const docOpen = (path: string) => invoke<LoadedDoc>('doc_open', { path });
+/** Read a file again as the chosen encoding, whatever its bytes look like. Nothing is written. */
+export const docReopen = (path: string, encoding: string) => invoke<LoadedDoc>('doc_reopen', { path, encoding });
 export const docSave = (path: string, text: string, encoding: string, bom: boolean, eol: Eol) =>
   invoke<SaveInfo>('doc_save', { path, text, encoding, bom, eol });
 
@@ -91,6 +93,39 @@ export const onCloseRequested = (fn: () => Promise<boolean>) =>
   });
 
 export const closeWindow = () => getCurrentWindow().destroy();
+
+// ---- Window chrome (the title bar draws its own buttons) ---------------------------------------------
+
+/** Run a window call; outside the Tauri shell (unit tests, plain browser) there is no window to act on. */
+async function windowCall<T>(fn: (w: ReturnType<typeof getCurrentWindow>) => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await fn(getCurrentWindow());
+  } catch {
+    return fallback;
+  }
+}
+export const minimizeWindow = () => windowCall((w) => w.minimize(), undefined);
+export const toggleMaximizeWindow = () => windowCall((w) => w.toggleMaximize(), undefined);
+/** Ask the window to close: the unsaved-work questions run first, as for any other close. */
+export const requestCloseWindow = () => windowCall((w) => w.close(), undefined);
+export const isWindowMaximized = () => windowCall((w) => w.isMaximized(), false);
+/** Called after every resize or maximise; returns a function that stops listening. */
+export async function onWindowResized(fn: () => void): Promise<() => void> {
+  try {
+    return await getCurrentWindow().onResized(fn);
+  } catch {
+    return () => {};
+  }
+}
+/** The Windows 11 build number, 0 on anything older or elsewhere. */
+export const windows11Build = () => invoke<number>('windows_11_build').catch(() => 0);
+/** Turn the Mica backdrop on or off; resolves to whether it is showing. */
+export const setWindowMica = (enabled: boolean) => invoke<boolean>('window_mica', { enabled }).catch(() => false);
+/** Show the Windows 11 Snap Layouts flyout for this window. */
+export const showSnapLayouts = () => windowCall(async (w) => {
+  await w.setFocus();
+  await invoke('plugin:decorum|show_snap_overlay');
+}, undefined);
 
 export async function setWindowTitle(title: string): Promise<void> {
   try {

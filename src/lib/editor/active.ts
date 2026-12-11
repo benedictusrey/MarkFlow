@@ -21,6 +21,11 @@ export function editorEditable(): boolean {
   return current !== null && !current.view.state.readOnly && !ui.locked && (ui.split || ui.mode === 'markdown');
 }
 
+/** True when an editor is mounted and on screen, whether or not it can be edited (the lock allows moving about). */
+export function editorShown(): boolean {
+  return current !== null && (ui.split || ui.mode === 'markdown');
+}
+
 /** Run a StateCommand on the active editor, then give the editor the focus back. */
 export function runEditorCommand(cmd: StateCommand): boolean {
   const ed = current;

@@ -16,6 +16,14 @@ pub struct Settings {
     pub files: FileSettings,
     pub suggestions: SuggestionSettings,
     pub preview: PreviewSettings,
+    pub appearance: AppearanceSettings,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppearanceSettings {
+    /// Mica backdrop behind the title bar on Windows 11 (a solid colour elsewhere or when off).
+    pub mica: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,6 +47,8 @@ pub struct EditorSettings {
 #[serde(rename_all = "camelCase", default)]
 pub struct UiSettings {
     pub ribbon_mode: RibbonMode,
+    /// Quick Access Toolbar: command ids, in order.
+    pub qat: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,7 +110,13 @@ impl Default for Settings {
             files: FileSettings::default(),
             suggestions: SuggestionSettings::default(),
             preview: PreviewSettings::default(),
+            appearance: AppearanceSettings::default(),
         }
+    }
+}
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        Self { mica: true }
     }
 }
 impl Default for ThemeSettings {
@@ -115,7 +131,7 @@ impl Default for EditorSettings {
 }
 impl Default for UiSettings {
     fn default() -> Self {
-        Self { ribbon_mode: RibbonMode::Classic }
+        Self { ribbon_mode: RibbonMode::Classic, qat: vec!["file.save".into(), "edit.undo".into(), "edit.redo".into()] }
     }
 }
 impl Default for FileSettings {
@@ -193,6 +209,7 @@ pub fn typed(raw: &Value) -> Settings {
         files: section(&m, "files"),
         suggestions: section(&m, "suggestions"),
         preview: section(&m, "preview"),
+        appearance: section(&m, "appearance"),
     }
 }
 
@@ -397,5 +414,18 @@ mod tests {
         assert_eq!(load(d.path()).unwrap().preview.font, PreviewFont::Sans);
         assert_eq!(set(d.path(), json!({"preview":{"font":"serif"}})).unwrap().preview.font, PreviewFont::Serif);
         assert!(set(d.path(), json!({"preview":{"font":"comic"}})).is_err());
+    }
+
+    #[test]
+    fn qat_and_mica_have_defaults_and_validate_strictly() {
+        let d = tempfile::tempdir().unwrap();
+        let s = load(d.path()).unwrap();
+        assert_eq!(s.ui.qat, ["file.save", "edit.undo", "edit.redo"]);
+        assert!(s.appearance.mica);
+        let s = set(d.path(), json!({"ui":{"qat":["file.save"]},"appearance":{"mica":false}})).unwrap();
+        assert_eq!(s.ui.qat, ["file.save"]);
+        assert!(!s.appearance.mica);
+        assert!(set(d.path(), json!({"ui":{"qat":"file.save"}})).is_err());
+        assert!(set(d.path(), json!({"appearance":{"mica":"yes"}})).is_err());
     }
 }
