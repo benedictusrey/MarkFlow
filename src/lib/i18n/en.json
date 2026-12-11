@@ -60,6 +60,7 @@
   "reason.DiskFull": "the disk is full",
   "reason.NotFound": "the folder no longer exists",
   "reason.InvalidEncoding": "the document has characters this encoding can't store",
+  "reason.ImageTooLarge": "it is larger than 50 MB",
   "reason.Io": "something went wrong",
   "reason.open.PermissionDenied": "MarkFlow doesn't have permission to read it",
   "reason.open.Locked": "another app is using it",

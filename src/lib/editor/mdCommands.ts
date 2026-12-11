@@ -105,6 +105,14 @@ function toggleRange(state: EditorState, range: SelectionRange, mark: InlineMark
       range: caret !== null ? EditorSelection.cursor(caret - m) : EditorSelection.range(from - m, to - m),
     };
   }
+  if (caret === null) {
+    // Marks of the same kind already inside are dropped, so the result never nests them.
+    const text = doc.sliceString(from, to);
+    const inner = stripMark(text, mark);
+    if (inner !== text) {
+      return { changes: { from, to, insert: mark + inner + mark }, range: EditorSelection.range(from + m, from + m + inner.length) };
+    }
+  }
   return {
     changes: [
       { from, insert: mark },
@@ -112,6 +120,12 @@ function toggleRange(state: EditorState, range: SelectionRange, mark: InlineMark
     ],
     range: select(from + m, to + m),
   };
+}
+
+function stripMark(text: string, mark: InlineMark): string {
+  if (mark === '**') return text.replace(/\*\*/g, '');
+  if (mark === '*') return text.replace(/(?<!\*)\*(?!\*)/g, '');
+  return text.split(mark).join('');
 }
 
 /** Wrap the selection (or the word at the caret) in `mark`, or unwrap it when it is already wrapped. */

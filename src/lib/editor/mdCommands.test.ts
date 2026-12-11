@@ -47,6 +47,12 @@ describe('toggleInline', () => {
     expect(run('***«x»***', toggleInline('**'))).toBe('*«x»*');
   });
 
+  it('wraps once over a selection that already holds the same mark', () => {
+    expect(run('«a **b** c»', toggleInline('**'))).toBe('**«a b c»**');
+    expect(run('«a *b* c»', toggleInline('*'))).toBe('*«a b c»*');
+    expect(run('«a ~~b~~ c»', toggleInline('~~'))).toBe('~~«a b c»~~');
+  });
+
   it('leaves surrounding spaces outside the marks', () => {
     expect(run('«hi »there', toggleInline('**'))).toBe('**«hi»** there');
   });

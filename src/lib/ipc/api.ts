@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
-export type DocErrorKind = 'NotFound' | 'PermissionDenied' | 'ReadOnly' | 'Locked' | 'DiskFull' | 'InvalidEncoding' | 'UnsupportedImage' | 'Io';
+export type DocErrorKind = 'NotFound' | 'PermissionDenied' | 'ReadOnly' | 'Locked' | 'DiskFull' | 'InvalidEncoding' | 'UnsupportedImage' | 'ImageTooLarge' | 'Io';
 export interface DocErrorInfo {
   kind: DocErrorKind;
   message: string;
@@ -78,8 +78,9 @@ export const onFilesDropped = (fn: (paths: string[], at?: { x: number; y: number
 /** Clipboard HTML as Markdown; an empty string when there is nothing worth converting. */
 export const htmlToMarkdown = (html: string) => invoke<string>('html_to_markdown', { html });
 /** Save image bytes in the `assets/` folder beside the document; resolves to the path relative to it. */
-export const imageSave = (docPath: string, bytes: number[]) => invoke<string>('image_save', { docPath, bytes });
-/** Copy an image file into the `assets/` folder beside the document; resolves to the relative path. */
+export const imageSave = (docPath: string, bytes: Uint8Array) =>
+  invoke<string>('image_save', bytes, { headers: { 'x-doc-path': encodeURIComponent(docPath) } });
+/** Copy an image file the user just dropped on the window into the `assets/` folder beside the document; resolves to the relative path. */
 export const imageImport = (docPath: string, source: string) => invoke<string>('image_import', { docPath, source });
 
 /** Run `fn` on a window close request; the close is held until `fn` resolves to true. */

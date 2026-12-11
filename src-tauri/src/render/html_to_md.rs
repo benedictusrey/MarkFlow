@@ -8,9 +8,10 @@ pub fn convert(html: &str) -> String {
     converter.convert(html).map(|s| s.trim().to_string()).unwrap_or_default()
 }
 
+/// Runs off the main thread: a large paste must not freeze the window.
 #[tauri::command]
-pub fn html_to_markdown(html: String) -> String {
-    convert(&html)
+pub async fn html_to_markdown(html: String) -> String {
+    tauri::async_runtime::spawn_blocking(move || convert(&html)).await.unwrap_or_default()
 }
 
 #[cfg(test)]

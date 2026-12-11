@@ -214,6 +214,7 @@ pub fn save_tracked(path: &Path, text: &str, encoding: &Enc, bom: bool, eol: Eol
 pub async fn doc_open(app: tauri::AppHandle, path: PathBuf, watch: tauri::State<'_, Watcher>) -> Result<LoadedDoc, DocError> {
     let doc = open(&path)?;
     watch.record(&path);
+    crate::doc::image::note_doc(&app, &path);
     crate::commands::grant_asset_dir(&app, &path);
     Ok(doc)
 }
@@ -230,6 +231,7 @@ pub async fn doc_save(
     history: tauri::State<'_, History>,
 ) -> Result<SaveInfo, DocError> {
     let info = save_tracked(&path, &text, &encoding, bom, eol, &watch, &history)?;
+    crate::doc::image::note_doc(&app, &path);
     crate::commands::grant_asset_dir(&app, &path);
     Ok(info)
 }

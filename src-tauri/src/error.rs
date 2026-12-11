@@ -40,6 +40,8 @@ pub enum DocError {
     InvalidEncoding(String),
     #[error("That is not a PNG, JPEG, GIF or WebP image.")]
     UnsupportedImage,
+    #[error("That image is larger than 50 MB.")]
+    ImageTooLarge,
     #[error("{0}")]
     Io(String),
 }
@@ -54,6 +56,7 @@ impl DocError {
             DocError::DiskFull => "DiskFull",
             DocError::InvalidEncoding(_) => "InvalidEncoding",
             DocError::UnsupportedImage => "UnsupportedImage",
+            DocError::ImageTooLarge => "ImageTooLarge",
             DocError::Io(_) => "Io",
         }
     }

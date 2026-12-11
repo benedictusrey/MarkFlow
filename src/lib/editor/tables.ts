@@ -1,4 +1,5 @@
 // GFM tables: insert, format (aligned pipes) and Tab / Shift-Tab between cells. Pure StateCommands.
+import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorSelection, type EditorState, type StateCommand } from '@codemirror/state';
 
 type Align = 'none' | 'left' | 'center' | 'right';
@@ -102,28 +103,41 @@ interface TableModel {
   offset: number;
 }
 
+/** Is `pos` inside a fenced or indented code block? A pipe there is code, not a table. */
+function inCode(state: EditorState, pos: number): boolean {
+  const tree = ensureSyntaxTree(state, Math.min(state.doc.length, pos + 1), 50);
+  let node = tree?.resolveInner(pos, 1) ?? null;
+  while (node) {
+    if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true;
+    node = node.parent;
+  }
+  return false;
+}
+
 /** The table the position is in: a header row, an alignment row and the rows below, each holding a pipe. */
 function findTable(state: EditorState, pos: number): TableModel | null {
   const { doc } = state;
   const cur = doc.lineAt(pos);
-  if (!isRowLine(cur.text)) return null;
+  const rowAt = (n: number) => isRowLine(doc.line(n).text) && !inCode(state, doc.line(n).from);
+  if (!rowAt(cur.number)) return null;
   let start = cur.number;
-  while (start > 1 && isRowLine(doc.line(start - 1).text)) start--;
+  while (start > 1 && rowAt(start - 1)) start--;
   let end = cur.number;
-  while (end < doc.lines && isRowLine(doc.line(end + 1).text)) end++;
+  while (end < doc.lines && rowAt(end + 1)) end++;
   for (let d = start + 1; d <= end; d++) {
     const align = delimiterAligns(doc.line(d).text);
     if (!align || d - 1 > cur.number) continue;
     const header = splitRow(doc.line(d - 1).text);
     if (header.length !== align.length) continue;
-    const n = align.length;
-    const rows: string[][] = [];
-    for (let l = d - 1; l <= end; l++) {
-      if (l === d) continue;
-      const cells = splitRow(doc.line(l).text).map((c) => c.text);
-      while (cells.length < n) cells.push('');
-      rows.push(cells.slice(0, n));
-    }
+    const raw: string[][] = [];
+    for (let l = d - 1; l <= end; l++) if (l !== d) raw.push(splitRow(doc.line(l).text).map((c) => c.text));
+    // Never drop a cell: a row wider than the header widens the whole table.
+    const n = Math.max(align.length, ...raw.map((r) => r.length));
+    while (align.length < n) align.push('none');
+    const rows = raw.map((r) => {
+      while (r.length < n) r.push('');
+      return r;
+    });
     const first = doc.line(d - 1);
     const cells = splitRow(cur.text);
     const col0 = pos - cur.from;

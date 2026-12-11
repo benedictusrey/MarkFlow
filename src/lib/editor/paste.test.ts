@@ -124,7 +124,8 @@ describe('pasted images', () => {
     expect(view.state.doc.toString()).toBe('a ![](assets/doc-20261211-153000.png)');
     expect(view.state.selection.main.from).toBe(4);
     const save = calls.find((c) => c.cmd === 'image_save')!;
-    expect(save.args.docPath).toBe('C:/n/doc.md');
+    // The bytes are the raw request body; the path travels in a header.
+    expect(save.args).toBeInstanceOf(Uint8Array);
   });
 
   it('writes nothing for an untitled document and says why', async () => {
@@ -180,6 +181,24 @@ describe('paste as plain text (Ctrl+Shift+V)', () => {
     expect(handlePaste(view, event(), clip({ 'text/plain': 'P', 'text/html': '<b>P</b>' }))).toBe(true);
     expect(view.state.doc.toString()).toBe('Px');
     view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true }));
+  });
+});
+
+describe('large and repeated pastes', () => {
+  it('does not send HTML over 2 MB to the backend', async () => {
+    mount('', 0);
+    const big = '<p>' + 'x'.repeat(2_000_001) + '</p>';
+    expect(handlePaste(view, event(), clip({ 'text/html': big, 'text/plain': 'x' }))).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('shows the save-first bar once for several dropped images on an untitled document', async () => {
+    documents.active.path = null;
+    mount('', 0);
+    const { insertImageFiles } = await import('./paste');
+    await insertImageFiles(view, ['a.png', 'b.png', 'c.png']);
+    expect(calls.some((c) => c.cmd === 'image_import')).toBe(false);
+    expect(documents.bar?.message).toBe('Save the document first so the image has a folder to live in.');
   });
 });
 

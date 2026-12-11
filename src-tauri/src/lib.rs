@@ -28,6 +28,7 @@ pub fn run() {
             use tauri::Emitter;
             let dir = app.path().config_dir()?.join("MarkFlow");
             app.manage(doc::recent::RecentState { dir: dir.clone(), lock: std::sync::Mutex::new(()) });
+            app.manage(doc::image::KnownPaths::default());
             app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()) });
 
             let data = data_dir(app.handle())?;
@@ -50,6 +51,15 @@ pub fn run() {
             #[cfg(not(windows))]
             let _ = recovery;
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // The files the user drops are the only ones `image_import` will copy.
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                use tauri::Manager;
+                if let Some(k) = window.app_handle().try_state::<doc::image::KnownPaths>() {
+                    k.note_drop(paths);
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             settings::settings_get,

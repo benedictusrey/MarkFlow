@@ -67,6 +67,25 @@ describe('formatTable', () => {
   });
 });
 
+describe('rows wider than the header', () => {
+  const src = '| a | b | c |\n| - | - | - |\n| 1 | 2 | 3 | 4 |‸';
+  it('keeps every cell and widens the table when formatting', () => {
+    expect(text(src, formatTable).split('\n')).toEqual(['| a   | b   | c   |     |', '| --- | --- | --- | --- |', '| 1   | 2   | 3   | 4   |']);
+  });
+  it('keeps every cell when moving between cells', () => {
+    const out = text('| a | b | c |\n| - | - | - |\n| 1 | 2 | 3 | 4 |\n| x | y | z |‸', tableNext).split('\n');
+    expect(out[2]).toBe('| 1   | 2   | 3   | 4   |');
+    expect(out.length).toBe(4);
+  });
+  it('ignores pipe lines inside a fenced code block', () => {
+    expect(exec(make('```\n| a | b |\n| - | - |\n| c‸ | d |\n```'), formatTable).ok).toBe(false);
+  });
+  it('splits at a pipe that follows an escaped backslash', () => {
+    const out = text('| a | b |\n| - | - |\n| x \\\\| y‸ |', formatTable).split('\n');
+    expect(out[2]).toBe('| x \\\\ | y   |');
+  });
+});
+
 describe('Tab and Shift-Tab in tables', () => {
   it('moves to the next cell and selects its content', () => {
     expect(shown('| ‸a | bb |\n| - | - |\n| c | d |', tableNext)).toContain('«bb»');

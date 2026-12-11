@@ -18,6 +18,8 @@ const IMAGE_PATH = /\.(png|jpe?g|gif|webp)$/i;
 export const isImagePath = (path: string): boolean => IMAGE_PATH.test(path);
 
 // Markup worth converting. A page of plain `<div>` and `<span>` (copied from a code editor, say) is not.
+// Larger HTML is pasted as its plain text, without a trip to the backend.
+const MAX_HTML = 2_000_000;
 const STRUCTURE = /<(?:b|strong|i|em|a|ul|ol|li|h[1-6]|table|img|pre|code|blockquote|del|s|strike|u|hr|p)[\s>/]/i;
 
 function insertText(view: EditorView, text: string): void {
@@ -91,11 +93,12 @@ async function addImage(view: EditorView, save: (docPath: string) => Promise<str
 /** Save image data (a pasted or dropped image) beside the document and link it. */
 export async function insertImageBytes(view: EditorView, bytes: Uint8Array, at?: number): Promise<void> {
   if (!imageTarget()) return;
-  await addImage(view, (docPath) => imageSave(docPath, Array.from(bytes)), at);
+  await addImage(view, (docPath) => imageSave(docPath, bytes), at);
 }
 
 /** Copy dropped image files beside the document and link them, one per line, at `at` or the caret. */
 export async function insertImageFiles(view: EditorView, paths: string[], at?: number): Promise<void> {
+  if (!imageTarget()) return;
   let where = at;
   for (const source of paths) where = await addImage(view, (docPath) => imageImport(docPath, source), where);
 }
@@ -158,7 +161,7 @@ export function handlePaste(view: EditorView, event: Event, clip: ClipboardLike)
       return true;
     }
   }
-  if (html.trim() && STRUCTURE.test(html)) {
+  if (html.trim() && html.length <= MAX_HTML && STRUCTURE.test(html)) {
     event.preventDefault();
     void pasteHtml(view, html, plain);
     return true;
