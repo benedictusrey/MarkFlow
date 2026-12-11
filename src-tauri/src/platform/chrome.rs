@@ -37,6 +37,34 @@ pub fn windows_11_build() -> u32 {
     }
 }
 
+/// Windows setting "Show snap layouts when I hover over a window's maximize button"
+/// (`HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\EnableSnapAssistFlyout`).
+/// True when it is on or not set, and everywhere that is not Windows.
+pub fn snap_flyout_setting() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+        let key: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\0".encode_utf16().collect();
+        let name: Vec<u16> = "EnableSnapAssistFlyout\0".encode_utf16().collect();
+        let mut value: u32 = 1;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        // SAFETY: both names are NUL-terminated, `value` and `size` are valid for the call.
+        let status = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), &mut value as *mut u32 as *mut _, &mut size)
+        };
+        if status == 0 {
+            return value != 0;
+        }
+    }
+    true
+}
+
+/// Whether Windows wants the Snap Layouts flyout on the maximise button (read each time; the user can change it).
+#[tauri::command]
+pub fn snap_flyout_enabled() -> bool {
+    supports_mica() && snap_flyout_setting()
+}
+
 /// Turn the Mica backdrop on or off. Returns whether it is showing: false when asked to turn it off,
 /// when the system is not Windows 11, or when the effect could not be applied (the page then stays solid).
 #[tauri::command]
@@ -61,5 +89,12 @@ mod tests {
         #[cfg(not(windows))]
         assert_eq!(windows_build(), 0);
         assert_eq!(windows_11_build() != 0, supports_mica());
+    }
+
+    #[test]
+    fn the_snap_flyout_setting_reads_without_failing() {
+        // On a normal machine the value is on or absent; either way the call must not panic.
+        let _ = snap_flyout_setting();
+        assert_eq!(snap_flyout_enabled(), supports_mica() && snap_flyout_setting());
     }
 }

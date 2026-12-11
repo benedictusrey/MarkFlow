@@ -26,7 +26,9 @@
   onMount(() => {
     const offs = [registerFileCommands(), registerEditCommands(), registerFormatCommands(), registerInsertCommands(), registerViewCommands(), registerStatusCommands(), bindKeys(window)];
     // The saved settings replace the defaults the first frame was drawn with.
-    void loadSettings().catch(() => {});
+    void loadSettings()
+      .catch(() => {})
+      .finally(() => (settingsReady = true));
     let stop: (() => void) | undefined;
     let unmounted = false;
     void startLifecycle().then((s) => (unmounted ? s() : (stop = s)));
@@ -44,7 +46,10 @@
   });
 
   // Mica behind the title bar on Windows 11, when the setting allows it. The page stays solid everywhere else.
+  let settingsReady = $state(false);
   $effect(() => {
+    // Not before the saved setting is known: asking with the default first would flash Mica for someone who turned it off.
+    if (!settingsReady) return;
     const wanted = settings.appearance.mica;
     void setWindowMica(wanted).then((on) => {
       ui.mica = on;

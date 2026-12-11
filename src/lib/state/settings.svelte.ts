@@ -14,7 +14,7 @@ export interface Settings {
   files: { autosave: Autosave };
   suggestions: { intensity: Intensity };
   preview: { font: PreviewFont };
-  appearance: { /** Mica backdrop behind the title bar on Windows 11. */ mica: boolean };
+  appearance: { /** Mica backdrop behind the title bar on Windows 11. */ mica: boolean; /** Show the Snap Layouts flyout when resting on the maximise button. */ snapHover: boolean };
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -28,7 +28,7 @@ export function defaultSettings(): Settings {
     files: { autosave: 'off' },
     suggestions: { intensity: 'quiet' },
     preview: { font: 'sans' },
-    appearance: { mica: true },
+    appearance: { mica: true, snapHover: true },
   };
 }
 

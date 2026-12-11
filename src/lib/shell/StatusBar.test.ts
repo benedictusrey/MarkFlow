@@ -248,6 +248,8 @@ describe('word count', () => {
     await documents.open('C:\\n\\fm.md');
     render(StatusBar);
     await settle();
+    await wait(80);
+    await settle();
     // Heading (1) + 459 words + end.
     expect(button(/^Document statistics/).textContent!.trim()).toBe('461 words');
     await fireEvent.click(button(/^Document statistics/));
@@ -266,6 +268,8 @@ describe('word count', () => {
   it('follows typing only after a pause', async () => {
     const id = (await documents.open('C:\\n\\crlf.md'))!;
     render(StatusBar);
+    await settle();
+    await wait(80);
     await settle();
     expect(button(/^Document statistics/).textContent!.trim()).toBe('2 words');
     documents.setText(id, 'one two three four five');

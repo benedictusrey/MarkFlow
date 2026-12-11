@@ -12,15 +12,19 @@
     onWindowResized,
     requestCloseWindow,
     showSnapLayouts,
+    snapFlyoutEnabled,
     toggleMaximizeWindow,
     windows11Build,
   } from '../ipc/api';
   import { documents } from '../state/documents.svelte';
   import { settings } from '../state/settings.svelte';
+  import { noteSyntheticAlt } from './altGuard';
   import Icon from './Icon.svelte';
 
   /** Windows 11 shows its Snap Layouts flyout after the pointer has rested on the maximise button this long. */
   const SNAP_HOVER_MS = 620;
+  /** After a flyout call no other one is made for this long: a second Win+Z would close the first. */
+  const SNAP_COOLDOWN_MS = 1500;
   /** Search box shortcut shown until the command palette says what it is. */
   const DEFAULT_SEARCH_KEYS = ['Alt-q'];
 
@@ -69,28 +73,72 @@
 
   let maximized = $state(false);
   let snapAvailable = false;
+  /** Windows' own setting for the flyout; read again whenever the window gets the focus. */
+  let flyoutOn = false;
   let snapTimer: ReturnType<typeof setTimeout> | undefined;
+  let hovering = false;
+  /** A Shift, Ctrl, Alt or Win key is down: the helper's Win+Z would merge with it. */
+  let modifierDown = false;
+  let lastSnap = -Infinity;
 
   const refresh = async () => (maximized = await isWindowMaximized());
 
   onMount(() => {
     void refresh();
     void windows11Build().then((build) => (snapAvailable = build > 0));
+    const refreshFlyout = () => void snapFlyoutEnabled().then((on) => (flyoutOn = on));
+    const keys = (e: KeyboardEvent) => (modifierDown = e.shiftKey || e.ctrlKey || e.altKey || e.metaKey);
+    const lost = () => {
+      modifierDown = false;
+      clearTimeout(snapTimer);
+    };
+    refreshFlyout();
+    window.addEventListener('focus', refreshFlyout);
+    window.addEventListener('keydown', keys, true);
+    window.addEventListener('keyup', keys, true);
+    window.addEventListener('blur', lost);
     let stop = () => {};
     let gone = false;
     void onWindowResized(() => void refresh()).then((off) => (gone ? off() : (stop = off)));
     return () => {
       gone = true;
+      window.removeEventListener('focus', refreshFlyout);
+      window.removeEventListener('keydown', keys, true);
+      window.removeEventListener('keyup', keys, true);
+      window.removeEventListener('blur', lost);
       stop();
       clearTimeout(snapTimer);
     };
   });
 
-  const snapSoon = () => {
+  /** Everything that has to hold, now and again when the timer fires, for the flyout to be worth showing. */
+  const snapReady = () =>
+    snapAvailable &&
+    flyoutOn &&
+    settings.appearance.snapHover &&
+    hovering &&
+    !modifierDown &&
+    document.hasFocus() &&
+    Date.now() - lastSnap >= SNAP_COOLDOWN_MS;
+
+  const snapSoon = (e: MouseEvent) => {
+    hovering = true;
+    modifierDown = modifierDown || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey;
     clearTimeout(snapTimer);
-    if (snapAvailable) snapTimer = setTimeout(() => void showSnapLayouts(), SNAP_HOVER_MS);
+    if (!snapReady()) return;
+    snapTimer = setTimeout(() => {
+      if (!snapReady()) return;
+      lastSnap = Date.now();
+      // The helper taps Alt after the flyout opens; the app must not take that for the user's key.
+      noteSyntheticAlt();
+      void showSnapLayouts();
+    }, SNAP_HOVER_MS);
   };
   const snapCancel = () => clearTimeout(snapTimer);
+  const snapLeave = () => {
+    hovering = false;
+    snapCancel();
+  };
 </script>
 
 <header class="titlebar" data-tauri-drag-region aria-label={t('titlebar.label')}>
@@ -129,7 +177,7 @@
         void toggleMaximizeWindow();
       }}
       onmouseenter={snapSoon}
-      onmouseleave={snapCancel}
+      onmouseleave={snapLeave}
       onblur={snapCancel}
     >
       {#if maximized}

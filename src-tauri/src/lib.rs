@@ -92,6 +92,7 @@ pub fn run() {
             commands::open_external,
             platform::session::session_ending,
             platform::chrome::windows_11_build,
+            platform::chrome::snap_flyout_enabled,
             platform::chrome::window_mica
         ])
         .build(tauri::generate_context!())

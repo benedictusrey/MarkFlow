@@ -121,11 +121,13 @@ export async function onWindowResized(fn: () => void): Promise<() => void> {
 export const windows11Build = () => invoke<number>('windows_11_build').catch(() => 0);
 /** Turn the Mica backdrop on or off; resolves to whether it is showing. */
 export const setWindowMica = (enabled: boolean) => invoke<boolean>('window_mica', { enabled }).catch(() => false);
-/** Show the Windows 11 Snap Layouts flyout for this window. */
-export const showSnapLayouts = () => windowCall(async (w) => {
-  await w.setFocus();
-  await invoke('plugin:decorum|show_snap_overlay');
-}, undefined);
+/** Whether Windows 11 wants the Snap Layouts flyout on the maximise button (its own setting for it is on). */
+export const snapFlyoutEnabled = () => invoke<boolean>('snap_flyout_enabled').catch(() => false);
+/**
+ * Ask the helper to show the Snap Layouts flyout. It presses Win+Z on its own, so the caller makes sure this
+ * window already has the focus; this never moves it.
+ */
+export const showSnapLayouts = () => invoke<void>('plugin:decorum|show_snap_overlay').catch(() => {});
 
 export async function setWindowTitle(title: string): Promise<void> {
   try {

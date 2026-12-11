@@ -1,3 +1,4 @@
+import { isAltSuppressed } from '../shell/altGuard';
 import { isModalOpen } from '../state/modal';
 import { all, execute, get, getContext } from './registry';
 
@@ -125,6 +126,8 @@ export function bindKeys(target: HTMLElement | Window): () => void {
   const handler = (ev: Event): void => {
     const e = ev as KeyboardEvent;
     if (e.defaultPrevented || e.isComposing || isModalOpen()) return;
+    // The Snap Layouts helper taps Alt on its own; that tap is not a key press of the user's.
+    if (e.key === 'Alt' && isAltSuppressed()) return;
     const { platform } = getContext();
     for (const cmd of all()) {
       for (const k of effectiveKeys(cmd.id)) {

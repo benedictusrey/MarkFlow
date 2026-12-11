@@ -24,6 +24,8 @@ pub struct Settings {
 pub struct AppearanceSettings {
     /// Mica backdrop behind the title bar on Windows 11 (a solid colour elsewhere or when off).
     pub mica: bool,
+    /// Show the Snap Layouts flyout when the pointer rests on the maximise button (Windows 11).
+    pub snap_hover: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -116,7 +118,7 @@ impl Default for Settings {
 }
 impl Default for AppearanceSettings {
     fn default() -> Self {
-        Self { mica: true }
+        Self { mica: true, snap_hover: true }
     }
 }
 impl Default for ThemeSettings {
@@ -427,5 +429,9 @@ mod tests {
         assert!(!s.appearance.mica);
         assert!(set(d.path(), json!({"ui":{"qat":"file.save"}})).is_err());
         assert!(set(d.path(), json!({"appearance":{"mica":"yes"}})).is_err());
+        assert!(s.appearance.snap_hover);
+        let s = set(d.path(), json!({"appearance":{"snapHover":false}})).unwrap();
+        assert!(!s.appearance.snap_hover);
+        assert!(set(d.path(), json!({"appearance":{"snapHover":1}})).is_err());
     }
 }

@@ -43,6 +43,8 @@ export interface Doc {
   saving: boolean;
   /** Why the last save failed, until a save works. */
   saveFailure: string | null;
+  /** The user picked the encoding to save with: Save as keeps it even for a file that could not be read exactly. */
+  encodingChosen: boolean;
 }
 
 export type SaveStatus = 'saved' | 'edited' | 'saving' | 'failed';
@@ -158,7 +160,10 @@ class Documents {
   /** The line ending the next save writes. The text in memory always uses `\n`. */
   setEol(id: string, eol: Eol): void {
     const d = this.list.find((x) => x.id === id);
-    if (d) d.eol = eol;
+    if (!d) return;
+    d.eol = eol;
+    // Saving now writes one kind everywhere, as chosen: the file's mix is no longer news.
+    d.mixedEol = false;
   }
 
   /** The encoding (and byte order mark) the next save writes. */
@@ -167,6 +172,7 @@ class Documents {
     if (!d) return;
     d.encoding = encoding;
     d.bom = bom;
+    d.encodingChosen = true;
   }
 
   /** Read the file again as `encoding`. Needs a saved file and no unsaved changes, so nothing is lost. */
@@ -178,8 +184,16 @@ class Documents {
       this.bar = { tone: 'info', message: t('bar.reopenDirty', { name: doc.name }) };
       return false;
     }
+    const before = doc.text;
     try {
-      this.#apply(doc, await docReopen(doc.path, encoding));
+      const loaded = await docReopen(doc.path, encoding);
+      this.beforeRead?.();
+      // Typed (or changed any other way) while the file was being read: that work wins.
+      if (doc.text !== before || this.#dirty(doc)) {
+        this.bar = { tone: 'info', message: t('bar.reopenRaced', { name: doc.name }) };
+        return false;
+      }
+      this.#apply(doc, loaded);
       this.#conflicts.delete(id);
       return true;
     } catch (e) {
@@ -239,7 +253,7 @@ class Documents {
     return n === 1 ? t('doc.untitled') : t('doc.untitledN', { n });
   }
 
-  #add(doc: Omit<Doc, 'id' | 'savedEncoding' | 'savedBom' | 'savedEol' | 'saving' | 'saveFailure'> & Partial<Pick<Doc, 'savedEncoding' | 'savedBom' | 'savedEol'>>): string {
+  #add(doc: Omit<Doc, 'id' | 'savedEncoding' | 'savedBom' | 'savedEol' | 'saving' | 'saveFailure' | 'encodingChosen'> & Partial<Pick<Doc, 'savedEncoding' | 'savedBom' | 'savedEol'>>): string {
     const id = `d${++this.#seq}`;
     this.list.push({
       id,
@@ -248,6 +262,7 @@ class Documents {
       savedEol: doc.eol,
       saving: false,
       saveFailure: null,
+      encodingChosen: false,
       ...doc,
     });
     this.activeId = id;
@@ -377,6 +392,8 @@ class Documents {
     doc.savedBom = bom;
     doc.savedEol = eol;
     doc.saveFailure = null;
+    doc.mixedEol = false;
+    doc.encodingChosen = false;
     doc.mtime = info.mtime;
     doc.missing = false;
     this.#conflicts.delete(doc.id);
@@ -411,7 +428,7 @@ class Documents {
     if (!path) return false;
     if (this.#blockedByOtherTab(id, path)) return false;
     // A lossy file would write U+FFFD over its odd bytes in its old encoding; the copy is plain UTF-8.
-    const [encoding, bom] = doc.lossy ? ['utf-8', false] : [doc.encoding, doc.bom];
+    const [encoding, bom] = doc.lossy && !doc.encodingChosen ? ['utf-8', false] : [doc.encoding, doc.bom];
     const { text, eol } = doc;
     const info = await this.#write(doc, path, encoding, bom);
     if (!info) return false;
@@ -419,6 +436,8 @@ class Documents {
     doc.savedBom = bom;
     doc.savedEol = eol;
     doc.saveFailure = null;
+    doc.mixedEol = false;
+    doc.encodingChosen = false;
     doc.path = path;
     doc.name = basename(path);
     doc.missing = false;
@@ -440,7 +459,7 @@ class Documents {
     const path = await dialogSave(this.#defaultName(doc), this.#defaultDir(doc));
     if (!path) return false;
     if (this.#blockedByOtherTab(id, path)) return false;
-    const [encoding, bom] = doc.lossy ? ['utf-8', false] : [doc.encoding, doc.bom];
+    const [encoding, bom] = doc.lossy && !doc.encodingChosen ? ['utf-8', false] : [doc.encoding, doc.bom];
     return (await this.#write(doc, path, encoding, bom)) !== null;
   }
 
@@ -479,6 +498,7 @@ class Documents {
       savedBom: l.bom,
       savedEol: l.eol,
       saveFailure: null,
+      encodingChosen: false,
       mixedEol: l.mixedEol,
       lossy: l.lossy,
       mtime: l.mtime,

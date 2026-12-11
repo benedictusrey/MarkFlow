@@ -42,8 +42,14 @@
     const first = id !== countedDoc;
     countedDoc = id;
     if (first) {
-      stats = docStats(text);
-      return;
+      // A document that was just opened or switched to is counted after it has been drawn, so a large one
+      // does not delay what the user is waiting for.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const frame = requestAnimationFrame(() => (timer = setTimeout(() => (stats = docStats(text)), 0)));
+      return () => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+      };
     }
     const timer = setTimeout(() => (stats = docStats(text)), text.length > BIG_DOC ? 5 * STATS_DELAY_MS : STATS_DELAY_MS);
     return () => clearTimeout(timer);
