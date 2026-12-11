@@ -250,7 +250,7 @@ const MAX_HTML_DEPTH: usize = 600;
 fn html_depth(html: &str) -> usize {
     const VOID: [&str; 14] = ["br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed", "source", "track", "wbr", "param"];
     let b = html.as_bytes();
-    let (mut depth, mut max, mut i) = (0usize, 0usize, 0usize);
+    let (mut depth, mut max, mut i, mut next_gt) = (0usize, 0usize, 0usize, 0usize);
     while let Some(off) = b[i..].iter().position(|&c| c == b'<') {
         i += off + 1;
         match b.get(i) {
@@ -258,7 +258,11 @@ fn html_depth(html: &str) -> usize {
             Some(c) if c.is_ascii_alphabetic() => {
                 let end = b[i..].iter().position(|&c| !c.is_ascii_alphanumeric()).map_or(b.len(), |n| i + n);
                 let name = html[i..end].to_ascii_lowercase();
-                let close = b[end..].iter().position(|&c| c == b'>').map_or(b.len(), |n| end + n);
+                // The next '>' is remembered, so the scan for it never covers the same bytes twice.
+                if next_gt < end {
+                    next_gt = b[end..].iter().position(|&c| c == b'>').map_or(b.len(), |n| end + n);
+                }
+                let close = next_gt;
                 if !VOID.contains(&name.as_str()) && b.get(close.wrapping_sub(1)) != Some(&b'/') {
                     depth += 1;
                     max = max.max(depth);
@@ -489,6 +493,8 @@ mod tests {
             ("brackets", "[".repeat(n)),
             ("emphasis", "*a ".repeat(n)),
             ("link parens", "[a](".repeat(n / 4)),
+            ("unclosed tags", "<div ".repeat(n)),
+            ("open angles", "<".repeat(2 * n)),
         ];
         for (name, text) in cases {
             eprintln!("start {name}");
