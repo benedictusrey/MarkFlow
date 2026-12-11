@@ -28,7 +28,7 @@ const WS = /\s/;
 const MAX_DEPTH = 512;
 
 function tokenize(src: string): Tok[] | null {
-  let depth = 0;
+  const open: string[] = [];
   const out: Tok[] = [];
   let i = 0;
   while (i < src.length) {
@@ -36,8 +36,11 @@ function tokenize(src: string): Tok[] | null {
     if (WS.test(c)) i++;
     else if ('{}[],:'.includes(c)) {
       if (c === '{' || c === '[') {
-        if (++depth > MAX_DEPTH) return null;
-      } else if (c === '}' || c === ']') depth--;
+        if (open.push(c) > MAX_DEPTH) return null;
+      } else if (c === '}' || c === ']') {
+        // A closer with nothing open, or of the other kind, is no JSON.
+        if (open.pop() !== (c === '}' ? '{' : '[')) return null;
+      }
       out.push({ t: 'p', v: c });
       i++;
     }

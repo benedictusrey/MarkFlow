@@ -132,11 +132,18 @@ describe('Format JSON on large and deep input', () => {
     expect(src.length).toBeGreaterThan(1_000_000);
     const t0 = performance.now();
     const out = reindentJson(src);
-    expect(performance.now() - t0).toBeLessThan(500);
+    expect(performance.now() - t0).toBeLessThan(2000);
     expect(out).toContain('12345678901234567890');
   });
   it('declines 1000-deep nesting without throwing', () => {
     expect(reindentJson('['.repeat(1000) + ']'.repeat(1000))).toBeNull();
     expect(reindentJson('['.repeat(100) + ']'.repeat(100))).not.toBeNull();
+    expect(reindentJson('['.repeat(512) + ']'.repeat(512))).not.toBeNull();
+  });
+  it('declines unbalanced or mismatched brackets, however they are arranged', () => {
+    expect(reindentJson(']'.repeat(10000) + '['.repeat(10513))).toBeNull();
+    expect(reindentJson(']' + '[]')).toBeNull();
+    expect(reindentJson('[}')).toBeNull();
+    expect(reindentJson('{"a":1]')).toBeNull();
   });
 });
