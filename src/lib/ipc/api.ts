@@ -59,7 +59,7 @@ export const recentAdd = (path: string, kind: 'file' | 'folder') => invoke<void>
 export const recentPin = (path: string, pinned: boolean) => invoke<void>('recent_pin', { path, pinned });
 export const recentRemove = (path: string) => invoke<void>('recent_remove', { path });
 
-export const dialogOpen = (kind: 'file' | 'folder', multiple: boolean) => invoke<string[]>('dialog_open', { kind, multiple });
+export const dialogOpen = (kind: 'file' | 'image' | 'folder', multiple: boolean) => invoke<string[]>('dialog_open', { kind, multiple });
 export const dialogSave = (defaultName: string, defaultDir: string | null) =>
   invoke<string | null>('dialog_save', { defaultName, defaultDir });
 
@@ -85,6 +85,13 @@ export const imageSave = (docPath: string, bytes: Uint8Array) =>
 /** Copy an image file the user just dropped on the window into the `assets/` folder beside the document; resolves to the relative path. */
 export const imageImport = (docPath: string, source: string) => invoke<string>('image_import', { docPath, source });
 
+/** Save the picture on the clipboard beside the document; the relative path, or null when the clipboard holds none. */
+export const clipboardImageSave = (docPath: string) => invoke<string | null>('clipboard_image_save', { docPath });
+/** Does a relative link target exist beside the document? */
+export const localExists = (docPath: string, target: string) => invoke<boolean>('local_exists', { docPath, target });
+/** Open (or reveal in Explorer) an image that lies in the document's folder. */
+export const localOpen = (docPath: string, target: string, reveal: boolean) => invoke<void>('local_open', { docPath, target, reveal });
+
 /** Run `fn` on a window close request; the close is held until `fn` resolves to true. */
 export const onCloseRequested = (fn: () => Promise<boolean>) =>
   getCurrentWindow().onCloseRequested(async (e) => {
@@ -104,6 +111,13 @@ async function windowCall<T>(fn: (w: ReturnType<typeof getCurrentWindow>) => Pro
     return fallback;
   }
 }
+/** Full screen on or off; resolves to whether the window is full screen now. */
+export const toggleFullscreen = () =>
+  windowCall(async (w) => {
+    const next = !(await w.isFullscreen());
+    await w.setFullscreen(next);
+    return next;
+  }, false);
 export const minimizeWindow = () => windowCall((w) => w.minimize(), undefined);
 export const toggleMaximizeWindow = () => windowCall((w) => w.toggleMaximize(), undefined);
 /** Ask the window to close: the unsaved-work questions run first, as for any other close. */

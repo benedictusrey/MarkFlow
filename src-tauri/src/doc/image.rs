@@ -162,6 +162,149 @@ pub async fn image_import(doc_path: PathBuf, source: PathBuf, known: tauri::Stat
         .map_err(|e| DocError::Io(e.to_string()))?
 }
 
+// ---- Links and images that lie beside a document -----------------------------------------------------
+
+/// Where a relative link target points, beside the document: query and fragment dropped, percent escapes
+/// decoded. Only documents the app opened or saved can be asked about, and only relative targets.
+fn beside(known: &KnownPaths, doc_path: &Path, target: &str) -> Result<(PathBuf, PathBuf), DocError> {
+    if !known.has_doc(doc_path) {
+        return Err(DocError::PermissionDenied);
+    }
+    let bare = target.split(['#', '?']).next().unwrap_or("");
+    let decoded = percent_decode(bare);
+    let rooted = decoded.starts_with(['/', '\\']) || decoded.contains(':');
+    if decoded.is_empty() || rooted {
+        return Err(DocError::PermissionDenied);
+    }
+    let base = doc_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    Ok((canon(base), base.join(decoded)))
+}
+
+/// Does the relative target exist beside the document?
+pub fn exists_beside(known: &KnownPaths, doc_path: &Path, target: &str) -> Result<bool, DocError> {
+    let (_, path) = beside(known, doc_path, target)?;
+    Ok(path.exists())
+}
+
+/// The image the relative target names, when it exists, is an image and lies inside the document's folder.
+pub fn image_beside(known: &KnownPaths, doc_path: &Path, target: &str) -> Result<PathBuf, DocError> {
+    let (base, path) = beside(known, doc_path, target)?;
+    let real = std::fs::canonicalize(&path).map_err(map_io)?;
+    let ext = real.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if !real.starts_with(&base) || !["png", "jpg", "jpeg", "gif", "webp"].contains(&ext.as_str()) {
+        return Err(DocError::PermissionDenied);
+    }
+    Ok(real)
+}
+
+#[tauri::command]
+pub fn local_exists(doc_path: PathBuf, target: String, known: tauri::State<'_, KnownPaths>) -> Result<bool, DocError> {
+    exists_beside(known.inner(), &doc_path, &target)
+}
+
+/// Open an image beside the document in the default program, or show it in Explorer.
+#[tauri::command]
+pub fn local_open(app: tauri::AppHandle, doc_path: PathBuf, target: String, reveal: bool, known: tauri::State<'_, KnownPaths>) -> Result<(), DocError> {
+    use tauri_plugin_opener::OpenerExt;
+    let real = image_beside(known.inner(), &doc_path, &target)?;
+    let done = if reveal { app.opener().reveal_item_in_dir(&real) } else { app.opener().open_path(real.to_string_lossy(), None::<&str>) };
+    done.map_err(|e| DocError::Io(e.to_string()))
+}
+
+// ---- The clipboard's picture, as a PNG ----------------------------------------------------------------
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+fn adler32(data: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for &x in data {
+        a = (a + u32::from(x)) % 65521;
+        b = (b + a) % 65521;
+    }
+    (b << 16) | a
+}
+
+fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    let start = out.len();
+    out.extend_from_slice(kind);
+    out.extend_from_slice(data);
+    let crc = crc32(&out[start..]);
+    out.extend_from_slice(&crc.to_be_bytes());
+}
+
+/// A PNG of `rgba` pixels (`width` x `height`), written without compression: the clipboard hands over raw
+/// pixels and a screenshot is saved once, so a small encoder beats a new dependency. Fully opaque pictures
+/// drop their alpha channel, which saves a quarter of the size.
+pub fn png_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+    let pixels = (width as usize).checked_mul(height as usize)?;
+    if width == 0 || height == 0 || rgba.len() != pixels.checked_mul(4)? {
+        return None;
+    }
+    let opaque = rgba.chunks_exact(4).all(|p| p[3] == 255);
+    let channels = if opaque { 3 } else { 4 };
+    let mut raw = Vec::with_capacity(height as usize * (width as usize * channels + 1));
+    for row in rgba.chunks_exact(width as usize * 4) {
+        raw.push(0); // filter: none
+        if opaque {
+            for p in row.chunks_exact(4) {
+                raw.extend_from_slice(&p[..3]);
+            }
+        } else {
+            raw.extend_from_slice(row);
+        }
+    }
+    // zlib stream of stored blocks.
+    let mut z = vec![0x78, 0x01];
+    let mut blocks = raw.chunks(65535).peekable();
+    if blocks.peek().is_none() {
+        z.extend_from_slice(&[1, 0, 0, 0xFF, 0xFF]);
+    }
+    while let Some(block) = blocks.next() {
+        z.push(u8::from(blocks.peek().is_none()));
+        z.extend_from_slice(&(block.len() as u16).to_le_bytes());
+        z.extend_from_slice(&(!(block.len() as u16)).to_le_bytes());
+        z.extend_from_slice(block);
+    }
+    z.extend_from_slice(&adler32(&raw).to_be_bytes());
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    let mut header = Vec::with_capacity(13);
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, if opaque { 2 } else { 6 }, 0, 0, 0]);
+    chunk(&mut out, b"IHDR", &header);
+    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IEND", &[]);
+    Some(out)
+}
+
+/// Save the picture on the clipboard into the document's `assets/` folder. Resolves to the path relative to the
+/// document, or `null` when the clipboard holds no picture.
+#[tauri::command]
+pub async fn clipboard_image_save(app: tauri::AppHandle, doc_path: PathBuf, known: tauri::State<'_, KnownPaths>) -> Result<Option<String>, DocError> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    let known = known.inner().clone();
+    let Ok(image) = app.clipboard().read_image() else {
+        return Ok(None);
+    };
+    let (width, height, rgba) = (image.width(), image.height(), image.rgba().to_vec());
+    tauri::async_runtime::spawn_blocking(move || {
+        let png = png_from_rgba(width, height, &rgba).ok_or(DocError::UnsupportedImage)?;
+        save_checked(&known, &doc_path, &png, Local::now().naive_local()).map(Some)
+    })
+    .await
+    .map_err(|e| DocError::Io(e.to_string()))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,5 +418,65 @@ mod tests {
     fn percent_decoding_restores_a_path() {
         assert_eq!(percent_decode("C%3A%5Cmy%20docs%5Ca.md"), "C:\\my docs\\a.md");
         assert_eq!(percent_decode("100%"), "100%");
+    }
+
+    #[test]
+    fn checksums_match_the_published_values() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
+    }
+
+    #[test]
+    fn encodes_a_small_picture_as_a_png_that_is_recognised() {
+        // 2 x 2, one transparent pixel: RGBA.
+        let rgba = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 1, 2, 3, 0];
+        let png = png_from_rgba(2, 2, &rgba).unwrap();
+        assert_eq!(sniff(&png), Some("png"));
+        assert_eq!(&png[12..16], b"IHDR");
+        assert_eq!(png[25], 6, "colour type: RGBA");
+        assert!(png.ends_with(&[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82]));
+        // Opaque pictures lose the alpha channel.
+        let opaque = [9, 8, 7, 255, 6, 5, 4, 255];
+        let png = png_from_rgba(2, 1, &opaque).unwrap();
+        assert_eq!(png[25], 2, "colour type: RGB");
+        // The stored data is the raw rows behind a zlib header and a stored block header.
+        let idat = png.windows(4).position(|w| w == b"IDAT").unwrap() + 4;
+        assert_eq!(&png[idat..idat + 2], &[0x78, 0x01]);
+        assert_eq!(&png[idat + 7..idat + 14], &[0, 9, 8, 7, 6, 5, 4]);
+    }
+
+    #[test]
+    fn a_wrong_sized_buffer_is_not_encoded() {
+        assert!(png_from_rgba(2, 2, &[0; 15]).is_none());
+        assert!(png_from_rgba(0, 2, &[]).is_none());
+    }
+
+    #[test]
+    fn large_pictures_split_into_stored_blocks() {
+        let rgba = vec![200u8; 300 * 300 * 4];
+        let png = png_from_rgba(300, 300, &rgba).unwrap();
+        assert!(png.len() > 300 * 300 * 3);
+        assert_eq!(sniff(&png), Some("png"));
+    }
+
+    #[test]
+    fn links_beside_a_document_are_checked_only_for_known_documents_and_relative_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("notes.md");
+        std::fs::write(&doc, "x").unwrap();
+        std::fs::create_dir(dir.path().join("assets")).unwrap();
+        std::fs::write(dir.path().join("assets").join("a b.png"), PNG).unwrap();
+        std::fs::write(dir.path().join("other.txt"), "t").unwrap();
+        let known = KnownPaths::default();
+        assert!(matches!(exists_beside(&known, &doc, "other.txt"), Err(DocError::PermissionDenied)), "unknown document");
+        known.note_doc(&doc);
+        assert!(exists_beside(&known, &doc, "assets/a%20b.png#frag").unwrap());
+        assert!(!exists_beside(&known, &doc, "missing.md").unwrap());
+        for bad in ["", "C:/x", "/etc/hosts", "\\\\host\\share"] {
+            assert!(exists_beside(&known, &doc, bad).is_err(), "{bad}");
+        }
+        assert!(image_beside(&known, &doc, "assets/a%20b.png").is_ok());
+        assert!(matches!(image_beside(&known, &doc, "other.txt"), Err(DocError::PermissionDenied)), "not an image");
+        assert!(image_beside(&known, &doc, "../x.png").is_err());
     }
 }

@@ -7,6 +7,8 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 #[serde(rename_all = "lowercase")]
 pub enum PickKind {
     File,
+    /// An image to insert: PNG, JPEG, GIF or WebP. What the user picks may be copied beside the document.
+    Image,
     Folder,
 }
 
@@ -54,6 +56,18 @@ fn add_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) 
     b.add_filter("Markdown", &["md", "markdown", "mdown", "mkd"]).add_filter("Text", &["txt"]).add_filter("All files", &["*"])
 }
 
+fn add_image_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+    b.add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"])
+}
+
+/// The files the user picked in a native dialog may be copied by `image_import` (once each), as dropped ones are.
+fn note_picked(app: &tauri::AppHandle, paths: &[PathBuf]) {
+    use tauri::Manager;
+    if let Some(k) = app.try_state::<crate::doc::image::KnownPaths>() {
+        k.note_drop(paths);
+    }
+}
+
 fn into_paths(v: Vec<FilePath>) -> Vec<PathBuf> {
     v.into_iter().filter_map(|p| p.into_path().ok()).collect()
 }
@@ -62,15 +76,26 @@ fn into_paths(v: Vec<FilePath>) -> Vec<PathBuf> {
 pub async fn dialog_open(app: tauri::AppHandle, kind: PickKind, multiple: bool) -> Result<Vec<PathBuf>, String> {
     #[cfg(debug_assertions)]
     if let Some(scripted) = scripted::next() {
-        return Ok(scripted.unwrap_or_default());
+        let picked = scripted.unwrap_or_default();
+        if matches!(kind, PickKind::Image) {
+            note_picked(&app, &picked);
+        }
+        return Ok(picked);
     }
+    let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let b = app.dialog().file();
-        Ok(match (kind, multiple) {
+        let picked = match (kind, multiple) {
             (PickKind::Folder, _) => b.blocking_pick_folder().map(|p| into_paths(vec![p])).unwrap_or_default(),
             (PickKind::File, true) => add_filters(b).blocking_pick_files().map(into_paths).unwrap_or_default(),
             (PickKind::File, false) => add_filters(b).blocking_pick_file().map(|p| into_paths(vec![p])).unwrap_or_default(),
-        })
+            (PickKind::Image, true) => add_image_filters(b).blocking_pick_files().map(into_paths).unwrap_or_default(),
+            (PickKind::Image, false) => add_image_filters(b).blocking_pick_file().map(|p| into_paths(vec![p])).unwrap_or_default(),
+        };
+        if matches!(kind, PickKind::Image) {
+            note_picked(&handle, &picked);
+        }
+        Ok(picked)
     })
     .await
     .map_err(|e| e.to_string())?

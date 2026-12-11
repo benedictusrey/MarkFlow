@@ -1,13 +1,23 @@
-import { redo, undo } from '@codemirror/commands';
+import { redo, selectAll, undo } from '@codemirror/commands';
+import { openSearchPanel, selectNextOccurrence } from '@codemirror/search';
+import { readText } from '@tauri-apps/plugin-clipboard-manager';
+import type { EditorView } from '@codemirror/view';
 import { t } from '../../i18n/t';
 import { activeEditor, editorEditable, editorShown, runEditorCommand } from '../../editor/active';
 import { goToLine } from '../../editor/goto';
 import { ui } from '../../state/ui.svelte';
 import { insertPlainText } from '../../editor/paste';
 import { register, type Command } from '../registry';
+import { inOtherTextField } from './util';
 
-/** A text box outside the editor has the focus (the Go to line bar): undo and redo belong to it. */
-const inOtherTextField = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+/** Run a CodeMirror command on the active editor's view, then give the editor the focus back. */
+function runView(cmd: (view: EditorView) => boolean): boolean {
+  const ed = activeEditor();
+  if (!ed) return false;
+  const ran = cmd(ed.view);
+  ed.focus();
+  return ran;
+}
 const canStepHistory = () => editorEditable() && !inOtherTextField();
 
 export function editCommands(): Command[] {
@@ -40,21 +50,65 @@ export function editCommands(): Command[] {
       keys: ['Mod-Shift-v'],
       enabled: editorEditable,
       // The shortcut itself never gets here: the editor lets Ctrl+Shift+V through as an ordinary paste event
-      // and handles it there (reading the clipboard from script would ask the user for permission). This is
-      // for the ribbon button and the palette.
+      // and handles it there. This is for the ribbon button and the palette, and reads through the plugin.
       run: async () => {
         const ed = activeEditor();
         if (!ed) return;
         let text = '';
         try {
-          text = await navigator.clipboard.readText();
+          text = (await readText()) ?? '';
         } catch {
-          // The clipboard cannot be read (no permission, or it holds no text): nothing to paste.
+          // The clipboard cannot be read, or it holds no text: nothing to paste.
           return;
         }
         insertPlainText(ed.view, text);
         ed.focus();
       },
+    },
+    {
+      id: 'edit.find',
+      title: t('edit.find'),
+      icon: 'search',
+      keys: ['Mod-f'],
+      enabled: editorShown,
+      run: () => {
+        const ed = activeEditor();
+        if (!ed) return;
+        openSearchPanel(ed.view);
+        // The find field takes the keys that follow, whether or not the panel was already open.
+        const field = ed.view.dom.querySelector<HTMLInputElement>('input[main-field]');
+        field?.focus();
+        field?.select();
+      },
+    },
+    {
+      id: 'edit.replace',
+      title: t('edit.replace'),
+      icon: 'replace',
+      keys: ['Mod-h'],
+      enabled: editorEditable,
+      run: () => {
+        const ed = activeEditor();
+        if (!ed) return;
+        openSearchPanel(ed.view);
+        ed.view.dom.querySelector<HTMLInputElement>('input[name="replace"]')?.focus();
+      },
+    },
+    {
+      id: 'edit.selectAll',
+      title: t('edit.selectAll'),
+      icon: 'text-select',
+      keys: ['Mod-a'],
+      enabled: () => editorShown() && !inOtherTextField(),
+      run: () => void runView(selectAll),
+    },
+    {
+      id: 'edit.selectNext',
+      title: t('edit.selectNext'),
+      icon: 'text-cursor-input',
+      keys: ['Mod-d'],
+      enabled: () => editorShown() && !inOtherTextField(),
+      run: () => void runView(selectNextOccurrence),
     },
   ];
 }

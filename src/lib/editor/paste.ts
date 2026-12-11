@@ -3,7 +3,7 @@
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { t } from '../i18n/t';
-import { asDocError, htmlToMarkdown, imageImport, imageSave } from '../ipc/api';
+import { asDocError, clipboardImageSave, htmlToMarkdown, imageImport, imageSave } from '../ipc/api';
 import { documents } from '../state/documents.svelte';
 import { URL_RE } from './mdCommands';
 
@@ -103,6 +103,22 @@ export async function insertImageFiles(view: EditorView, paths: string[], at?: n
   for (const source of paths) where = await addImage(view, (docPath) => imageImport(docPath, source), where);
 }
 
+/** Insert Paste image: the picture on the clipboard is saved beside the document and linked. */
+export async function pasteClipboardImage(view: EditorView): Promise<void> {
+  const target = imageTarget();
+  if (!target) return;
+  try {
+    const rel = await clipboardImageSave(target.path);
+    if (rel === null) {
+      documents.bar = { tone: 'info', message: t('image.noClipboard') };
+      return;
+    }
+    if (view.dom.isConnected && documents.active.id === target.id) insertImageLink(view, rel);
+  } catch (e) {
+    imageFailed(e);
+  }
+}
+
 async function insertImageBlob(view: EditorView, file: File, at?: number): Promise<void> {
   if (!imageTarget()) return;
   await insertImageBytes(view, new Uint8Array(await file.arrayBuffer()), at);
@@ -173,12 +189,15 @@ export function handlePaste(view: EditorView, event: Event, clip: ClipboardLike)
 export const smartPaste = () =>
   EditorView.domEventHandlers({
     keydown(event) {
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'v') {
-        if (event.shiftKey) {
-          requestPlainPaste();
-          // Keep the app-level shortcut from cancelling the paste that this key press starts.
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        const key = event.key.toLowerCase();
+        if (key === 'v') {
+          if (event.shiftKey) requestPlainPaste();
+          else cancelPlainPaste();
+          // The paste, cut and copy shortcuts belong to the browser's own events here; the app-level commands
+          // behind the ribbon buttons must not run over them.
           event.stopPropagation();
-        } else cancelPlainPaste();
+        } else if ((key === 'x' || key === 'c') && !event.shiftKey) event.stopPropagation();
       }
       return false;
     },

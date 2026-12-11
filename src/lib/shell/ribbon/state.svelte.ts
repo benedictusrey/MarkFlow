@@ -29,6 +29,10 @@ export interface GalleryEntry {
   label: string;
   command: string;
   arg?: unknown;
+  /** A class for the entry's sample text (`h1`..`h6`, `p`). */
+  sample?: string;
+  /** Called with true while the pointer or focus rests on the entry, false when it leaves. */
+  preview?: (on: boolean) => void;
 }
 /** A gallery's content: what it lists changes with the theme or the document, so it is asked for when shown. */
 export type GalleryProvider = () => GalleryEntry[];

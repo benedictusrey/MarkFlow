@@ -2,6 +2,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setActiveEditor } from '../../editor/active';
 import { createEditor, type EditorHandle } from '../../editor/createEditor';
+import { ui } from '../../state/ui.svelte';
 import { all, execute, get } from '../registry';
 import { effectiveKeys, findConflicts } from '../keymap';
 import { registerEditCommands } from './edit';
@@ -95,7 +96,9 @@ describe('format and insert commands', () => {
     mount('', 0);
     await execute('insert.table', { rows: 2, cols: 2 });
     expect(ed!.getText().split('\n')).toHaveLength(3);
+    // Without a size the command opens the grid picker instead.
     await execute('insert.table');
-    expect(ed!.getText().split('\n').length).toBeGreaterThan(6);
+    expect(ui.popup?.kind).toBe('table');
+    ui.popup = null;
   });
 });

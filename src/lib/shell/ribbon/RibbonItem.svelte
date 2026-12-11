@@ -8,6 +8,7 @@
   import { t } from '../../i18n/t';
   import Icon from '../Icon.svelte';
   import Popover from '../Popover.svelte';
+  import Gallery from './Gallery.svelte';
   import { componentFor, galleryFor, ribbon } from './state.svelte';
   import { tip } from './tipState.svelte';
   import type { RibbonItemDef } from './types';
@@ -30,6 +31,7 @@
       enabled: cmd.enabled ? cmd.enabled(ctx) : true,
       checked: cmd.checked ? cmd.checked(ctx) : undefined,
       keys: formatKeys(effectiveKeys(id), ctx.platform),
+      reason: cmd.enabled && !cmd.enabled(ctx) ? (typeof cmd.disabledReason === 'function' ? cmd.disabledReason() : cmd.disabledReason) : undefined,
     };
   }
 
@@ -57,7 +59,7 @@
       aria-label={text}
       aria-pressed={v.checked === undefined ? undefined : v.checked}
       disabled={!v.enabled}
-      use:tip={{ title: v.title, keys: v.keys }}
+      use:tip={{ title: v.reason ? `${v.title} — ${v.reason}` : v.title, keys: v.keys }}
       onclick={() => void execute(id)}
     >
       <span class="glyph"><Icon name={v.icon} size={size === 'large' && !simplified ? 24 : 16} /></span>
@@ -151,13 +153,7 @@
 {:else if item.kind === 'gallery'}
   {@const entries = galleryFor(item.source)?.() ?? []}
   {#if entries.length}
-    <div class="gallery">
-      {#each entries as e (e.id)}
-        <button type="button" class="btn small" data-roving data-cmd={e.command} aria-label={e.label} onclick={() => void execute(e.command, e.arg)}>
-          <span class="label">{e.label}</span>
-        </button>
-      {/each}
-    </div>
+    <Gallery {entries} label={t('ribbon.group.styles')} />
   {/if}
 {:else if item.kind === 'custom'}
   {@const Custom = componentFor(item.component)}
@@ -245,12 +241,6 @@
     display: grid;
     place-items: center;
     color: var(--text-muted);
-  }
-  .gallery {
-    display: flex;
-    gap: var(--space-2);
-    grid-row: 1 / span 3;
-    align-items: center;
   }
 
   /* Labels go first when the window narrows, and are never drawn in the one-row mode. */

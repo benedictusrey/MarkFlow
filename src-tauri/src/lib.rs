@@ -30,6 +30,8 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        // Text only (the capability grants read-text and write-text): Paste as plain text, Table from clipboard, Copy as HTML.
+        .plugin(tauri_plugin_clipboard_manager::init())
         // Only the Snap Layouts helper is used (the title bar and its buttons are drawn by the app).
         .plugin(tauri_plugin_decorum::init())
         .setup(|app| {
@@ -93,6 +95,9 @@ pub fn run() {
             doc::history::diff_lines,
             doc::image::image_save,
             doc::image::image_import,
+            doc::image::clipboard_image_save,
+            doc::image::local_exists,
+            doc::image::local_open,
             render::html_to_md::html_to_markdown,
             render::markdown::render_markdown,
             commands::open_external,

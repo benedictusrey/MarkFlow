@@ -43,6 +43,12 @@ pub struct EditorSettings {
     pub readable_width: bool,
     pub word_wrap: bool,
     pub line_numbers: bool,
+    /// Show Markdown syntax marks all the time, not only around the caret.
+    pub syntax_marks: bool,
+    /// Dim everything but the paragraph being written.
+    pub focus_mode: bool,
+    /// Keep the caret line in the middle of the window.
+    pub typewriter: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -51,6 +57,8 @@ pub struct UiSettings {
     pub ribbon_mode: RibbonMode,
     /// Quick Access Toolbar: command ids, in order.
     pub qat: Vec<String>,
+    /// One-time hints already shown (ids), so each appears once.
+    pub hints_seen: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,6 +71,8 @@ pub struct FileSettings {
 #[serde(rename_all = "camelCase", default)]
 pub struct SuggestionSettings {
     pub intensity: Intensity,
+    /// Spelling marks on or off.
+    pub spelling: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -128,12 +138,12 @@ impl Default for ThemeSettings {
 }
 impl Default for EditorSettings {
     fn default() -> Self {
-        Self { font_size: 16.0, line_height: 1.65, readable_width: true, word_wrap: true, line_numbers: false }
+        Self { font_size: 16.0, line_height: 1.65, readable_width: true, word_wrap: true, line_numbers: false, syntax_marks: false, focus_mode: false, typewriter: false }
     }
 }
 impl Default for UiSettings {
     fn default() -> Self {
-        Self { ribbon_mode: RibbonMode::Classic, qat: vec!["file.save".into(), "edit.undo".into(), "edit.redo".into()] }
+        Self { ribbon_mode: RibbonMode::Classic, qat: vec!["file.save".into(), "edit.undo".into(), "edit.redo".into()], hints_seen: Vec::new() }
     }
 }
 impl Default for FileSettings {
@@ -148,7 +158,7 @@ impl Default for PreviewSettings {
 }
 impl Default for SuggestionSettings {
     fn default() -> Self {
-        Self { intensity: Intensity::Quiet }
+        Self { intensity: Intensity::Quiet, spelling: true }
     }
 }
 
@@ -433,5 +443,20 @@ mod tests {
         let s = set(d.path(), json!({"appearance":{"snapHover":false}})).unwrap();
         assert!(!s.appearance.snap_hover);
         assert!(set(d.path(), json!({"appearance":{"snapHover":1}})).is_err());
+    }
+
+    #[test]
+    fn view_and_hint_settings_default_and_validate() {
+        let d = tempfile::tempdir().unwrap();
+        let s = load(d.path()).unwrap();
+        assert!(!s.editor.syntax_marks && !s.editor.focus_mode && !s.editor.typewriter);
+        assert!(s.suggestions.spelling);
+        assert!(s.ui.hints_seen.is_empty());
+        let s = set(d.path(), json!({"editor":{"focusMode":true,"typewriter":true,"syntaxMarks":true},"suggestions":{"spelling":false},"ui":{"hintsSeen":["nonPortable"]}})).unwrap();
+        assert!(s.editor.focus_mode && s.editor.typewriter && s.editor.syntax_marks);
+        assert!(!s.suggestions.spelling);
+        assert_eq!(s.ui.hints_seen, vec!["nonPortable".to_string()]);
+        assert!(set(d.path(), json!({"editor":{"focusMode":"yes"}})).is_err());
+        assert!(set(d.path(), json!({"ui":{"hintsSeen":"x"}})).is_err());
     }
 }

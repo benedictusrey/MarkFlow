@@ -14,7 +14,7 @@ import {
 import type { KeyBinding } from '@codemirror/view';
 import { tableNext, tablePrev } from './tables';
 
-export type InlineMark = '**' | '*' | '~~' | '`' | '==';
+export type InlineMark = '**' | '*' | '~~' | '`' | '==' | '^' | '~';
 export type ListKind = 'bullet' | 'ordered' | 'task';
 
 const USER_EVENT = 'input.format';
@@ -58,6 +58,9 @@ function wrapping(doc: Text, mark: InlineMark, from: number, to: number): 'insid
     return null;
   }
   if (text.length >= 2 * m && text.startsWith(mark) && text.endsWith(mark) && !text.slice(m, text.length - m).includes(mark)) return 'inside';
+  // A single ~ inside ~~strike~~ is no subscript: the run must be exactly one character.
+  const single = mark === '~' || mark === '^';
+  if (single && (runBefore(doc, from, mark) !== 1 || runAfter(doc, to, mark) !== 1)) return null;
   if (doc.sliceString(from - m, from) === mark && doc.sliceString(to, to + m) === mark) return 'outside';
   return null;
 }
@@ -140,10 +143,12 @@ const CLEAR_PATTERNS: Array<[RegExp, string]> = [
   [/(\*{1,3})(?=\S)([\s\S]*?\S)\1/g, '$2'],
   [/(~~)(?=\S)([\s\S]*?\S)\1/g, '$2'],
   [/(==)(?=\S)([\s\S]*?\S)\1/g, '$2'],
+  [/(\^)(?=\S)([^^\n]*?\S)\1/g, '$2'],
+  [/(?<!~)(~)(?=[^\s~])([^~\n]*?[^\s~])\1(?!~)/g, '$2'],
   [/(?<!\w)(_{1,3})(?=\S)([\s\S]*?\S)\1(?!\w)/g, '$2'],
   [/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, '$2'],
 ];
-const MARK_CHAR = /[*~=`_]/;
+const MARK_CHAR = /[*~=`_^]/;
 
 /** Remove the inline marks (bold, italic, strikethrough, highlight, code) from the selection or word. */
 export const clearFormatting: StateCommand = ({ state, dispatch }) => {
@@ -168,7 +173,7 @@ export const clearFormatting: StateCommand = ({ state, dispatch }) => {
         for (const [re, rep] of CLEAR_PATTERNS) out = out.replace(re, rep);
         if (out === text) return { range };
         // The caret keeps its place among the characters that stay.
-        const kept = text.slice(0, range.head - from).replace(/[*~=`_]/g, '').length;
+        const kept = text.slice(0, range.head - from).replace(/[*~=`_^]/g, '').length;
         const caret = range.empty ? Math.min(from + out.length, from + kept) : null;
         return {
           changes: { from, to, insert: out },

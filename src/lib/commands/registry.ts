@@ -18,6 +18,8 @@ export interface Command {
   when?: (ctx: CommandContext) => boolean;
   enabled?: (ctx: CommandContext) => boolean;
   checked?: (ctx: CommandContext) => boolean;
+  /** Why the command is unavailable, for its tooltip: a fixed reason, or one that depends on the situation. */
+  disabledReason?: string | (() => string | undefined);
   run: (ctx: CommandContext, arg?: unknown) => void | Promise<void>;
 }
 
