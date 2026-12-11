@@ -1,0 +1,357 @@
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const clip = vi.hoisted(() => ({ text: '' }));
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
+  readText: async () => clip.text,
+  writeText: async (t: string) => void (clip.text = t),
+}));
+
+import { setActiveEditor } from '../../editor/active';
+import { createEditor, type EditorHandle } from '../../editor/createEditor';
+import { refreshContext } from '../../editor/context';
+import { documents } from '../../state/documents.svelte';
+import { defaultSettings, settings, type Settings } from '../../state/settings.svelte';
+import { ui } from '../../state/ui.svelte';
+import { effectiveKeys, findConflicts } from '../keymap';
+import { all, execute, get } from '../registry';
+import { registerAllBuiltins } from '.';
+
+Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect = () => new DOMRect();
+
+const patches: unknown[] = [];
+function merge(base: Record<string, unknown>, patch: Record<string, unknown>) {
+  for (const [k, v] of Object.entries(patch)) {
+    if (v && typeof v === 'object' && !Array.isArray(v)) merge((base[k] ??= {}) as Record<string, unknown>, v as Record<string, unknown>);
+    else base[k] = v;
+  }
+}
+
+let offs: Array<() => void>;
+let host: HTMLElement;
+let ed: EditorHandle | undefined;
+const mount = (doc: string, from = 0, to = from) => {
+  ed = createEditor(host, doc, { docId: 'd' });
+  ed.view.dispatch({ selection: { anchor: from, head: to } });
+  setActiveEditor(ed);
+  refreshContext(ed!);
+};
+const enabled = (id: string) => get(id)!.enabled?.({ platform: 'win' }) ?? true;
+const checked = (id: string) => get(id)!.checked?.({ platform: 'win' });
+
+beforeEach(() => {
+  patches.length = 0;
+  Object.assign(settings, defaultSettings());
+  mockIPC((cmd, args) => {
+    if (cmd === 'settings_set') {
+      const patch = (args as { patch: Record<string, unknown> }).patch;
+      patches.push(patch);
+      const next = JSON.parse(JSON.stringify(settings)) as Record<string, unknown>;
+      merge(next, patch);
+      return next as unknown as Settings;
+    }
+    return null;
+  });
+  ui.mode = 'markdown';
+  ui.split = false;
+  ui.locked = false;
+  ui.zen = false;
+  ui.popup = null;
+  ui.inputBar = null;
+  ui.dialog = null;
+  documents.bar = null;
+  offs = [registerAllBuiltins()];
+  host = document.createElement('div');
+  document.body.append(host);
+});
+afterEach(() => {
+  setActiveEditor(null);
+  refreshContext(null);
+  ed?.destroy();
+  ed = undefined;
+  host.remove();
+  offs.forEach((off) => off());
+  clearMocks();
+});
+
+describe('every command', () => {
+  it('has a title, and no two share a shortcut', () => {
+    expect(findConflicts()).toEqual([]);
+    expect(all().every((c) => c.title && !/^[a-z]+\.[\w.]+$/.test(c.title))).toBe(true);
+  });
+  it('registers the shortcuts A6 gives', () => {
+    const want: Record<string, string> = {
+      'edit.find': 'Mod-f',
+      'edit.replace': 'Mod-h',
+      'edit.gotoLine': 'Mod-g',
+      'edit.selectNext': 'Mod-d',
+      'edit.pastePlain': 'Mod-Shift-v',
+      'insert.footnote': 'Mod-Alt-f',
+      'view.fullscreen': 'F11',
+      'view.zoomIn': 'Mod-=',
+      'view.zoomOut': 'Mod--',
+      'view.zoomReset': 'Mod-Alt-0',
+      'view.explorer': 'Mod-Shift-e',
+      'view.outline': 'Mod-Shift-o',
+      'review.pane': 'Mod-Shift-r',
+      'review.next': 'F8',
+      'review.previous': 'Shift-F8',
+      'file.print': 'Mod-Alt-p',
+      'quickOpen.open': 'Mod-p',
+      'format.clear': 'Mod-Space',
+    };
+    for (const [id, key] of Object.entries(want)) expect(effectiveKeys(id), id).toEqual([key]);
+  });
+});
+
+describe('zoom', () => {
+  it('steps the editor font size within 10 to 32 px and persists each step', async () => {
+    settings.editor.fontSize = 16;
+    await execute('view.zoomIn');
+    expect(patches.at(-1)).toEqual({ editor: { fontSize: 18 } });
+    expect(settings.editor.fontSize).toBe(18);
+    await execute('view.zoomOut');
+    await execute('view.zoomOut');
+    expect(settings.editor.fontSize).toBe(14);
+    await execute('view.zoomReset');
+    expect(settings.editor.fontSize).toBe(16);
+  });
+  it('stops at the bounds without writing', async () => {
+    settings.editor.fontSize = 32;
+    expect(enabled('view.zoomIn')).toBe(false);
+    patches.length = 0;
+    expect(await execute('view.zoomIn')).toBe(false);
+    expect(patches).toEqual([]);
+    settings.editor.fontSize = 10;
+    expect(enabled('view.zoomOut')).toBe(false);
+    expect(await execute('view.zoomOut')).toBe(false);
+    settings.editor.fontSize = 31;
+    await execute('view.zoomIn');
+    expect(settings.editor.fontSize).toBe(32);
+  });
+});
+
+describe('view toggles write settings', () => {
+  it.each([
+    ['view.focusMode', 'focusMode'],
+    ['view.typewriter', 'typewriter'],
+    ['view.lineNumbers', 'lineNumbers'],
+    ['view.wordWrap', 'wordWrap'],
+    ['view.readableWidth', 'readableWidth'],
+    ['view.syntaxMarks', 'syntaxMarks'],
+  ] as const)('%s flips editor.%s and reports it as checked', async (id, key) => {
+    const before = settings.editor[key];
+    expect(checked(id)).toBe(before);
+    await execute(id);
+    expect(patches.at(-1)).toEqual({ editor: { [key]: !before } });
+    expect(checked(id)).toBe(!before);
+  });
+  it('Follow system light/dark writes theme.followSystem', async () => {
+    await execute('view.followSystem');
+    expect(patches.at(-1)).toEqual({ theme: { followSystem: false } });
+    expect(checked('view.followSystem')).toBe(false);
+  });
+});
+
+describe('Zen', () => {
+  it('hides the chrome and Escape brings it back', async () => {
+    await execute('view.zen');
+    expect(ui.zen).toBe(true);
+    expect(checked('view.zen')).toBe(true);
+    expect(await execute('view.exitZen', undefined, 'shortcut')).toBe(true);
+    expect(ui.zen).toBe(false);
+    expect(await execute('view.exitZen')).toBe(false);
+  });
+});
+
+describe('what belongs to later tasks', () => {
+  const later = [
+    'view.explorer', 'view.outline', 'view.themes', 'view.themeStudio', 'palette.open', 'quickOpen.open', 'edit.copyRich',
+    'file.print', 'export.html', 'export.pdf', 'export.docx', 'export.text', 'backstage.open', 'backstage.preferences', 'backstage.history',
+    'help.about', 'help.checkUpdates', 'help.reportIssue', 'review.pane', 'review.next', 'review.previous', 'review.fixAll',
+    'review.readability', 'review.outlineCheck', 'review.linkChecker', 'review.compareSnapshot', 'review.language', 'review.addToDictionary', 'review.compareSaved',
+  ];
+  it.each(later)('%s is registered, disabled, and says why', async (id) => {
+    const cmd = get(id)!;
+    expect(cmd, id).toBeDefined();
+    expect(enabled(id)).toBe(false);
+    expect(cmd.disabledReason).toBe('Not available yet');
+    expect(await execute(id)).toBe(false);
+  });
+});
+
+describe('Review', () => {
+  it('sets the suggestion intensity and shows the one in force as checked', async () => {
+    expect(checked('review.intensityQuiet')).toBe(true);
+    await execute('review.intensityHelpful');
+    expect(patches.at(-1)).toEqual({ suggestions: { intensity: 'helpful' } });
+    expect(checked('review.intensityHelpful')).toBe(true);
+    await execute('review.intensityOff');
+    expect(patches.at(-1)).toEqual({ suggestions: { intensity: 'off' } });
+  });
+  it('turns spelling on and off', async () => {
+    expect(checked('review.spelling')).toBe(true);
+    await execute('review.spelling');
+    expect(patches.at(-1)).toEqual({ suggestions: { spelling: false } });
+    expect(checked('review.spelling')).toBe(false);
+  });
+});
+
+describe('Assist', () => {
+  it('every action shows the setup card, with its action waiting for Task 14', async () => {
+    mount('some text', 0, 4);
+    for (const id of ['assist.improve', 'assist.shorten', 'assist.expand', 'assist.fixGrammar', 'assist.toneFormal', 'assist.toneFriendly', 'assist.toneConcise', 'assist.toneConfident', 'assist.continue', 'assist.summarise', 'assist.outline', 'assist.titles', 'assist.ask', 'assist.translateEs']) {
+      documents.bar = null;
+      expect(get(id), id).toBeDefined();
+      await execute(id);
+      expect((documents.bar as unknown as { message?: string } | null)?.message, id).toBe('Set up an AI provider to use Assist.');
+      expect((documents.bar as unknown as { action?: unknown } | null)?.action).toEqual({ label: 'Open settings', command: 'backstage.open' });
+    }
+    expect(ed!.getText()).toBe('some text');
+  });
+  it('Privacy explains what gets sent, in a dialog', async () => {
+    await execute('assist.privacy');
+    expect(ui.dialog).toBe('privacy');
+  });
+});
+
+describe('Help', () => {
+  it('opens the guide, the shortcut list and What’s new as dialogs', async () => {
+    await execute('help.markdownGuide');
+    expect(ui.dialog).toBe('guide');
+    await execute('help.shortcuts');
+    expect(ui.dialog).toBe('shortcuts');
+    await execute('help.whatsNew');
+    expect(ui.dialog).toBe('whatsnew');
+  });
+});
+
+describe('non-portable syntax', () => {
+  it('shows the "Not supported on GitHub" hint once, then remembers', async () => {
+    mount('word', 0, 4);
+    await execute('format.highlight');
+    expect(ed!.getText()).toBe('==word==');
+    expect(documents.bar?.message).toContain('Not supported on GitHub');
+    expect(patches.at(-1)).toEqual({ ui: { hintsSeen: ['nonPortable'] } });
+    settings.ui.hintsSeen = ['nonPortable'];
+    documents.bar = null;
+    ed!.view.dispatch({ selection: { anchor: 2 } });
+    await execute('format.superscript');
+    expect(documents.bar).toBeNull();
+    expect(ed!.getText()).toContain('^');
+  });
+  it('superscript and subscript insert their syntax', async () => {
+    mount('x2', 0, 2);
+    await execute('format.subscript');
+    expect(ed!.getText()).toBe('~x2~');
+  });
+});
+
+describe('Insert', () => {
+  it('Table opens the grid picker without a size, and inserts with one', async () => {
+    mount('');
+    await execute('insert.table');
+    expect(ui.popup?.kind).toBe('table');
+    expect(ed!.getText()).toBe('');
+    await execute('insert.table', { rows: 4, cols: 3 });
+    expect(ed!.getText().split('\n')).toHaveLength(5);
+  });
+  it('Code block opens the language picker, and inserts the chosen language', async () => {
+    mount('');
+    await execute('insert.codeBlock');
+    expect(ui.popup?.kind).toBe('codeLanguage');
+    await execute('insert.codeBlock', 'python');
+    expect(ed!.getText()).toBe('```python\n\n```');
+  });
+  it('Link to heading, Special character and Emoji open their popovers', async () => {
+    mount('# A');
+    for (const [id, kind] of [['insert.linkToHeading', 'headings'], ['insert.symbol', 'symbols'], ['insert.emoji', 'emoji']] as const) {
+      ui.popup = null;
+      await execute(id);
+      expect((ui.popup as unknown as { kind?: string } | null)?.kind, id).toBe(kind);
+    }
+  });
+  it('Image from URL asks for an address in an inline bar and only takes http and https', async () => {
+    mount('');
+    await execute('insert.imageUrl');
+    const bar = ui.inputBar!;
+    expect(bar.kind).toBe('imageUrl');
+    expect(bar.validate?.({ url: 'javascript:alert(1)' })).toMatch(/http/);
+    expect(bar.validate?.({ url: 'https://x.test/a.png' })).toBeNull();
+    await bar.submit({ url: 'https://x.test/a.png' });
+    expect(ed!.getText()).toBe('![](https://x.test/a.png)');
+    expect(ui.inputBar).toBeNull();
+  });
+  it('Date and time insert the chosen format', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 5, 9, 7));
+    mount('');
+    await execute('insert.dateIso');
+    expect(ed!.getText()).toBe('2026-12-05');
+    vi.useRealTimers();
+    expect(get('insert.dateLong')).toBeDefined();
+    expect(get('insert.time')).toBeDefined();
+  });
+  it('Footnote, comment, details, math and Mermaid run through the registry', async () => {
+    mount('text', 4);
+    await execute('insert.footnote');
+    expect(ed!.getText()).toBe('text[^1]\n\n[^1]: ');
+    mount('');
+    await execute('insert.mermaidFlowchart');
+    expect(ed!.getText()).toContain('```mermaid\nflowchart TD');
+    mount('');
+    await execute('insert.mathBlock');
+    expect(ed!.getText()).toBe('$$\n\n$$\n');
+  });
+  it('Callout wraps the selection as a GitHub alert', async () => {
+    mount('careful', 0, 7);
+    await execute('format.calloutWarning');
+    expect(ed!.getText()).toBe('> [!WARNING]\n> careful');
+  });
+  it('is disabled while the document is locked or in Preview', () => {
+    mount('x');
+    ui.locked = true;
+    for (const id of ['insert.table', 'insert.footnote', 'insert.emoji', 'insert.imageUrl', 'insert.toc', 'insert.frontMatter']) expect(enabled(id), id).toBe(false);
+  });
+});
+
+describe('contextual commands', () => {
+  const TABLE = 'intro\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nafter';
+  it('table commands work only with the caret in a table', async () => {
+    mount(TABLE, 0);
+    expect(enabled('table.insertRowBelow')).toBe(false);
+    ed!.view.dispatch({ selection: { anchor: TABLE.indexOf('| 1 |') + 2 } });
+    refreshContext(ed!);
+    expect(enabled('table.insertRowBelow')).toBe(true);
+    await execute('table.insertRowBelow');
+    expect(ed!.getText()).toContain('|     |     |');
+  });
+  it('code commands know the fence', async () => {
+    const doc = '```json\n{"a":1}\n```';
+    mount(doc, 10);
+    expect(enabled('code.formatJson')).toBe(true);
+    await execute('code.formatJson');
+    expect(ed!.getText()).toContain('"a": 1');
+    await execute('code.language', 'js');
+    expect(ed!.getText().startsWith('```js\n')).toBe(true);
+  });
+  it('image and link commands open an inline bar', async () => {
+    mount('![cat](a.png)', 4);
+    await execute('image.editAlt');
+    expect(ui.inputBar?.kind).toBe('imageAlt');
+    expect(ui.inputBar?.fields[0]?.value).toBe('cat');
+    await ui.inputBar!.submit({ alt: 'a cat' });
+    expect(ed!.getText()).toBe('![a cat](a.png)');
+    mount('see [docs](https://x.test) now', 7);
+    await execute('link.edit');
+    expect(ui.inputBar?.kind).toBe('linkEdit');
+  });
+  it('web links cannot be checked yet, relative ones can', () => {
+    mount('[a](https://x.test) [b](notes.md)', 3);
+    expect(enabled('link.check')).toBe(false);
+    ed!.view.dispatch({ selection: { anchor: 24 } });
+    refreshContext(ed!);
+    expect(enabled('link.check')).toBe(true);
+  });
+});

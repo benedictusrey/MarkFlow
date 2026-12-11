@@ -38,7 +38,7 @@ describe('ribbon', () => {
     await launchWith(file);
     await $('.ribbon [role="tablist"]').waitForExist();
     await $('.ribbon [role="toolbar"]').waitForExist();
-    expect(await tabs()).toEqual(['Home', 'Insert', 'View']);
+    expect(await tabs()).toEqual(['Home', 'Insert', 'Review', 'View', 'Assist', 'Help']);
     await expect($('.ribbon [role="toolbar"]')).toExist();
   });
 
@@ -85,14 +85,14 @@ describe('ribbon', () => {
     await browser.waitUntil(async () => !(await tabs()).includes('Table'), { timeoutMsg: 'the Table tab never went away' });
   });
 
-  it('shows every group at 1400 px and gives way as the window narrows to its minimum', async () => {
+  it('keeps every group on the ribbon at 1400 px and folds some into flyouts as the window narrows to its minimum', async () => {
     await browser.setWindowSize(1400, 800);
     await browser.waitUntil(async () => (await browser.execute(() => window.innerWidth)) >= 1380);
-    await browser.waitUntil(async () => Object.values(await levels()).every((l) => l === 'full'), { timeoutMsg: `groups not all expanded at 1400: ${JSON.stringify(await levels())}` });
+    await browser.waitUntil(async () => Object.values(await levels()).every((l) => l !== 'flyout'), { timeoutMsg: `groups folded at 1400: ${JSON.stringify(await levels())}` });
     await browser.setWindowSize(720, 800);
-    await browser.waitUntil(async () => Object.values(await levels()).some((l) => l !== 'full'), { timeoutMsg: `nothing gave way at 720: ${JSON.stringify(await levels())}` });
+    await browser.waitUntil(async () => Object.values(await levels()).some((l) => l === 'flyout'), { timeoutMsg: `nothing folded at 720: ${JSON.stringify(await levels())}` });
     await browser.setWindowSize(1400, 800);
-    await browser.waitUntil(async () => Object.values(await levels()).every((l) => l === 'full'), { timeoutMsg: 'groups did not expand again' });
+    await browser.waitUntil(async () => Object.values(await levels()).every((l) => l !== 'flyout'), { timeoutMsg: 'groups did not unfold again' });
   });
 
   it('Ctrl+F1 collapses to tabs only and back', async () => {

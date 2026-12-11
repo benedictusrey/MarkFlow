@@ -3,18 +3,18 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { readFileSync } from 'node:fs';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { registerEditCommands } from '../../commands/builtin/edit';
-import { registerFormatCommands } from '../../commands/builtin/format';
-import { registerInsertCommands } from '../../commands/builtin/insert';
-import { registerViewCommands } from '../../commands/builtin/view';
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({ readText: async () => '', writeText: async () => {} }));
+
+import { registerAllBuiltins } from '../../commands/builtin';
 import { bindKeys } from '../../commands/keymap';
-import { register } from '../../commands/registry';
+import { get, register } from '../../commands/registry';
 import { notifyActiveChanged, setActiveEditor } from '../../editor/active';
 import { editorContext, trackEditor } from '../../editor/context';
 import { createEditor, type EditorHandle } from '../../editor/createEditor';
 import { defaultSettings, settings } from '../../state/settings.svelte';
 import { ui } from '../../state/ui.svelte';
 import { noteSyntheticAlt } from '../altGuard';
+import { registerRibbonGalleries } from './galleries';
 import Ribbon from './Ribbon.svelte';
 import { ribbon } from './state.svelte';
 import type { RibbonTabDef } from './types';
@@ -103,7 +103,7 @@ beforeEach(() => {
   ribbon.tab = 'home';
   ribbon.open = false;
   roCallbacks.length = 0;
-  offs = [registerEditCommands(), registerFormatCommands(), registerInsertCommands(), registerViewCommands(), bindKeys(window)];
+  offs = [registerAllBuiltins(), registerRibbonGalleries(), bindKeys(window)];
 });
 afterEach(() => {
   cleanup();
@@ -141,7 +141,7 @@ describe('ribbon framework', () => {
   it('lists the tabs whose commands exist, and nothing else', async () => {
     await mount();
     const names = screen.getAllByRole('tab').map((t) => t.textContent?.trim());
-    expect(names).toEqual(['Home', 'Insert', 'View']);
+    expect(names).toEqual(['Home', 'Insert', 'Review', 'View', 'Assist', 'Help']);
     expect(screen.getByRole('tablist')).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Home' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('toolbar')).toBeTruthy();
@@ -186,14 +186,10 @@ describe('ribbon framework', () => {
     expect((screen.getByRole('button', { name: /^Bold/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('keeps the File tab disabled until the backstage command exists', async () => {
+  it('keeps the File button disabled while the backstage command is registered but cannot run yet', async () => {
     await mount();
     const file = screen.getByRole('button', { name: 'File' }) as HTMLButtonElement;
     expect(file.disabled).toBe(true);
-    const off = register({ id: 'backstage.open', title: 'File', run: () => {} });
-    offs.push(off);
-    await settle();
-    expect((screen.getByRole('button', { name: 'File' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
 
@@ -201,7 +197,7 @@ describe('adaptive layout', () => {
   it('shows every group expanded at 1400 px', async () => {
     await mount();
     await resizeTo(1400);
-    for (const g of ['clipboard', 'text', 'paragraph', 'editing']) expect(level(g)).toBe('full');
+    for (const g of ['clipboard', 'text', 'paragraph', 'styles', 'editing']) expect(level(g)).toBe('full');
   });
 
   it('folds the lowest-priority groups into flyout buttons at 800 px', async () => {
@@ -403,20 +399,21 @@ describe('contextual tabs', () => {
 
 describe('KeyTips', () => {
   beforeEach(() => {
-    offs.push(register({ id: 'backstage.open', title: 'File', run: () => {} }));
+    // The File button is live once the backstage can run (Task 14); here it stands in for that.
+    get('backstage.open')!.enabled = () => true;
   });
 
   it('shows the tab badges on a tap of Alt', async () => {
     await mount();
     await tapAlt();
-    expect(tips()).toEqual(['F', 'H', 'N', 'W']);
+    expect(tips()).toEqual(['F', 'H', 'N', 'R', 'W', 'A', 'Y']);
   });
 
   it('also opens on F10', async () => {
     await mount();
     await key('F10');
     await settle();
-    expect(tips()).toEqual(['F', 'H', 'N', 'W']);
+    expect(tips()).toEqual(['F', 'H', 'N', 'R', 'W', 'A', 'Y']);
   });
 
   it('shows the Home command badges after H, and Esc steps back a level, then dismisses', async () => {
@@ -430,7 +427,7 @@ describe('KeyTips', () => {
     expect(new Set(home).size).toBe(home.length);
     await key('Escape');
     await settle();
-    expect(tips()).toEqual(['F', 'H', 'N', 'W']);
+    expect(tips()).toEqual(['F', 'H', 'N', 'R', 'W', 'A', 'Y']);
     await key('Escape');
     await settle();
     expect(tips()).toEqual([]);

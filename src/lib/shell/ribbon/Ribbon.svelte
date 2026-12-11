@@ -3,7 +3,7 @@
   // and at the far right the chevron that switches between Classic, Simplified and Auto-hide. Tab definitions
   // name commands; what is on screen is whatever of that is registered.
   import { onMount, tick, untrack } from 'svelte';
-  import { execute, get, subscribe } from '../../commands/registry';
+  import { execute, get, getContext as commandContext, subscribe } from '../../commands/registry';
   import { activeEditor, subscribeActive } from '../../editor/active';
   import { editorContext, subscribeContext } from '../../editor/context';
   import { t } from '../../i18n/t';
@@ -75,7 +75,9 @@
 
   const fileCommand = $derived.by(() => {
     void ribbon.version;
-    return get('backstage.open');
+    const cmd = get('backstage.open');
+    // Registered but not able to run yet (the backstage arrives with a later task): the File button waits.
+    return cmd && (!cmd.enabled || cmd.enabled(commandContext())) ? cmd : undefined;
   });
 
   // ---- The underline: one bar, moved with a transform ---------------------------------------------------

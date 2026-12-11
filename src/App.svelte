@@ -1,14 +1,20 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { bindKeys } from './lib/commands/keymap';
-  import { registerEditCommands } from './lib/commands/builtin/edit';
-  import { registerFileCommands } from './lib/commands/builtin/file';
-  import { registerFormatCommands } from './lib/commands/builtin/format';
-  import { registerInsertCommands } from './lib/commands/builtin/insert';
-  import { registerStatusCommands } from './lib/commands/builtin/status';
-  import { registerViewCommands } from './lib/commands/builtin/view';
+  import { registerAllBuiltins } from './lib/commands/builtin';
+  import { execute, get, getContext } from './lib/commands/registry';
+  import { activeEditor } from './lib/editor/active';
+  import { headingsOf } from './lib/editor/headings';
+  import { findToc, buildToc, refreshToc, tocBlock } from './lib/editor/toc';
   import { t } from './lib/i18n/t';
   import { setWindowMica, setWindowTitle } from './lib/ipc/api';
+  import GuideDialog from './lib/shell/dialogs/GuideDialog.svelte';
+  import PrivacyDialog from './lib/shell/dialogs/PrivacyDialog.svelte';
+  import ShortcutsDialog from './lib/shell/dialogs/ShortcutsDialog.svelte';
+  import WhatsNewDialog from './lib/shell/dialogs/WhatsNewDialog.svelte';
+  import InputBar from './lib/shell/InputBar.svelte';
+  import PopupHost from './lib/shell/PopupHost.svelte';
+  import { registerRibbonGalleries } from './lib/shell/ribbon/galleries';
   import CompareDialog from './lib/shell/CompareDialog.svelte';
   import ConfirmCloseDialog from './lib/shell/ConfirmCloseDialog.svelte';
   import DocTabs from './lib/shell/DocTabs.svelte';
@@ -25,7 +31,8 @@
   import { ui } from './lib/state/ui.svelte';
 
   onMount(() => {
-    const offs = [registerFileCommands(), registerEditCommands(), registerFormatCommands(), registerInsertCommands(), registerViewCommands(), registerStatusCommands(), bindKeys(window)];
+    const offs = [registerAllBuiltins(), registerRibbonGalleries(), bindKeys(window)];
+    documents.beforeSave = refreshGenerated;
     // The saved settings replace the defaults the first frame was drawn with.
     void loadSettings()
       .catch(() => {})
@@ -36,9 +43,25 @@
     return () => {
       unmounted = true;
       stop?.();
+      documents.beforeSave = null;
       offs.forEach((off) => off());
     };
   });
+
+  // The table of contents is kept current on save: one transaction in the editor for the document on screen,
+  // a plain text rewrite for any other document (Save all).
+  async function refreshGenerated(id: string): Promise<void> {
+    if (id === documents.active.id) {
+      const ed = activeEditor();
+      if (ed) await refreshToc(ed.view, headingsOf);
+      return;
+    }
+    const doc = documents.list.find((d) => d.id === id);
+    const at = doc && findToc(doc.text);
+    if (!doc || !at) return;
+    const block = tocBlock(buildToc(await headingsOf(doc.text.slice(0, at.from) + doc.text.slice(at.to))));
+    if (doc.text.slice(at.from, at.to) !== block) documents.setText(id, doc.text.slice(0, at.from) + block + doc.text.slice(at.to));
+  }
 
   $effect(() => {
     const title = t('app.windowTitle', { name: documents.active.name });
@@ -62,6 +85,12 @@
     const bar = documents.bar;
     if (!bar) return [];
     const dismiss = { label: t('bar.dismiss'), run: () => documents.dismissBar() };
+    if (bar.action) {
+      const command = bar.action.command;
+      const cmd = get(command);
+      const ready = !!cmd && (cmd.enabled ? cmd.enabled(getContext()) : true);
+      return [{ label: bar.action.label, run: () => void execute(command), disabled: !ready, title: ready ? undefined : t('common.notAvailableYet') }, dismiss];
+    }
     const docId = bar.docId;
     const conflict = bar.conflictDocId;
     if (conflict) {
@@ -77,19 +106,36 @@
   const promptDoc = $derived(documents.prompt ? documents.list.find((d) => d.id === documents.prompt!.docId) : undefined);
 </script>
 
-<div class="app" inert={documents.prompt !== null || documents.quit !== null || documents.compare !== null}>
-  <TitleBar />
-  <Ribbon />
-  <DocTabs />
+<div class="app" class:zen={ui.zen} inert={documents.prompt !== null || documents.quit !== null || documents.compare !== null || ui.dialog !== null}>
+  {#if !ui.zen}
+    <TitleBar />
+    <Ribbon />
+    <DocTabs />
+  {/if}
   {#if ui.gotoLine}
     <GotoBar />
   {/if}
+  <InputBar />
   {#if documents.bar}
     <InlineBar tone={documents.bar.tone} message={documents.bar.message} actions={barActions} />
   {/if}
   <main class="surface"><Workspace /></main>
-  <StatusBar />
+  {#if !ui.zen}
+    <StatusBar />
+  {:else}
+    <button type="button" class="leave-zen" onclick={() => void execute('view.exitZen')}>{t('view.exitZen')}</button>
+  {/if}
 </div>
+<PopupHost />
+{#if ui.dialog === 'guide'}
+  <GuideDialog onclose={() => (ui.dialog = null)} />
+{:else if ui.dialog === 'shortcuts'}
+  <ShortcutsDialog onclose={() => (ui.dialog = null)} />
+{:else if ui.dialog === 'whatsnew'}
+  <WhatsNewDialog onclose={() => (ui.dialog = null)} />
+{:else if ui.dialog === 'privacy'}
+  <PrivacyDialog onclose={() => (ui.dialog = null)} />
+{/if}
 
 {#if documents.prompt && promptDoc}
   <ConfirmCloseDialog kind={documents.prompt.kind} name={promptDoc.name} onanswer={(a) => documents.answerPrompt(a)} />
@@ -114,5 +160,26 @@
   .surface {
     flex: 1;
     min-height: 0;
+  }
+  .app {
+    position: relative;
+  }
+  /* Zen: a small way out that appears when the pointer goes to the top right corner (opacity only). */
+  .leave-zen {
+    position: absolute;
+    top: var(--space-4);
+    right: var(--space-5);
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font: inherit;
+    opacity: 0;
+    transition: opacity var(--motion-base);
+  }
+  .leave-zen:hover,
+  .leave-zen:focus-visible {
+    opacity: 1;
   }
 </style>
