@@ -42,6 +42,36 @@ const previewTopSection = () =>
 const wheel = (selector: string, deltaY: number) =>
   browser.action('wheel').scroll({ x: 0, y: 0, deltaX: 0, deltaY, origin: $(selector), duration: 0 }).perform();
 
+/** In-page probe: from a Ctrl+E keydown to the first patched frame of the preview. */
+const installProbe = () =>
+  browser.execute(() => {
+    const w = window as unknown as { __sw: { t0: number; patched: number; frame: number }[]; __cur?: { t0: number; patched: number; frame: number } };
+    w.__sw = [];
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.ctrlKey && e.key === 'e') w.__cur = { t0: performance.now(), patched: 0, frame: 0 };
+      },
+      true,
+    );
+    document.addEventListener('mf-patched', (e) => {
+      const cur = w.__cur;
+      if (!cur || cur.patched || (e as CustomEvent).detail.enhanced) return;
+      cur.patched = performance.now();
+      requestAnimationFrame(() => {
+        cur.frame = performance.now();
+        w.__sw.push(cur);
+      });
+    });
+  });
+
+const lastSwitch = () =>
+  browser.execute(() => {
+    const w = window as unknown as { __sw: { t0: number; patched: number; frame: number }[] };
+    const sw = w.__sw[w.__sw.length - 1]!;
+    return { patched: sw.patched - sw.t0, frame: sw.frame - sw.t0 };
+  });
+
 describe('Markdown | Preview, split view and scroll sync on a 100 KB document', () => {
   before(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'markflow-mode-'));
@@ -57,6 +87,7 @@ describe('Markdown | Preview, split view and scroll sync on a 100 KB document', 
     await expect($('[role="radiogroup"]')).toBeDisplayed();
     await expect($('[role="radio"][aria-checked="true"]')).toHaveAttribute('aria-label', expect.stringContaining('Markdown'));
     await expect($('.mf-prose')).not.toExist();
+    await installProbe();
   });
 
   it('keeps the reading position from Markdown to Preview and back (Ctrl+E)', async () => {
@@ -78,6 +109,7 @@ describe('Markdown | Preview, split view and scroll sync on a 100 KB document', 
     await chord('Control', 'e');
     await waitForAny('.mf-prose h2');
     await browser.pause(400);
+    console.log('first switch of a document never rendered, ms from keydown:', JSON.stringify(await lastSwitch()));
     const inPreview = (await previewTopSection())!;
     console.log('editor top', JSON.stringify(before), 'preview top', JSON.stringify(inPreview));
     expect(inPreview.n).toBe(before.n);
@@ -106,30 +138,10 @@ describe('Markdown | Preview, split view and scroll sync on a 100 KB document', 
   });
 
   it('shows Preview within 50 ms of the shortcut (100 KB)', async () => {
-    await browser.execute(() => {
-      const w = window as unknown as { __sw: { t0: number; patched: number; frame: number }[]; __cur?: { t0: number; patched: number; frame: number } };
-      w.__sw = [];
-      window.addEventListener(
-        'keydown',
-        (e) => {
-          if (e.ctrlKey && e.key === 'e') w.__cur = { t0: performance.now(), patched: 0, frame: 0 };
-        },
-        true,
-      );
-      document.addEventListener('mf-patched', (e) => {
-        const cur = w.__cur;
-        if (!cur || cur.patched || (e as CustomEvent).detail.enhanced) return;
-        cur.patched = performance.now();
-        requestAnimationFrame(() => {
-          cur.frame = performance.now();
-          w.__sw.push(cur);
-        });
-      });
-    });
     const runs: Array<{ kind: string; patched: number; frame: number }> = [];
     for (let i = 0; i < 4; i++) {
-      // Edit (not for the first run): the text differs from the last render, so Rust has to render it.
-      if (i > 0 && i % 2 === 0) {
+      // Edit on the odd runs: the text then differs from the last render, which is shown at once while Rust renders anew.
+      if (i % 2 === 1) {
         await docArea().click();
         await browser.keys(['x']);
         await browser.pause(1500);
@@ -137,20 +149,14 @@ describe('Markdown | Preview, split view and scroll sync on a 100 KB document', 
       const had = await browser.execute(() => (window as unknown as { __sw: unknown[] }).__sw.length);
       await chord('Control', 'e');
       await browser.waitUntil(async () => (await browser.execute(() => (window as unknown as { __sw: unknown[] }).__sw.length)) > had, { timeout: 5000 });
-      const last = await browser.execute(() => {
-        const w = window as unknown as { __sw: { t0: number; patched: number; frame: number }[] };
-        const s = w.__sw[w.__sw.length - 1]!;
-        return { patched: s.patched - s.t0, frame: s.frame - s.t0 };
-      });
-      runs.push({ kind: i === 0 ? 'first (cold)' : i % 2 === 0 ? 'after an edit' : 'unchanged', ...last });
+      const last = await lastSwitch();
+      runs.push({ kind: i % 2 === 1 ? 'after an edit' : 'unchanged', ...last });
       await browser.pause(500);
       await chord('Control', 'e'); // back to Markdown
       await browser.pause(300);
     }
     console.log('switch to Preview, ms from keydown:', JSON.stringify(runs));
-    // A document Rust has already rendered shows within the budget. One that changed since needs a render first
-    // (about 65 ms of IPC and Rust for 100 KB): it is reported, with its own, looser bound.
-    for (const r of runs) expect(r.frame).toBeLessThanOrEqual(r.kind === 'after an edit' ? 200 : SWITCH_BUDGET_MS);
+    for (const r of runs) expect(r.frame).toBeLessThanOrEqual(SWITCH_BUDGET_MS);
   });
 
   it('split view: both panes visible, scrolling either one moves the other', async () => {

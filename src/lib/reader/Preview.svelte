@@ -1,8 +1,12 @@
 <script module lang="ts">
   import type { RenderOut } from '../ipc/api';
 
-  /** The last render, kept so that switching back to Preview shows an unchanged document without asking Rust again. */
-  let last: { md: string; out: RenderOut } | null = null;
+  /**
+   * The last render, kept with the document it belongs to. Switching back to Preview shows an unchanged document
+   * without asking Rust again, and a document that changed meanwhile shows its previous render at once while the
+   * new one is made.
+   */
+  let last: { docId: string; md: string; out: RenderOut } | null = null;
 
   /** Drop the kept render (tests). */
   export function forgetRender(): void {
@@ -33,8 +37,14 @@
     text?: string;
     path?: string | null;
     docId?: string;
+    /** Called after every patch (and again once math, diagrams and code are drawn), with the article. */
+    onpatched?: (enhanced: boolean, article: HTMLElement) => void;
+    /** The document is too large to render until asked. */
+    ongated?: () => void;
+    /** The reader asked for the large document to be rendered. */
+    onreveal?: () => void;
   }
-  let { text, path, docId }: Props = $props();
+  let { text, path, docId, onpatched, ongated, onreveal }: Props = $props();
 
   const source = $derived(text ?? documents.active.text);
   const sourcePath = $derived(path !== undefined ? path : documents.active.path);
@@ -53,10 +63,16 @@
     const mine = ++seq;
     const forDoc = sourceId;
     let out: RenderOut;
-    if (last && last.md === markdown) {
+    const own = last && last.docId === forDoc ? last : null;
+    if (own && own.md === markdown) {
       // Nothing changed since it was last drawn: no round trip, so the first patch lands in this very task.
-      out = last.out;
+      out = own.out;
     } else {
+      // A fresh page of a document drawn before: show what it looked like at once, the new render follows.
+      if (own && !body.firstChild) {
+        patchPreview(body, prepareHtml(own.out, dirOf(docPath)));
+        announce(false);
+      }
       try {
         out = await renderMarkdown(markdown);
       } catch {
@@ -64,7 +80,7 @@
       }
       // A newer request has been made (or the preview is gone): this answer is stale.
       if (mine !== seq || !alive || forDoc !== sourceId) return;
-      last = { md: markdown, out };
+      last = { docId: forDoc, md: markdown, out };
     }
     patchPreview(body, prepareHtml(out, dirOf(docPath)));
     announce(false);
@@ -75,6 +91,8 @@
 
   /** Tell the shell the page changed: `enhanced` once math, diagrams and code have been drawn as well. */
   function announce(enhanced: boolean) {
+    // The callback first: it is in place before the first patch of a fresh mount, which can be this very task.
+    onpatched?.(enhanced, body);
     body.dispatchEvent(new CustomEvent('mf-patched', { bubbles: true, detail: { enhanced } }));
   }
 
@@ -84,7 +102,10 @@
     const id = sourceId;
     // Anything still in flight belongs to the previous text or document.
     seq++;
-    if (gated) return () => void seq++;
+    if (gated) {
+      untrack(() => ongated?.());
+      return () => void seq++;
+    }
     // First paint and a switch to another document do not wait; typing does.
     const delay = id === shownId ? RENDER_DELAY_MS : 0;
     shownId = id;
@@ -143,7 +164,10 @@
   {#if gated}
     <div class="large" role="status">
       <p>{t('preview.largeNotice')}</p>
-      <button type="button" onclick={() => (approved = sourceId)}>{t('preview.render')}</button>
+      <button type="button" onclick={() => {
+          onreveal?.();
+          approved = sourceId;
+        }}>{t('preview.render')}</button>
     </div>
   {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->

@@ -1,6 +1,8 @@
 // Window-level view state. Lives in memory only: the app always opens in Markdown.
 
 export type Mode = 'markdown' | 'preview';
+/** What made the change: the shortcut (no slide, focus follows), a click or command (focus follows), or the arrow keys on the switch (focus stays on it). */
+export type Source = 'shortcut' | 'pointer' | 'keyboard-radio';
 
 export const SPLIT_MIN = 30;
 export const SPLIT_MAX = 70;
@@ -11,21 +13,23 @@ export const ui = $state({
   split: false,
   /** The editor is read-only. */
   locked: false,
-  /** The last mode change came from a keyboard shortcut: the switch shows it without sliding. */
+  /** The last mode change came from the shortcut: the switch shows it without sliding. */
   instant: false,
+  source: 'pointer' as Source,
   /** Width of the editor pane in split view, percent. */
   splitPct: 50,
   /** Source line a change of mode should put the caret on (a double click in the preview). */
   caretLine: null as number | null,
 });
 
-export function setMode(mode: Mode, opts: { instant?: boolean } = {}): void {
-  ui.instant = opts.instant ?? false;
+export function setMode(mode: Mode, source: Source = 'pointer'): void {
+  ui.source = source;
+  ui.instant = source === 'shortcut';
   ui.mode = mode;
 }
 
-export function toggleMode(opts: { instant?: boolean } = {}): void {
-  setMode(ui.mode === 'markdown' ? 'preview' : 'markdown', opts);
+export function toggleMode(source: Source = 'pointer'): void {
+  setMode(ui.mode === 'markdown' ? 'preview' : 'markdown', source);
 }
 
 export function setSplit(on: boolean): void {

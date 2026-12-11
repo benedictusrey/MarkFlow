@@ -6,7 +6,7 @@
   import { registerFormatCommands } from './lib/commands/builtin/format';
   import { registerInsertCommands } from './lib/commands/builtin/insert';
   import { registerViewCommands } from './lib/commands/builtin/view';
-    import { t } from './lib/i18n/t';
+  import { t } from './lib/i18n/t';
   import { setWindowTitle } from './lib/ipc/api';
   import CompareDialog from './lib/shell/CompareDialog.svelte';
   import ConfirmCloseDialog from './lib/shell/ConfirmCloseDialog.svelte';

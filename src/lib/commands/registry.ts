@@ -6,6 +6,8 @@ export type IconName = string;
 /** Extend via declaration merging in later tasks. */
 export interface CommandContext {
   platform: 'win' | 'mac';
+  /** How the command was started: from its shortcut, or from anything else (ribbon, palette, code). */
+  source?: 'shortcut';
 }
 
 export interface Command {
@@ -63,10 +65,10 @@ export function subscribe(listener: () => void): () => void {
 }
 
 /** True if the command ran; false if unknown, hidden or disabled. */
-export async function execute(id: string, arg?: unknown): Promise<boolean> {
+export async function execute(id: string, arg?: unknown, source?: 'shortcut'): Promise<boolean> {
   const cmd = commands.get(id);
   if (!cmd) return false;
-  const ctx = provider();
+  const ctx: CommandContext = source ? { ...provider(), source } : provider();
   if (cmd.when && !cmd.when(ctx)) return false;
   if (cmd.enabled && !cmd.enabled(ctx)) return false;
   await cmd.run(ctx, arg);

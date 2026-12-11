@@ -133,7 +133,7 @@ export function bindKeys(target: HTMLElement | Window): () => void {
         if (cmd.when && !cmd.when(ctx)) continue;
         if (cmd.enabled && !cmd.enabled(ctx)) continue;
         e.preventDefault();
-        void execute(cmd.id);
+        void execute(cmd.id, undefined, 'shortcut');
         return;
       }
     }

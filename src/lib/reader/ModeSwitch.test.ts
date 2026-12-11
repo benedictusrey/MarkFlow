@@ -61,7 +61,7 @@ describe('ModeSwitch', () => {
     render(ModeSwitch);
     await fireEvent.click(radios()[1]!);
     expect(pill().classList.contains('instant')).toBe(false);
-    setMode('markdown', { instant: true });
+    setMode('markdown', 'shortcut');
     await tick();
     expect(pill().classList.contains('instant')).toBe(true);
   });

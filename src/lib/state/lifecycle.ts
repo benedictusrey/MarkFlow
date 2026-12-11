@@ -10,7 +10,7 @@ import {
   sessionEnding,
   startupPaths,
 } from '../ipc/api';
-import { activeEditor } from '../editor/active';
+import { activeEditor, editorEditable } from '../editor/active';
 import { insertImageFiles, isImagePath } from '../editor/paste';
 import { documents } from './documents.svelte';
 import { startPersistence } from './persist.svelte';
@@ -22,11 +22,13 @@ async function openAll(paths: string[]): Promise<void> {
 /** Image files go into the document (copied beside it); anything else opens as a tab, as before. */
 async function filesDropped(paths: string[], at?: { x: number; y: number }): Promise<void> {
   const editor = activeEditor();
-  const images = editor && !editor.view.state.readOnly ? paths.filter(isImagePath) : [];
-  if (editor && images.length > 0) {
+  // Where nothing can be edited (Preview, locked) an image is not copied anywhere.
+  const editable = editor !== null && editorEditable();
+  const images = paths.filter(isImagePath);
+  if (editor && editable && images.length > 0) {
     await insertImageFiles(editor.view, images, at ? (editor.view.posAtCoords(at) ?? undefined) : undefined);
   }
-  await openAll(paths.filter((p) => !images.includes(p)));
+  await openAll(paths.filter((p) => !isImagePath(p)));
 }
 
 /** Windows is shutting down: no questions, just make sure the unsaved work is on disk for next time. */

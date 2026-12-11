@@ -3,7 +3,7 @@
   import { effectiveKeys, formatKeys } from '../commands/keymap';
   import { getContext } from '../commands/registry';
   import { t } from '../i18n/t';
-  import { setMode, ui, type Mode } from '../state/ui.svelte';
+  import { setMode, ui, type Mode, type Source } from '../state/ui.svelte';
 
   interface Props {
     disabled?: boolean;
@@ -20,8 +20,8 @@
   const shortcut = $derived(formatKeys(effectiveKeys('view.toggleMode'), getContext().platform));
   const name = (key: string) => (shortcut ? `${t(key)} (${shortcut})` : t(key));
 
-  function choose(i: number) {
-    setMode(modes[i]!.id);
+  function choose(i: number, source: Source) {
+    setMode(modes[i]!.id, source);
     buttons[i]?.focus();
   }
 
@@ -33,7 +33,7 @@
     else if (e.key === 'End') next = modes.length - 1;
     else return;
     e.preventDefault();
-    choose(next);
+    choose(next, 'keyboard-radio');
   }
 </script>
 
@@ -50,7 +50,7 @@
       tabindex={i === index ? 0 : -1}
       {disabled}
       bind:this={buttons[i]}
-      onclick={() => choose(i)}
+      onclick={() => choose(i, 'pointer')}
       onkeydown={(e) => onkeydown(e, i)}
     >
       {#if m.id === 'markdown'}

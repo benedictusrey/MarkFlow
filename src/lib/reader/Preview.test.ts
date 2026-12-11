@@ -332,4 +332,54 @@ describe('Preview', () => {
     expect(seen.mock.calls[0]![0].detail).toEqual({ enhanced: false });
     document.removeEventListener('mf-patched', seen);
   });
+
+  it('shows the previous render of the same document at once while the new one is made', async () => {
+    h.render.mockResolvedValueOnce(out('<p>old</p>'));
+    const first = render(Preview, { text: 'one', path: null, docId: 'd' });
+    await vi.waitFor(() => expect(body().textContent).toBe('old'));
+    first.unmount();
+
+    let answer!: (o: RenderOut) => void;
+    h.render.mockImplementationOnce(() => new Promise<RenderOut>((r) => (answer = r)));
+    render(Preview, { text: 'one, edited', path: null, docId: 'd' });
+    await tick();
+    // The stale page is there before Rust has answered.
+    expect(body().textContent).toBe('old');
+    answer(out('<p>new</p>'));
+    await vi.waitFor(() => expect(body().textContent).toBe('new'));
+  });
+
+  it('never shows another document\'s render as a stand-in', async () => {
+    h.render.mockResolvedValueOnce(out('<p>of a</p>'));
+    const first = render(Preview, { text: 'one', path: null, docId: 'a' });
+    await vi.waitFor(() => expect(body().textContent).toBe('of a'));
+    first.unmount();
+    h.render.mockImplementationOnce(() => new Promise<RenderOut>(() => {}));
+    render(Preview, { text: 'one', path: null, docId: 'b' });
+    await tick();
+    expect(body().textContent).toBe('');
+  });
+
+  it('calls onpatched for the first patch of a mount, even when it happens in that very task', async () => {
+    h.render.mockResolvedValue(out('<p>x</p>'));
+    const first = render(Preview, { text: 'same', path: null, docId: 'p' });
+    await vi.waitFor(() => expect(body().textContent).toBe('x'));
+    first.unmount();
+    const seen = vi.fn();
+    render(Preview, { text: 'same', path: null, docId: 'p', onpatched: seen });
+    await tick();
+    expect(seen).toHaveBeenCalledWith(false, body());
+  });
+
+  it('tells the shell when a large document is held back and when the reader asks for it', async () => {
+    h.render.mockResolvedValue(out('<p>big</p>'));
+    const ongated = vi.fn();
+    const onreveal = vi.fn();
+    render(Preview, { text: 'a'.repeat(5_000_001), path: null, docId: 'big2', ongated, onreveal });
+    await tick();
+    expect(ongated).toHaveBeenCalled();
+    expect(onreveal).not.toHaveBeenCalled();
+    (document.querySelector('.large button') as HTMLButtonElement).click();
+    expect(onreveal).toHaveBeenCalledTimes(1);
+  });
 });

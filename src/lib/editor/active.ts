@@ -1,5 +1,6 @@
 // The editor the format and insert commands act on. The one mounted editor registers itself here.
 import type { StateCommand } from '@codemirror/state';
+import { ui } from '../state/ui.svelte';
 import type { EditorHandle } from './createEditor';
 
 let current: EditorHandle | null = null;
@@ -12,15 +13,18 @@ export function activeEditor(): EditorHandle | null {
   return current;
 }
 
-/** True when an editor is mounted and accepts edits (not locked). */
+/**
+ * True when an editor is mounted and the user can edit in it: not read-only, not locked, and on screen. In
+ * Preview the editor stays mounted but hidden, so nothing may reach it. Every way of editing asks this.
+ */
 export function editorEditable(): boolean {
-  return current !== null && !current.view.state.readOnly;
+  return current !== null && !current.view.state.readOnly && !ui.locked && (ui.split || ui.mode === 'markdown');
 }
 
 /** Run a StateCommand on the active editor, then give the editor the focus back. */
 export function runEditorCommand(cmd: StateCommand): boolean {
   const ed = current;
-  if (!ed || ed.view.state.readOnly) return false;
+  if (!ed || !editorEditable()) return false;
   const ran = cmd({ state: ed.view.state, dispatch: ed.view.dispatch.bind(ed.view) });
   ed.focus();
   return ran;

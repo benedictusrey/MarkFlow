@@ -1,11 +1,14 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { setActiveEditor } from '../../editor/active';
+import { runEditorCommand, setActiveEditor } from '../../editor/active';
+import { toggleInline } from '../../editor/mdCommands';
 import { createEditor, type EditorHandle } from '../../editor/createEditor';
 import { ui } from '../../state/ui.svelte';
 import { effectiveKeys } from '../keymap';
 import { all, execute, get } from '../registry';
+import { registerEditCommands } from './edit';
 import { registerFormatCommands } from './format';
+import { registerInsertCommands } from './insert';
 import { registerViewCommands } from './view';
 
 Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
@@ -20,7 +23,7 @@ beforeEach(() => {
   ui.mode = 'markdown';
   ui.split = false;
   ui.locked = false;
-  offs = [registerViewCommands(), registerFormatCommands()];
+  offs = [registerViewCommands(), registerFormatCommands(), registerInsertCommands(), registerEditCommands()];
   host = document.createElement('div');
   document.body.append(host);
 });
@@ -39,6 +42,16 @@ describe('view commands', () => {
     expect(effectiveKeys('view.split')).toEqual(['Mod-\\']);
     expect(effectiveKeys('view.lock')).toEqual([]);
     expect(all().filter((c) => c.id.startsWith('view.'))).toHaveLength(3);
+  });
+
+  it('the shortcut starts the mode switch without sliding, a plain run slides', async () => {
+    await execute('view.toggleMode', undefined, 'shortcut');
+    expect(ui.mode).toBe('preview');
+    expect(ui.source).toBe('shortcut');
+    expect(ui.instant).toBe(true);
+    await execute('view.toggleMode');
+    expect(ui.source).toBe('pointer');
+    expect(ui.instant).toBe(false);
   });
 
   it('toggles the mode and reports it as checked', async () => {
@@ -76,6 +89,23 @@ describe('view commands', () => {
     ed.setOptions({ readOnly: false });
     expect(ed.view.state.readOnly).toBe(false);
     expect(ed.view.contentDOM.getAttribute('contenteditable')).toBe('true');
+  });
+
+  it('in Preview the hidden editor takes no edits from any command, in split it does again', async () => {
+    ed = createEditor(host, 'hello', { docId: 'd' });
+    ed.view.dispatch({ selection: { anchor: 0, head: 5 } });
+    setActiveEditor(ed);
+    ui.mode = 'preview';
+    for (const id of ['format.bold', 'format.italic', 'format.code', 'insert.link', 'insert.table', 'insert.codeBlock', 'insert.horizontalRule', 'edit.pastePlain']) {
+      expect(get(id)?.enabled?.({ platform: 'win' }) ?? true, id).toBe(false);
+    }
+    expect(await execute('format.bold')).toBe(false);
+    expect(await execute('insert.table')).toBe(false);
+    expect(runEditorCommand(toggleInline('**'))).toBe(false);
+    expect(ed.getText()).toBe('hello');
+    ui.split = true;
+    expect(await execute('format.bold')).toBe(true);
+    expect(ed.getText()).toBe('**hello**');
   });
 
   it('the lock command flips ui.locked and reports checked', async () => {

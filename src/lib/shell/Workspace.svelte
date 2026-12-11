@@ -98,20 +98,23 @@
       }
       // Keys must reach the pane that is showing: a hidden editor takes none.
       if (mode !== shownMode || (doc !== focusedDoc && !showEditor)) {
+        const moved = mode !== shownMode;
         shownMode = mode;
         focusedDoc = doc;
-        if (mode === 'preview') scroller()?.focus({ preventScroll: true });
-        else activeEditor()?.focus();
+        // Arrow keys on the switch keep the focus on the switch; the shortcut and a click move it into the page.
+        if (!moved || ui.source !== 'keyboard-radio') {
+          if (mode === 'preview') scroller()?.focus({ preventScroll: true });
+          else activeEditor()?.focus();
+        }
       }
     });
   });
 
-  function onPatched(e: Event) {
+  /** Called by the preview itself, so it is in place for a first patch that happens during the mount. */
+  function onPatched(enhanced: boolean, ar: HTMLElement) {
     blockCache = null;
-    const sc = scroller();
-    const ar = article();
-    if (!sc || !ar) return;
-    const enhanced = (e as CustomEvent<{ enhanced: boolean }>).detail.enhanced;
+    const sc = ar.closest<HTMLElement>('.mf-preview');
+    if (!sc) return;
     if (!enhanced && pendingPreview !== null) {
       const view = editorView();
       const line = pendingPreview === -1 ? (view ? editorTopLine(view) : 1) : pendingPreview;
@@ -223,14 +226,12 @@
     const ro = ar ? new ResizeObserver(() => (blockCache = null)) : null;
     if (ar) ro!.observe(ar);
     const stopReading = () => (holdLine = null);
-    pane.addEventListener('mf-patched', onPatched);
     pane.addEventListener('mf-edit-at', onEditAt);
     pane.addEventListener('wheel', stopReading, { passive: true });
     pane.addEventListener('keydown', stopReading);
     pane.addEventListener('pointerdown', stopReading);
     return () => {
       ro?.disconnect();
-      pane.removeEventListener('mf-patched', onPatched);
       pane.removeEventListener('mf-edit-at', onEditAt);
       pane.removeEventListener('wheel', stopReading);
       pane.removeEventListener('keydown', stopReading);
@@ -285,7 +286,15 @@
     ></div>
   {/if}
   {#if showPreview}
-    <div class="pane preview" bind:this={previewPane}><Preview /></div>
+    <div class="pane preview" bind:this={previewPane}><Preview
+        onpatched={onPatched}
+        ongated={() => (pendingPreview = null)}
+        onreveal={() => {
+          // A large document drawn on request starts where the editor is, not where it was when the page was left unrendered.
+          pendingPreview = -1;
+          holdLine = null;
+        }}
+      /></div>
   {/if}
 </div>
 
