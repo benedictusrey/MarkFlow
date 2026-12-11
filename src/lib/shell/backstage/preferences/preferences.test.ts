@@ -352,18 +352,21 @@ describe('saving the settings.json tab', () => {
     const calls = mockBackend({ settings_path: () => file, dialog_save: () => file, doc_save: () => ({ mtime: 2, size: 2 }), recent_add: () => null });
     await initSettingsFile();
     documents.validateWrite = validateSettingsWrite;
-    const other = documents.newUntitled();
-    documents.setText(other, 'not json');
-    for (const run of [() => documents.saveCopy(other), () => documents.saveAs(other)]) {
-      documents.bar = null;
-      expect(await run()).toBe(false);
-      expect(calls.of('doc_save')).toHaveLength(0);
-      const message = (): string | undefined => documents.bar?.message;
-      expect(message()).toBe(validateSettingsWrite(file, 'not json'));
-      expect(message()).toMatch(/^settings\.json isn't valid JSON: .+ Nothing was saved\./);
-      expect(documents.list.find((d) => d.id === other)!.path).toBeNull();
+    try {
+      const other = documents.newUntitled();
+      documents.setText(other, 'not json');
+      for (const run of [() => documents.saveCopy(other), () => documents.saveAs(other)]) {
+        documents.bar = null;
+        expect(await run()).toBe(false);
+        expect(calls.of('doc_save')).toHaveLength(0);
+        const message = (): string | undefined => documents.bar?.message;
+        expect(message()).toBe(validateSettingsWrite(file, 'not json'));
+        expect(message()).toMatch(/^settings\.json isn't valid JSON: .+ Nothing was saved\./);
+        expect(documents.list.find((d) => d.id === other)!.path).toBeNull();
+      }
+    } finally {
+      documents.validateWrite = null;
     }
-    documents.validateWrite = null;
   });
 
   it('recognises the settings path however it is spelled', () => {
@@ -372,6 +375,21 @@ describe('saving the settings.json tab', () => {
       expect(isSettingsFile(p), p).toBe(true);
     }
     for (const p of ['C:\\cfg\\MarkFlow\\settings.json.bak', 'C:\\cfg\\..\\MarkFlow\\settings.json', 'D:\\cfg\\MarkFlow\\settings.json']) expect(isSettingsFile(p), p).toBe(false);
+  });
+
+  it('keeps the drive or the UNC share as the root when comparing settings paths', () => {
+    noteSettingsFile('\\\\server\\share\\x\\settings.json');
+    for (const p of ['//SERVER/Share/x/settings.json', '\\\\server\\share\\\\x\\.\\settings.json', '\\\\server\\share\\y\\..\\x\\settings.json', '\\\\?\\UNC\\server\\share\\x\\settings.json', '\\\\server\\share\\..\\x\\settings.json']) {
+      expect(isSettingsFile(p), p).toBe(true);
+    }
+    for (const p of ['\\\\server\\other\\x\\settings.json', '\\\\other\\share\\x\\settings.json', 'C:\\server\\share\\x\\settings.json', 'unc\\server\\share\\x\\settings.json']) expect(isSettingsFile(p), p).toBe(false);
+    noteSettingsFile('\\\\server\\MarkFlow\\settings.json');
+    expect(isSettingsFile('\\\\server\\share\\..\\MarkFlow\\settings.json')).toBe(false);
+    noteSettingsFile('C:\\x');
+    expect(isSettingsFile('C:\\..\\x')).toBe(true);
+    expect(isSettingsFile('c:/x')).toBe(true);
+    expect(isSettingsFile('D:\\x')).toBe(false);
+    expect(isSettingsFile('D:\\..\\C:\\x')).toBe(false);
   });
 
   it('leaves every other document alone', async () => {

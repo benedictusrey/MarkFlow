@@ -8,15 +8,24 @@ import { loadSettings } from './settings.svelte';
 
 let known: string | null = null;
 
-/** A path as compared: no `\\?\` prefix, one separator style and no doubled ones, `.` and `..` resolved, case ignored. */
+/**
+ * A path as compared: `\\?\UNC\` read as `\\`, any other `\\?\` prefix dropped, one separator style and no doubled
+ * ones, `.` and `..` resolved but never above the root (the drive, or `\\host\share`), case ignored.
+ */
 export function normalisePath(p: string): string {
-  const parts: string[] = [];
-  for (const seg of p.replace(/^\\\\\?\\/, '').replace(/\\/g, '/').split('/')) {
+  let s = p.replace(/\\/g, '/');
+  s = /^\/\/\?\/unc\//i.test(s) ? '//' + s.slice(8) : s.replace(/^\/\/\?\//, '');
+  const unc = s.startsWith('//');
+  const segs = unc ? s.slice(2).split('/').filter((seg) => seg !== '') : s.split('/');
+  // For UNC the host and the share are the root; otherwise the first segment (the drive) is.
+  const parts = unc ? ['', ...segs.splice(0, 2)] : [];
+  const floor = unc ? 3 : 1;
+  for (const seg of segs) {
     if (seg === '..') {
-      if (parts.length > 1) parts.pop();
+      if (parts.length > floor) parts.pop();
     } else if (seg !== '.' && (seg !== '' || parts.length === 0)) parts.push(seg);
   }
-  return parts.join('/').toLowerCase();
+  return ((unc ? '/' : '') + parts.join('/')).toLowerCase();
 }
 
 const same = (a: string, b: string) => normalisePath(a) === normalisePath(b);

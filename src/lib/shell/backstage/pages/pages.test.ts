@@ -296,8 +296,8 @@ describe('Properties page', () => {
       expect(flushes).toBe(0);
       unmount();
       expect(documents.list.find((d) => d.id === second)!.text).toBe('second doc\n');
-      documents.beforeRead = null;
     } finally {
+      documents.beforeRead = null;
       vi.useRealTimers();
     }
   });
