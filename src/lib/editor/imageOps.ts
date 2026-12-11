@@ -67,7 +67,7 @@ export function imageAt(state: EditorState): ImageInfo | null {
       to: line.from + m.index! + m[0].length,
       alt: attr(m[0], 'alt') ?? '',
       src: attr(m[0], 'src') ?? '',
-      title: attr(m[0], 'title') === undefined ? undefined : `"${attr(m[0], 'title')!.replace(/"/g, '&quot;')}"`,
+      title: attr(m[0], 'title') === undefined ? undefined : `"${attr(m[0], 'title')!.replace(/"/g, '\\"')}"`,
       width: Number.isFinite(w) && w > 0 ? w : undefined,
       html: true,
     };
@@ -76,7 +76,8 @@ export function imageAt(state: EditorState): ImageInfo | null {
 }
 
 const mdOf = (alt: string, src: string, title?: string) => `![${alt}](${src}${title ? ` ${title}` : ''})`;
-const unquote = (t: string) => t.slice(1, -1);
+// A title is kept as Markdown writes it, quotes included; \" inside is a quote. Decoded once on reading, escaped once on writing.
+const unquote = (t: string) => t.slice(1, -1).replace(/\\"/g, '"');
 const htmlOf = (alt: string, src: string, width?: number, title?: string) =>
   `<img src="${esc(src)}" alt="${esc(alt)}"${title ? ` title="${esc(unquote(title))}"` : ''}${width ? ` width="${width}"` : ''}>`;
 

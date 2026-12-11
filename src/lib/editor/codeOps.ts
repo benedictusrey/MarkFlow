@@ -22,13 +22,25 @@ const OPEN = /^(\s*(?:`{3,}|~{3,}))([ \t]*)([^\s`]*)/;
 /** What is left of a JSON document that cannot be read losslessly. */
 type Tok = { t: 'str' | 'num' | 'lit' | 'p'; v: string };
 
+const ATOM = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y;
+const WS = /\s/;
+/** Deeper nesting than this is declined, so a hostile document cannot exhaust the stack. */
+const MAX_DEPTH = 512;
+
 function tokenize(src: string): Tok[] | null {
+  let depth = 0;
   const out: Tok[] = [];
   let i = 0;
   while (i < src.length) {
     const c = src[i]!;
-    if (/\s/.test(c)) i++;
-    else if ('{}[],:'.includes(c)) out.push({ t: 'p', v: src[i++]! });
+    if (WS.test(c)) i++;
+    else if ('{}[],:'.includes(c)) {
+      if (c === '{' || c === '[') {
+        if (++depth > MAX_DEPTH) return null;
+      } else if (c === '}' || c === ']') depth--;
+      out.push({ t: 'p', v: c });
+      i++;
+    }
     else if (c === '"') {
       let j = i + 1;
       while (j < src.length && src[j] !== '"') {
@@ -39,7 +51,8 @@ function tokenize(src: string): Tok[] | null {
       out.push({ t: 'str', v: src.slice(i, j + 1) });
       i = j + 1;
     } else {
-      const m = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(src.slice(i));
+      ATOM.lastIndex = i;
+      const m = ATOM.exec(src);
       if (!m) return null;
       out.push({ t: /^[-\d]/.test(m[0]) ? 'num' : 'lit', v: m[0] });
       i += m[0].length;

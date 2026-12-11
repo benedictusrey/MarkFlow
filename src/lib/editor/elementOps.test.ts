@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { exec, make, run } from './editorTestUtil';
-import { codeOf, fenceAt, formatJsonBlock, setFenceLanguage } from './codeOps';
+import { codeOf, fenceAt, formatJsonBlock, reindentJson, setFenceLanguage } from './codeOps';
 import { checkImageUrl, imageAt, insertImageUrl, setImageAlt, setImageWidth } from './imageOps';
 import { anchorSlug, classifyLink, editLink, linkAt, unlink } from './linkOps';
 
@@ -114,5 +114,29 @@ describe('titles and escapes survive edits', () => {
   it('a malformed percent escape in an anchor is taken as written', () => {
     expect(anchorSlug('#100%')).toBe('100%');
     expect(anchorSlug('#a%20b')).toBe('a b');
+  });
+});
+
+describe('image titles with quotes and ampersands', () => {
+  it('an HTML image title is decoded once and escaped once', () => {
+    const src = '<img src="p.png" alt="a" title="say &quot;hi&quot; &amp; bye">‸';
+    expect(exec(make(src), setImageAlt('b')).state.doc.toString()).toBe('<img src="p.png" alt="b" title="say &quot;hi&quot; &amp; bye">');
+    expect(exec(make(src), setImageWidth(200)).state.doc.toString()).toBe('<img src="p.png" alt="a" title="say &quot;hi&quot; &amp; bye" width="200">');
+  });
+});
+
+describe('Format JSON on large and deep input', () => {
+  it('formats about 1 MB quickly', () => {
+    const item = '{"id":12345678901234567890,"name":"abc def","tags":["a","b",null,true,1.5e3]}';
+    const src = '[' + Array(14000).fill(item).join(',') + ']';
+    expect(src.length).toBeGreaterThan(1_000_000);
+    const t0 = performance.now();
+    const out = reindentJson(src);
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(out).toContain('12345678901234567890');
+  });
+  it('declines 1000-deep nesting without throwing', () => {
+    expect(reindentJson('['.repeat(1000) + ']'.repeat(1000))).toBeNull();
+    expect(reindentJson('['.repeat(100) + ']'.repeat(100))).not.toBeNull();
   });
 });

@@ -105,7 +105,8 @@ export function contextualCommands(): Command[] {
         return !!s && fenceAt(s)?.lang.toLowerCase() === 'json';
       },
       run: () => {
-        if (!runEditorCommand(formatJsonBlock)) notify(t('code.jsonInvalid'), 'warning');
+        // A refusal is said calmly, and never over a bar that matters more.
+        if (!runEditorCommand(formatJsonBlock) && !documents.bar) notify(t('code.jsonInvalid'), 'info');
       },
     },
 

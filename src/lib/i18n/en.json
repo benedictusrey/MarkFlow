@@ -203,7 +203,7 @@
   "code.copied": "Code copied",
   "code.copy": "Copy code",
   "code.formatJson": "Format JSON",
-  "code.jsonInvalid": "This JSON could not be read, so it was left as it is.",
+  "code.jsonInvalid": "This JSON couldn't be formatted. Nothing was changed.",
   "code.language": "Language",
   "code.languageNone": "No language matches",
   "code.languageSearch": "Find a language",

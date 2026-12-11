@@ -347,6 +347,18 @@ describe('contextual commands', () => {
     await execute('code.language', 'js');
     expect(ed!.getText().startsWith('```js\n')).toBe(true);
   });
+  it('Format JSON on text that is not JSON says so calmly and changes nothing, but not over another bar', async () => {
+    const doc = '```json\n{"a":1,}\n```';
+    mount(doc, 10);
+    documents.bar = null;
+    await execute('code.formatJson');
+    expect(ed!.getText()).toBe(doc);
+    expect((documents.bar as unknown as { message?: string } | null)?.message).toBe("This JSON couldn't be formatted. Nothing was changed.");
+    documents.bar = { tone: 'error', message: 'Save failed' };
+    await execute('code.formatJson');
+    expect((documents.bar as unknown as { message?: string } | null)?.message).toBe('Save failed');
+    documents.bar = null;
+  });
   it('image and link commands open an inline bar', async () => {
     mount('![cat](a.png)', 4);
     await execute('image.editAlt');

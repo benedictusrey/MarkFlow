@@ -138,3 +138,43 @@ describe('clipboard commands (text through the plugin)', () => {
     }
   });
 });
+
+describe('native paste and copy survive the shortcuts', () => {
+  const withClipboard = (type: string, data: Record<string, string>) => {
+    const store = { ...data };
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'clipboardData', {
+      value: { getData: (k: string) => store[k] ?? '', setData: (k: string, v: string) => void (store[k] = v), clearData: () => {}, files: [], items: [], types: Object.keys(store) },
+    });
+    return { e, store };
+  };
+  it('Ctrl+V is left alone, and the paste that follows turns HTML into Markdown', async () => {
+    mockIPC((cmd) => (cmd === 'html_to_markdown' ? '**x**' : null));
+    mount('a ', 2);
+    const off = bindKeys(window);
+    const key = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true, cancelable: true });
+    ed!.view.contentDOM.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(false);
+    const { e } = withClipboard('paste', { 'text/html': '<b>x</b>', 'text/plain': 'x' });
+    ed!.view.contentDOM.dispatchEvent(e);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(ed!.getText()).toBe('a **x**');
+    off();
+  });
+  it('Ctrl+C with an empty selection copies the whole line (no selection needed)', () => {
+    mount('one\ntwo words\nthree', 6);
+    const off = bindKeys(window);
+    const key = new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true, cancelable: true });
+    ed!.view.contentDOM.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(false);
+    // The handler wants the browser's own selection inside the editor, as it is when the editor has focus.
+    ed!.view.focus();
+    const line = ed!.view.contentDOM.querySelectorAll('.cm-line')[1]!.firstChild!;
+    document.getSelection()!.setBaseAndExtent(line, 0, line, 0);
+    (ed!.view as unknown as { observer: { readSelectionRange(): void } }).observer.readSelectionRange();
+    const { e, store } = withClipboard('copy', {});
+    ed!.view.contentDOM.dispatchEvent(e);
+    expect(store['text/plain']).toBe('two words');
+    off();
+  });
+});

@@ -193,3 +193,15 @@ describe('overrides and conflicts', () => {
     expect(findConflicts()).toHaveLength(1);
   });
 });
+
+describe('key dispatch cost', () => {
+  it('typing a plain letter parses no chord once the index is built', () => {
+    for (let i = 0; i < 60; i++) cmd(`t.many${i}`, [`Mod-Shift-${String.fromCharCode(97 + (i % 26))}`, `Alt-${i % 10}`]);
+    const off = bindKeys(window);
+    press(document.body, { key: 'a', ctrlKey: true, shiftKey: true }); // builds the index
+    const built = parseCount();
+    for (const key of 'hello world') press(document.body, { key });
+    expect(parseCount()).toBe(built);
+    off();
+  });
+});
