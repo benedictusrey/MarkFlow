@@ -1,0 +1,81 @@
+/* Design tokens. The only place literal colours and font families may appear. */
+
+:root,
+[data-theme='dusk'] {
+  color-scheme: dark;
+
+  --bg-editor: #121826;
+  --bg-chrome: #0e1320;
+  --bg-panel: #161d2d;
+  --bg-elevated: #1c2436;
+  --border-subtle: #263048;
+  --text-primary: #e6eaf2;
+  --text-muted: #9aa4b8;
+  --accent: #6d8bff;
+  --signal-teal: #4fc8b8;
+  --signal-coral: #f08a7e;
+  --signal-amber: #e8b45c;
+  --brand-violet: #9b6bde;
+
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
+}
+
+[data-theme='dawn'] {
+  color-scheme: light;
+
+  --bg-editor: #ffffff;
+  --bg-chrome: #f3f5f9;
+  --bg-panel: #f7f8fb;
+  --bg-elevated: #ffffff;
+  --border-subtle: #e2e6ee;
+  --text-primary: #1a2133;
+  --text-muted: #5b6578;
+  --accent: #3a5bd9;
+  --signal-teal: #0f8577;
+  --signal-coral: #c04a3a;
+  --signal-amber: #9a6400;
+  --brand-violet: #7a4fc4;
+
+  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
+}
+
+:root {
+  /* Spacing, 4 px base */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 20px;
+  --space-8: 24px;
+  --space-9: 32px;
+  --space-10: 40px;
+  --space-11: 48px;
+
+  /* Radius */
+  --radius-control: 4px;
+  --radius-menu: 6px;
+  --radius-dialog: 8px;
+
+  /* Typography: UI scale */
+  --font-ui: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14.5px;
+  --text-lg: 16px;
+  --leading-ui: 1.4;
+
+  /* Writing surface */
+  --editor-size: 16px;
+  --editor-leading: 1.65;
+  --editor-measure: 72ch;
+  --heading-1: 1.75em;
+  --heading-2: 1.45em;
+  --heading-3: 1.25em;
+  --heading-4: 1.1em;
+  --heading-5: 1em;
+  --heading-6: 1em;
+  --heading-weight: 650;
+}

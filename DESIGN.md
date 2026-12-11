@@ -1,0 +1,118 @@
+# MarkFlow: design system ("Night current")
+
+Source of truth for tokens: `src/styles/tokens.css` (colour, type, spacing, radius) and `src/styles/motion.css`.
+
+## Visual world
+
+Taken from the icon: deep navy ink and paper surfaces, with the ribbon colours (blue, teal, coral, violet) used
+one at a time as functional signals. The multi-colour ribbon gradient appears only in the app icon and the About
+page mark, never in UI chrome. Chrome is quiet and familiar (Windows 11 proportions, 4/8 px radii); the writing
+surface is where care shows.
+
+## Rules adopted
+
+- Every colour and font goes through tokens; no literals outside `tokens.css` and theme JSON.
+- No `transition: all`; animate only `transform` and `opacity`; durations from the motion tokens only.
+- `:focus-visible` on every control, appearing instantly.
+- Reduced-motion fallbacks.
+- No tracked-caps or small-caps labels; group labels are sentence case, one step smaller, muted.
+- No card inside a card; no emoji as icons; no decorative status dots (the unsaved dot is functional); no modal
+  where an inline bar works.
+
+## Typography
+
+| Role | Face | Size / line height |
+|---|---|---|
+| UI | Segoe UI Variable (system-ui fallback; zero bytes shipped) | 13 px base, scale 11 / 12 / 13 / 14.5 / 16 |
+| Writing (editor) | iA Writer Quattro (SIL OFL, bundled woff2 subset) | 16 px default, 1.65 line height, 72ch measure |
+| Code and syntax marks | JetBrains Mono (SIL OFL, bundled, regular + bold) | 0.9em of context |
+| Preview body | Sans (system) or Serif (Source Serif 4, OFL, bundled variable) | 17 px, 1.7, 68ch |
+
+Live-styled heading sizes in the editor: H1 1.75em, H2 1.45em, H3 1.25em, H4 1.1em, H5 and H6 1em; weight 650.
+Fonts total under 700 KB. Until the fonts are bundled, the editor uses the UI font token.
+
+## Spacing and shape
+
+4 px base: 2, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48. Radius 4 (controls), 6 (menus, popovers), 8 (dialogs,
+backstage panels). Popover shadow: `0 8px 24px rgb(0 0 0 / .28)` plus a 1 px border token.
+
+## Colour tokens
+
+Seeds for the default themes; the theme factory derives the rest and enforces contrast.
+
+| Token | Dusk (dark, default) | Dawn (light) |
+|---|---|---|
+| `bg.editor` | `#121826` | `#FFFFFF` |
+| `bg.chrome` (title bar, ribbon, status) | `#0E1320` | `#F3F5F9` |
+| `bg.panel` (sidebar) | `#161D2D` | `#F7F8FB` |
+| `bg.elevated` (menus, popovers) | `#1C2436` | `#FFFFFF` |
+| `border.subtle` | `#263048` | `#E2E6EE` |
+| `text.primary` | `#E6EAF2` | `#1A2133` |
+| `text.muted` | `#9AA4B8` | `#5B6578` |
+| `accent` (primary action, selection, focus ring, links) | `#6D8BFF` | `#3A5BD9` |
+| `signal.teal` (style hints, success) | `#4FC8B8` | `#0F8577` |
+| `signal.coral` (spelling, unsaved, destructive) | `#F08A7E` | `#C04A3A` |
+| `signal.amber` (warnings) | `#E8B45C` | `#9A6400` |
+| `brand.violet` (icon mark, About only) | `#9B6BDE` | `#7A4FC4` |
+
+CSS custom properties use dashes: `--bg-editor`, `--signal-teal`, and so on. Dusk is the default; Dawn applies
+under `[data-theme="dawn"]`.
+
+Built-in themes (8): **Dusk** and **Dawn** (defaults, follow system), **Linen** (warm paper, sepia ink, for long
+reading), **Graphite** (neutral grey dark), **Tidewater** (deep teal dark), **Fjord** (cool blue-grey light),
+**High contrast dark**, **High contrast light**. Windows forced-colours mode is respected.
+
+## Motion
+
+Snappy: users are in flow.
+
+| Token | Duration | Use |
+|---|---|---|
+| `motion.instant` | 0 ms | Anything triggered by a keyboard shortcut (mode switch by Ctrl+E included) |
+| `motion.fast` | 90 ms | Hover and press colour, ribbon button feedback |
+| `motion.base` | 140 ms | Menus, popovers, tooltips (after a 500 ms hover delay), segmented-control indicator, ribbon tab underline |
+| `motion.slow` | 200 ms | Backstage slide-in, sidebar open, dialog enter |
+
+Easing: enter `cubic-bezier(0.2, 0, 0, 1)`; exit runs at 75 % of the enter duration with
+`cubic-bezier(0.3, 0, 1, 1)`. Menus scale from 0.98 at their anchor with opacity. All motion uses CSS transitions
+(interruptible: re-triggering reverses from the current value), only `transform` and `opacity`. Under
+`prefers-reduced-motion: reduce` every duration becomes 0 except opacity fades capped at 80 ms. No load
+choreography: the app opens straight into the document.
+
+## The Markdown | Preview switch (signature control)
+
+A two-segment control, 28 px tall, 4 px radius track in `bg.panel` with a 1 px `border.subtle`; the selected
+segment is a raised pill in `bg.elevated` with a subtle shadow, sliding between segments with
+`transform: translateX` at `motion.base` (0 ms when switched by keyboard). Each segment has an icon (code
+brackets / open book) and a label; labels hide below 900 px window width, icons stay, tooltips carry the
+shortcut. Arrow keys move between segments (ARIA `radiogroup`). Switching keeps the reading position: the block
+at the top of the viewport (mapped through comrak `data-sourcepos`) stays at the top in the other view. A split
+toggle sits beside it.
+
+## Component states
+
+Every control has default, hover, active (pressed), focus-visible, disabled, checked (for toggles) and, where it
+applies, loading and error. Ribbon toggles show checked with an accent-tinted background and a 2 px accent
+underline.
+
+## Copy voice
+
+Sentence case everywhere; buttons are verbs ("Save", "Save as…", "Load from disk"); errors say what happened and
+what to do ("Couldn't save Notes.md: the file is read-only. Save a copy somewhere else?"); no exclamation marks,
+no jokes in errors.
+
+## Measurements
+
+### 2026-12-11: empty shell RAM baseline
+
+Release build of the Task 1 shell (`npm run ram`, 10 s after launch, `scripts/measure-ram.ps1`), WebView2 158.0.4370.61,
+Windows 11, process tree of `markflow.exe` plus six `msedgewebview2.exe` children.
+
+| Metric | Result |
+|---|---|
+| Total private memory (`PrivateMemorySize64`, the gated figure) | 176.5 to 205 MB over two runs |
+| Total private working set (`WorkingSetPrivate`, informational) | 82.1 MB |
+| Budget gate used in Task 1 | 120 MB on private memory: **fails** (see report) |
+
+`PrivateMemorySize64` is committed private bytes, which includes WebView2's reserved GPU and renderer commit, so
+it reads about 2x the true private working set. The budget metric needs a decision before later tasks rely on it.

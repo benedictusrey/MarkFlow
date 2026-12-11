@@ -1,0 +1,22 @@
+/* Motion tokens. Only transform and opacity are animated. */
+
+:root {
+  --motion-instant: 0ms;
+  --motion-fast: 90ms;
+  --motion-base: 140ms;
+  --motion-slow: 200ms;
+  /* Duration for opacity fades; capped at 80 ms under reduced motion. */
+  --motion-fade: var(--motion-base);
+
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+    --motion-slow: 0ms;
+    --motion-fade: 80ms;
+  }
+}

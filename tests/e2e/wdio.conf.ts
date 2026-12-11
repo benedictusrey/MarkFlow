@@ -1,0 +1,56 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const application = path.join(root, 'src-tauri', 'target', 'debug', 'markflow.exe');
+const nativeDriver = path.join(root, '.tools', 'edgedriver', 'msedgedriver.exe');
+
+// Installed with: cargo install tauri-driver --locked --root .tools/cargo (falls back to ~/.cargo/bin)
+const localDriver = path.join(root, '.tools', 'cargo', 'bin', 'tauri-driver.exe');
+const tauriDriverExe = fs.existsSync(localDriver)
+  ? localDriver
+  : path.join(os.homedir(), '.cargo', 'bin', 'tauri-driver.exe');
+
+let tauriDriver: ChildProcess | undefined;
+
+function stopDriver() {
+  tauriDriver?.kill();
+  tauriDriver = undefined;
+}
+
+export const config: WebdriverIO.Config = {
+  runner: 'local',
+  hostname: '127.0.0.1',
+  port: 4444,
+  specs: ['./specs/**/*.e2e.ts'],
+  maxInstances: 1,
+  capabilities: [
+    {
+      maxInstances: 1,
+      'tauri:options': { application },
+    } as WebdriverIO.Capabilities,
+  ],
+  reporters: ['spec'],
+  framework: 'mocha',
+  mochaOpts: { ui: 'bdd', timeout: 60000 },
+  logLevel: 'warn',
+
+  // Start tauri-driver (which proxies to msedgedriver) before the session.
+  beforeSession: () => {
+    tauriDriver = spawn(tauriDriverExe, ['--native-driver', nativeDriver], {
+      stdio: [null, process.stdout, process.stderr],
+    });
+    return new Promise((resolve) => setTimeout(resolve, 1500));
+  },
+  afterSession: stopDriver,
+  onComplete: stopDriver,
+};
+
+process.on('exit', stopDriver);
+process.on('SIGINT', () => {
+  stopDriver();
+  process.exit(1);
+});
