@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browser, $, expect } from '@wdio/globals';
-import { docArea, typeInDoc, wipeRecovery } from '../helpers';
+import { docArea, osClipboardWorks, typeInDoc, wipeRecovery } from '../helpers';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const application = path.join(root, 'src-tauri', 'target', 'debug', 'markflow.exe');
@@ -97,7 +97,11 @@ describe('Markdown editing', () => {
     expect(await saved()).toBe('**x** and [link](https://a.example/)');
   });
 
-  it('Ctrl+V converts clipboard HTML and Ctrl+Shift+V pastes only its text', async () => {
+  it('Ctrl+V converts clipboard HTML and Ctrl+Shift+V pastes only its text', async function () {
+    if (!osClipboardWorks()) {
+      console.log('skipped: this session cannot use the Windows clipboard');
+      return this.skip();
+    }
     await launch(file);
     await docArea().click();
     // On the clipboard from the page, as a browser would copy rich text.

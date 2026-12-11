@@ -2,7 +2,8 @@ import { clearMocks } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mockBackend, settle } from '../shell/backstage/testSupport';
 import { documents } from './documents.svelte';
-import { closeFolder, createEntry, deleteEntry, openFolderAt, renameEntry, toggleFolder, workspace } from './workspace.svelte';
+import { search } from './search.svelte';
+import { closeFolder, createEntry, sortEntries, deleteEntry, openFolderAt, renameEntry, toggleFolder, workspace } from './workspace.svelte';
 import { settings } from './settings.svelte';
 import { hideSidebar, showPanel, togglePanel } from './sidebar.svelte';
 
@@ -165,5 +166,34 @@ describe('the sidebar settings', () => {
     await settle();
     const last = calls.of('settings_set').at(-1) as { patch: { ui: { sidebar: unknown } } };
     expect(last.patch.ui.sidebar).toEqual({ open: false, panel: 'explorer' });
+  });
+});
+
+describe('names and order', () => {
+  it('sorts folders first, then names in natural order regardless of case', () => {
+    const e = (name: string, dir = false) => ({ name, path: `C:\\w\\${name}`, dir });
+    expect(sortEntries([e('note 10.md'), e('Note 2.md'), e('zeta', true), e('alpha', true), e('b.md')]).map((x) => x.name)).toEqual(['alpha', 'zeta', 'b.md', 'Note 2.md', 'note 10.md']);
+  });
+
+  it('adds .md unless the name already ends in a document extension, and refuses a hidden name', async () => {
+    workspace.root = 'C:\\w';
+    workspace.nodes = { 'C:\\w': [] };
+    const calls = mockBackend({ workspace_create: (a) => `C:\\w\\${a.name}`, workspace_list: () => [], doc_open: (a) => loaded(a.path as string), recent_add: () => null });
+    await createEntry('C:\\w', 'notes', 'file');
+    await createEntry('C:\\w', 'todo.TXT', 'file');
+    await createEntry('C:\\w', 'v1.2', 'file');
+    expect(calls.of('workspace_create').map((c) => (c as { name: string }).name)).toEqual(['notes.md', 'todo.TXT', 'v1.2.md']);
+    expect(await createEntry('C:\\w', '.secret', 'file')).toBe(false);
+    expect(workspace.error).toContain('starts with a dot');
+    expect(calls.of('workspace_create')).toHaveLength(3);
+  });
+
+  it('forgets the search when the folder changes or closes', async () => {
+    search.query = 'needle';
+    search.matches = [{ path: 'x', line: 1, text: 't', start: 0, end: 1 }];
+    mockBackend({ workspace_close: () => null });
+    await closeFolder();
+    expect(search.query).toBe('');
+    expect(search.matches).toEqual([]);
   });
 });

@@ -2,7 +2,7 @@
 // when the sidebar shows another panel.
 import { t } from '../i18n/t';
 import { asWsError, workspaceSearch, type SearchMatch } from '../ipc/workspace';
-import { workspace } from './workspace.svelte';
+import { folderChanged, workspace } from './workspace.svelte';
 
 export const search = $state({
   query: '',
@@ -66,3 +66,9 @@ export function resetSearch(): void {
   search.running = false;
   search.error = null;
 }
+
+// A different folder (or none) means the old query and its results no longer mean anything.
+folderChanged.push(() => {
+  search.query = '';
+  resetSearch();
+});

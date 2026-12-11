@@ -84,7 +84,6 @@
     background: transparent;
     color: var(--text-muted);
     cursor: default;
-    transition: background-color var(--motion-fast), color var(--motion-fast);
   }
   .switch button:hover {
     background: var(--bg-elevated);

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { $, browser } from '@wdio/globals';
 
@@ -50,4 +51,14 @@ export async function chord(...keys: string[]): Promise<void> {
 /** Wait until at least one element matches (the strict `$` refuses selectors that match many). */
 export async function waitForAny(selector: string, timeout = 10000): Promise<void> {
   await browser.waitUntil(() => browser.execute((s) => document.querySelector(s) !== null, selector), { timeout, timeoutMsg: `nothing matched ${selector}` });
+}
+
+/**
+ * Can this session use the Windows clipboard at all? A locked or disconnected desktop (or another program holding
+ * the clipboard open) refuses every read and write, whatever the app does; the specs that need the real clipboard
+ * skip themselves then instead of failing for a reason that is not in the app.
+ */
+export function osClipboardWorks(): boolean {
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', 'Set-Clipboard -Value probe; if ((Get-Clipboard) -ne "probe") { exit 1 }'], { timeout: 15000 });
+  return r.status === 0;
 }

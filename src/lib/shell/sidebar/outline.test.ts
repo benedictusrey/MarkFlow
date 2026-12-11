@@ -83,4 +83,32 @@ describe('moving a section', () => {
     expect(moveStep(v, 5, 'down')).toBe(false);
     expect(hs).toHaveLength(6);
   });
+
+  it('keeps one blank line between sections when the last one goes up and the first one down', () => {
+    // Last section, which has no blank line before the end of file, moves to the top.
+    const v = make('## A\n\na\n\n## B\n\nb\n');
+    expect(moveHeading(v, 1, { before: 0 })).toBe(true);
+    expect(v.state.doc.toString()).toBe('## B\n\nb\n\n## A\n\na\n');
+    // And the first goes down again.
+    expect(moveHeading(v, 0, { after: 1 })).toBe(true);
+    expect(v.state.doc.toString()).toBe('## A\n\na\n\n## B\n\nb\n');
+  });
+
+  it('never leaves two headings touching in a document that separates them, and not when the end has no newline', () => {
+    const v = make('Intro\n\n## A\na\n\n\n## B\nb');
+    expect(moveHeading(v, 1, { before: 0 })).toBe(true);
+    expect(v.state.doc.toString()).toBe('Intro\n\n## B\nb\n\n## A\na');
+  });
+
+  it('lists a heading inside a quote or a list but does not move it or let it be a target', () => {
+    const v = make('# A\n\n> ## Quoted\n> text\n\n# B\n\nb\n');
+    const hs = extractHeadings(v.state);
+    expect(hs.map((h) => [h.text, h.movable])).toEqual([['A', true], ['Quoted', false], ['B', true]]);
+    expect(moveHeading(v, 1, { before: 0 })).toBe(false);
+    expect(moveHeading(v, 0, { after: 1 })).toBe(false);
+    // The quote belongs to A's section: it travels with it.
+    expect(moveHeading(v, 0, { after: 2 })).toBe(true);
+    expect(v.state.doc.toString()).toBe('# B\n\nb\n\n# A\n\n> ## Quoted\n> text\n');
+    expect(moveStep(v, 1, 'up')).toBe(true);
+  });
 });

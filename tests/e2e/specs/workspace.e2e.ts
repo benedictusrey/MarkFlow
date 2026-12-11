@@ -58,6 +58,19 @@ describe('Explorer, quick open and the command palette', () => {
     await browser.waitUntil(async () => (await $$('[role="treeitem"]')).length === 3);
   });
 
+  it('Ctrl+Shift+E takes the keys into the tree: ArrowDown and Enter open a file without a click', async () => {
+    // Close the panel, then ask for it again: the lazily loaded Explorer mounts after the request was made.
+    await chord('Control', 'Shift', 'e');
+    await $('aside[aria-label="Sidebar"]').waitForExist({ reverse: true });
+    await chord('Control', 'Shift', 'e');
+    await $('[role="tree"]').waitForDisplayed();
+    await browser.waitUntil(() => browser.execute(() => document.activeElement?.getAttribute('role') === 'treeitem'));
+    await browser.keys('Home');
+    await browser.keys('ArrowDown');
+    await browser.keys('Enter');
+    await expect(activeTab()).toHaveText('meeting-minutes.md');
+  });
+
   it('Ctrl+P opens a file by a fuzzy name', async () => {
     await chord('Control', 'p');
     const box = $('[role="combobox"]');

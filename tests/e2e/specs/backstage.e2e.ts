@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browser, $, expect } from '@wdio/globals';
-import { chord, launchWith, typeInDoc } from '../helpers';
+import { chord, launchWith, osClipboardWorks, typeInDoc } from '../helpers';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const fixture = path.join(root, 'tests', 'e2e', 'fixtures', 'notes.md');
@@ -81,7 +81,11 @@ describe('File backstage', () => {
     await browser.waitUntil(async () => (await names())[0] === path.basename(newer));
   });
 
-  it('About shows the version from tauri.conf.json, and Copy diagnostics puts the text on the clipboard', async () => {
+  it('About shows the version from tauri.conf.json, and Copy diagnostics puts the text on the clipboard', async function () {
+    if (!osClipboardWorks()) {
+      console.log('skipped: this session cannot use the Windows clipboard');
+      return this.skip();
+    }
     await launchWith(file);
     await openBackstage();
     await goTo('about');

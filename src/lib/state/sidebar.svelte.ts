@@ -6,6 +6,8 @@ export const sidebar = $state({
   /** Bumped when a command wants the keys to go into the panel (the panel looks at it and takes the focus). */
   focusToken: 0,
   focusPanel: 'explorer' as SidebarPanel,
+  /** The panel that was asked to take the keys and has not yet (it may still be loading). */
+  pending: null as SidebarPanel | null,
   /** A command asked the Explorer for an inline new file or folder. */
   entryRequest: null as { mode: 'file' | 'folder' } | null,
 });
@@ -24,6 +26,7 @@ export function showPanel(panel: SidebarPanel, focus = true): void {
   settings.ui.sidebar = { open: true, panel };
   if (focus) {
     sidebar.focusPanel = panel;
+    sidebar.pending = panel;
     sidebar.focusToken++;
   }
   persist();

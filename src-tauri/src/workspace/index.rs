@@ -100,12 +100,19 @@ pub async fn workspace_open(dir: std::path::PathBuf, app: tauri::AppHandle, ws: 
     let (r2, root_for_list) = (root.clone(), root.clone());
     let entries = tauri::async_runtime::spawn_blocking(move || list_dir(&root_for_list, &root_for_list)).await.map_err(|e| WsError::Io(e.to_string()))??;
     *ws.root.lock().map_err(|e| WsError::Io(e.to_string()))? = Some(root.clone());
-    // A watcher that cannot start leaves the tree without live refresh, never without a tree.
-    let w = super::watch::RootWatcher::start(&root, move |dirs| {
-        use tauri::Emitter;
-        let _ = app.emit(super::watch::CHANGED_EVENT, dirs);
+    // A watcher that cannot start leaves the tree without live refresh, never without a tree. Starting (and
+    // dropping the old one) touches the file system, so it runs off the async runtime.
+    let old = ws.watcher.lock().map_err(|e| WsError::Io(e.to_string()))?.take();
+    let w = tauri::async_runtime::spawn_blocking(move || {
+        drop(old);
+        super::watch::RootWatcher::start(&root, move |dirs| {
+            use tauri::Emitter;
+            let _ = app.emit(super::watch::CHANGED_EVENT, dirs);
+        })
+        .ok()
     })
-    .ok();
+    .await
+    .map_err(|e| WsError::Io(e.to_string()))?;
     *ws.watcher.lock().map_err(|e| WsError::Io(e.to_string()))? = w;
     let shown = simplify(&r2);
     let name = shown.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| shown.to_string_lossy().into_owned());

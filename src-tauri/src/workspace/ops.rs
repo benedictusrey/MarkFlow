@@ -43,8 +43,28 @@ pub fn rename(root: &Path, path: &Path, new_name: &str) -> Result<(PathBuf, Path
             return Err(WsError::Exists);
         }
     }
-    std::fs::rename(&from, &to)?;
+    move_without_replacing(&from, &to)?;
     Ok((from, to))
+}
+
+/// Move `from` to `to`, never replacing something that is there (`std::fs::rename` replaces a file on Windows,
+/// and a check beforehand can lose a race): `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING` refuses instead.
+#[cfg(windows)]
+fn move_without_replacing(from: &Path, to: &Path) -> Result<(), WsError> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    // SAFETY: both buffers are NUL-terminated and live for the call.
+    let ok = unsafe { MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), 0) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn move_without_replacing(from: &Path, to: &Path) -> Result<(), WsError> {
+    std::fs::rename(from, to).map_err(Into::into)
 }
 
 /// Move `path` to the Recycle Bin through `trash` (a closure, so tests can see the call). The root itself cannot go.
@@ -73,10 +93,43 @@ pub async fn workspace_rename(
 ) -> Result<String, WsError> {
     let root = ws.root()?;
     let (from, to) = tauri::async_runtime::spawn_blocking(move || rename(&root, &path, &new_name)).await.map_err(|e| WsError::Io(e.to_string()))??;
-    if to.is_file() {
-        history.rename(&simplify(&from), &simplify(&to));
-    }
+    history_follows(&history, &from, &to);
     Ok(shown(&to))
+}
+
+/// The local history of a renamed file, or of every file in a renamed folder, moves with it.
+pub fn history_follows(history: &crate::doc::history::History, from: &Path, to: &Path) {
+    if to.is_file() {
+        history.rename(&simplify(from), &simplify(to));
+    } else if to.is_dir() {
+        for (old, new) in files_moved(from, to) {
+            history.rename(&simplify(&old), &simplify(&new));
+        }
+    }
+}
+
+/// Every file now under `to` paired with where it was under `from` (bounded, so a huge tree cannot stall a rename).
+pub fn files_moved(from: &Path, to: &Path) -> Vec<(PathBuf, PathBuf)> {
+    let mut out = Vec::new();
+    let mut stack = vec![to.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_symlink() {
+                continue;
+            }
+            let p = e.path();
+            if t.is_dir() {
+                stack.push(p);
+            } else if out.len() < 50_000 {
+                if let Ok(rel) = p.strip_prefix(to) {
+                    out.push((from.join(rel), p.clone()));
+                }
+            }
+        }
+    }
+    out
 }
 
 #[tauri::command]
@@ -133,8 +186,39 @@ mod tests {
         assert!(rename(&r, &r.join("c.md"), "PRN.md").is_err());
         assert_eq!(rename(&r, &r, "other"), Err(WsError::Outside));
         assert_eq!(rename(&r, &r.parent().unwrap().join("zzz"), "q"), Err(WsError::NotFound));
+        // An existing target is never replaced, not even by a race past the check.
+        std::fs::write(r.join("keep.md"), "keep").unwrap();
+        std::fs::write(r.join("mover.md"), "mover").unwrap();
+        assert!(move_without_replacing(&r.join("mover.md"), &r.join("keep.md")).is_err());
+        assert_eq!(std::fs::read_to_string(r.join("keep.md")).unwrap(), "keep");
+        assert!(r.join("mover.md").exists());
         // Case alone is a rename.
         assert!(rename(&r, &r.join("c.md"), "C.md").is_ok());
+    }
+
+    #[test]
+    fn a_renamed_folder_pairs_each_file_with_its_old_path() {
+        let (_d, r) = root();
+        std::fs::create_dir_all(r.join("new").join("deep")).unwrap();
+        std::fs::write(r.join("new").join("deep").join("n.md"), "x").unwrap();
+        let mut got = files_moved(&r.join("old"), &r.join("new"));
+        got.sort();
+        assert_eq!(got, vec![(r.join("old").join("deep").join("n.md"), r.join("new").join("deep").join("n.md"))]);
+    }
+
+    #[test]
+    fn renaming_a_folder_moves_the_history_of_the_files_in_it() {
+        use crate::doc::encoding::{Enc, Eol};
+        let (_d, r) = root();
+        let h = crate::doc::history::History::new(r.parent().unwrap().join("hist-test"));
+        std::fs::create_dir_all(r.join("old")).unwrap();
+        std::fs::write(r.join("old").join("n.md"), "x").unwrap();
+        h.record_at(&simplify(&r.join("old").join("n.md")), "v1", &Enc::Utf8, false, Eol::Lf, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64).unwrap();
+        let (from, to) = rename(&r, &r.join("old"), "new").unwrap();
+        history_follows(&h, &from, &to);
+        assert_eq!(h.list(&simplify(&r.join("new").join("n.md"))).len(), 1);
+        assert!(h.list(&simplify(&r.join("old").join("n.md"))).is_empty());
+        let _ = std::fs::remove_dir_all(r.parent().unwrap().join("hist-test"));
     }
 
     #[test]

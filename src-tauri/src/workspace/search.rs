@@ -44,17 +44,29 @@ pub struct SearchOut {
     pub cancelled: bool,
 }
 
+/// The longest stretch of a match a result shows (a regex such as `.*` can match a whole huge line).
+const MAX_SHOWN: usize = 200;
+
+fn floor_boundary(line: &str, mut i: usize) -> usize {
+    i = i.min(line.len());
+    while !line.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+/// A preview of `line` around bytes `s..e`, cut on character boundaries by byte offsets, so the work is bounded
+/// by `CONTEXT` and `MAX_SHOWN` however long the line is. Offsets come back in UTF-16 units.
 fn window(line: &str, s: usize, e: usize) -> (String, usize, usize) {
-    // Work in chars so a cut never lands inside a character.
-    let chars: Vec<(usize, char)> = line.char_indices().collect();
-    let cs = chars.iter().position(|(b, _)| *b >= s).unwrap_or(chars.len());
-    let ce = chars.iter().position(|(b, _)| *b >= e).unwrap_or(chars.len());
-    let from = cs.saturating_sub(CONTEXT);
-    let to = (ce + CONTEXT).min(chars.len());
-    let text: String = chars[from..to].iter().map(|(_, c)| *c).collect();
-    let u16 = |a: usize, b: usize| chars[a..b].iter().map(|(_, c)| c.len_utf16()).sum::<usize>();
-    let lead = u16(from, cs);
-    (text, lead, lead + u16(cs, ce))
+    let e = floor_boundary(line, e.min(s.saturating_add(MAX_SHOWN)));
+    // Each character is at most 4 bytes, so CONTEXT characters lie within 4 * CONTEXT bytes.
+    let from = floor_boundary(line, s.saturating_sub(CONTEXT * 4));
+    let from = line[from..s].char_indices().rev().nth(CONTEXT - 1).map_or(from, |(i, _)| from + i);
+    let to = floor_boundary(line, e.saturating_add(CONTEXT * 4));
+    let to = line[e..to].char_indices().nth(CONTEXT).map_or(to, |(i, _)| e + i);
+    let u16 = |x: &str| x.encode_utf16().count();
+    let lead = u16(&line[from..s]);
+    (line[from..to].to_string(), lead, lead + u16(&line[s..e]))
 }
 
 /// Search `root`. `cancelled` is asked between files and every few lines.
@@ -94,6 +106,10 @@ pub fn search(root: &Path, query: &str, opts: Opts, cap: usize, cancelled: &dyn 
             for m in re.find_iter(line) {
                 if m.is_empty() {
                     continue;
+                }
+                if cancelled() {
+                    out.cancelled = true;
+                    return Ok(out);
                 }
                 if out.matches.len() >= cap {
                     out.truncated = true;
@@ -187,6 +203,31 @@ mod tests {
         let out = search(&r, "hello", Opts::default(), 100, &|| true).unwrap();
         assert!(out.cancelled);
         assert!(out.matches.is_empty());
+    }
+
+    #[test]
+    fn a_ten_megabyte_line_with_many_hits_is_bounded_and_quick() {
+        let (_d, r) = folder();
+        let line = "ab é ".repeat(1_700_000);
+        std::fs::write(r.join("huge.md"), &line).unwrap();
+        let t = std::time::Instant::now();
+        let out = search(&r, "ab", Opts::default(), 1000, NEVER).unwrap();
+        assert!(t.elapsed().as_secs() < 5, "took {:?}", t.elapsed());
+        assert_eq!(out.matches.len(), 1000);
+        assert!(out.truncated);
+        assert!(out.matches.iter().all(|m| m.text.len() < 1000));
+        let rx = Opts { regex: true, ..Default::default() };
+        let all = search(&r, ".*", rx, 10, NEVER).unwrap();
+        assert!(all.matches.iter().all(|m| m.text.len() < 1000 && m.end <= m.text.encode_utf16().count()));
+    }
+
+    #[test]
+    fn a_cancel_during_a_line_full_of_hits_stops_at_the_next_hit() {
+        let (_d, r) = folder();
+        std::fs::write(r.join("hits.md"), "x".repeat(100_000)).unwrap();
+        let n = std::cell::Cell::new(0);
+        let out = search(&r, "x", Opts::default(), 1000, &|| { n.set(n.get() + 1); n.get() > 5 }).unwrap();
+        assert!(out.cancelled);
     }
 
     #[test]

@@ -21,6 +21,9 @@ import { showPanel } from './sidebar.svelte';
 /** Quick open never indexes more files than this (the backend caps at the same number). */
 export const INDEX_CAP = 20_000;
 
+/** The extensions the Explorer lists as documents; a new file with any other ending gets `.md` added. */
+const DOC_EXT = /\.(md|markdown|mdown|mkd|txt)$/i;
+
 export const workspace = $state({
   root: null as string | null,
   name: '',
@@ -53,9 +56,17 @@ let stopListening: (() => void) | null = null;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let stale = new Set<string>();
 
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/** Folders first, then names in natural order: `note 2` before `note 10`, upper and lower case alike. */
+export const sortEntries = (entries: TreeEntry[]): TreeEntry[] =>
+  [...entries].sort((a, b) => Number(b.dir) - Number(a.dir) || collator.compare(a.name, b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+
+/** What else has to start from nothing when another folder is opened or this one is closed (the search, for one). */
+export const folderChanged: Array<() => void> = [];
+
 async function listInto(dir: string): Promise<void> {
   try {
-    workspace.nodes[dir] = await workspaceList(dir);
+    workspace.nodes[dir] = sortEntries(await workspaceList(dir));
   } catch {
     // The folder is gone (or moved): drop it and its children from the tree.
     for (const k of Object.keys(workspace.nodes)) if (under(k, dir)) delete workspace.nodes[k];
@@ -105,7 +116,8 @@ export async function openFolderAt(dir: string): Promise<boolean> {
     const tree = await workspaceOpen(dir);
     workspace.root = tree.root;
     workspace.name = tree.name;
-    workspace.nodes = { [tree.root]: tree.entries };
+    workspace.nodes = { [tree.root]: sortEntries(tree.entries) };
+    for (const f of folderChanged) f();
     workspace.expanded = {};
     workspace.selected = null;
     workspace.error = null;
@@ -129,6 +141,7 @@ export async function closeFolder(): Promise<void> {
   workspace.selected = null;
   workspace.index = null;
   documents.folder = null;
+  for (const f of folderChanged) f();
   await workspaceClose().catch(() => {});
 }
 
@@ -153,7 +166,12 @@ export async function expandTo(dir: string): Promise<void> {
 
 /** Make a new file or folder in `parent`. A name with no extension gets `.md` when it is a file. True when it was made. */
 export async function createEntry(parent: string, name: string, kind: 'file' | 'folder'): Promise<boolean> {
-  const final = kind === 'file' && !/\.[^./\\]+$/.test(name) ? `${name}.md` : name;
+  // A name that starts with a dot would be hidden from the tree the moment it was made.
+  if (name.trim().startsWith('.')) {
+    workspace.error = t('explorer.error.hidden', { name });
+    return false;
+  }
+  const final = kind === 'file' && !DOC_EXT.test(name) ? `${name}.md` : name;
   try {
     const path = await workspaceCreate(parent, final, kind);
     await listInto(parent);

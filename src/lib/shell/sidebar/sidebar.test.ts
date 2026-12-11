@@ -9,7 +9,7 @@ import Editor from '../../editor/Editor.svelte';
 import { documents } from '../../state/documents.svelte';
 import { resetSearch, search } from '../../state/search.svelte';
 import { settings } from '../../state/settings.svelte';
-import { sidebar } from '../../state/sidebar.svelte';
+import { showPanel, sidebar } from '../../state/sidebar.svelte';
 import { workspace } from '../../state/workspace.svelte';
 import { mockBackend, settle } from '../backstage/testSupport';
 import Explorer from './Explorer.svelte';
@@ -193,6 +193,17 @@ describe('Explorer', () => {
 const DOC = '# Top\n\nintro\n\n## A\n\na body\n\n### A1\n\nsub\n\n## B\n\nb body\n\n### B1\n\nb sub\n\n## C\n\nc body\n';
 const view = (): EditorView => EditorView.findFromDOM(document.querySelector<HTMLElement>('.cm-editor')!)!;
 
+describe('Explorer focus request', () => {
+  it('a request made before the panel mounted still puts the keys in the tree', async () => {
+    seedTree();
+    showPanel('explorer');
+    render(Explorer);
+    await settle();
+    expect(document.activeElement?.getAttribute('role')).toBe('treeitem');
+    expect(sidebar.pending).toBeNull();
+  });
+});
+
 describe('Outline', () => {
   async function shown() {
     mockBackend();
@@ -206,6 +217,19 @@ describe('Outline', () => {
     return r;
   }
   const labels = () => screen.getAllByRole('button').map((b) => b.querySelector('.text')?.textContent);
+
+  it('a request made before the panel mounted still puts the keys in the list', async () => {
+    mockBackend();
+    documents.setText(documents.active.id, DOC);
+    render(Editor);
+    await settle();
+    showPanel('outline');
+    render(Outline);
+    await settle();
+    await new Promise((res) => setTimeout(res, 30));
+    await settle();
+    expect(document.activeElement?.classList.contains('item')).toBe(true);
+  });
 
   it('lists the headings of the document on screen', async () => {
     await shown();

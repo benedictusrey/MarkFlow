@@ -1,6 +1,6 @@
 // The outline: the headings of the document on screen, read from the editor's own syntax tree (no round trip),
 // and the edits that move a heading with everything under it.
-import { ensureSyntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree, syntaxTreeAvailable } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
@@ -11,6 +11,8 @@ export interface OutlineHeading {
   from: number;
   /** 1-based line. */
   line: number;
+  /** A top-level heading. One inside a quote or a list is listed but cannot be dragged or used as a drop target. */
+  movable: boolean;
 }
 
 /** Last line of a leading front matter block (0 when there is none): its `#` comments are not headings. */
@@ -27,10 +29,7 @@ function frontMatterEnd(state: EditorState): number {
 const ATX = /^ATXHeading([1-6])$/;
 const SETEXT = /^SetextHeading([12])$/;
 
-/** The headings of `state`. The parse is finished first when it is quick to do so (the same tree the editor styles from). */
-export function extractHeadings(state: EditorState): OutlineHeading[] {
-  const tree = ensureSyntaxTree(state, state.doc.length, 60);
-  if (!tree) return [];
+function collect(state: EditorState, tree: ReturnType<typeof syntaxTree>): OutlineHeading[] {
   const skip = frontMatterEnd(state);
   const out: OutlineHeading[] = [];
   tree.iterate({
@@ -47,17 +46,30 @@ export function extractHeadings(state: EditorState): OutlineHeading[] {
       } else {
         text = state.doc.sliceString(node.from, node.to).split('\n')[0]!.trim();
       }
-      out.push({ level: Number(m[1]) + 0, text, from: line.from, line: line.number });
+      const movable = node.node.parent?.name === 'Document';
+      out.push({ level: Number(m[1]) + 0, text, from: line.from, line: line.number, movable });
       return false;
     },
   });
   return out;
 }
 
+/** The headings of `state` from the tree as it stands, or null while the parse has not reached the end (ask again later). */
+export function readHeadings(state: EditorState): OutlineHeading[] | null {
+  if (!syntaxTreeAvailable(state, state.doc.length)) return null;
+  return collect(state, syntaxTree(state));
+}
+
+/** The headings of `state`; the parse is finished first when it is quick to do so. Used by the moves, which need all of them. */
+export function extractHeadings(state: EditorState): OutlineHeading[] {
+  const tree = ensureSyntaxTree(state, state.doc.length, 60);
+  return tree ? collect(state, tree) : [];
+}
+
 /** Where the section of heading `i` ends: at the next heading of the same or a higher level, or the end of the document. */
 export function sectionEnd(hs: readonly OutlineHeading[], i: number, docLength: number): number {
   const level = hs[i]!.level;
-  for (let j = i + 1; j < hs.length; j++) if (hs[j]!.level <= level) return hs[j]!.from;
+  for (let j = i + 1; j < hs.length; j++) if (hs[j]!.movable && hs[j]!.level <= level) return hs[j]!.from;
   return docLength;
 }
 
@@ -90,7 +102,9 @@ export function dropOffset(hs: readonly OutlineHeading[], drop: Drop, docLength:
 export function canDrop(hs: readonly OutlineHeading[], index: number, drop: Drop, docLength: number): boolean {
   const me = hs[index];
   const dest = dropOffset(hs, drop, docLength);
-  if (!me || dest === null) return false;
+  if (!me || !me.movable || dest === null) return false;
+  const t = hs['before' in drop ? drop.before : drop.after];
+  if (!t?.movable) return false;
   return !(dest >= me.from && dest <= sectionEnd(hs, index, docLength));
 }
 
@@ -105,22 +119,27 @@ export function moveHeading(view: EditorView, index: number, drop: Drop): boolea
   const end = sectionEnd(hs, index, len);
   const dest = dropOffset(hs, drop, len)!;
   const doc = state.doc.toString();
+  // Two neighbouring blocks swap; the text before them and after them stays as it is.
+  const lo = Math.min(start, dest);
+  const hi = dest > start ? dest : end;
   const moved = doc.slice(start, end);
-  const changes: Array<{ from: number; to?: number; insert?: string }> = [];
-  let cursor: number;
-  if (dest === len && !doc.endsWith('\n')) {
-    // To the end of a file that has no final newline: the join needs one, the new end must not gain one.
-    changes.push({ from: start, to: end }, { from: dest, insert: '\n' + (moved.endsWith('\n') ? moved.slice(0, -1) : moved) });
-    cursor = dest + 1 - (end - start);
-  } else if (end === len && !moved.endsWith('\n')) {
-    // The last section, in a file with no final newline, goes up: it takes the line break before it along.
-    changes.push({ from: start - 1, to: end }, { from: dest, insert: moved + '\n' });
-    cursor = dest;
-  } else {
-    changes.push({ from: start, to: end }, { from: dest, insert: moved });
-    cursor = dest > end ? dest - (end - start) : dest;
-  }
-  view.dispatch({ changes, selection: { anchor: Math.max(0, cursor) }, userEvent: 'move.heading', scrollIntoView: true });
+  const other = dest > start ? doc.slice(end, dest) : doc.slice(dest, start);
+  const [first, second] = dest > start ? [other, moved] : [moved, other];
+  const blank = /\n[ \t]*\n$/;
+  // The document's own habit: a blank line before a heading, or none.
+  const gap = blank.test(doc.slice(0, start)) || blank.test(moved) || blank.test(other) ? '\n\n' : '\n';
+  const core = (x: string) => x.replace(/(\n[ \t]*)+$/, '');
+  const atEnd = hi >= len;
+  const tail = atEnd ? (/(\n[ \t]*)*$/.exec(doc)?.[0] ?? '') : gap;
+  const head = core(first) + gap;
+  const insert = head + core(second) + tail;
+  const to = atEnd ? len : hi;
+  view.dispatch({
+    changes: { from: lo, to, insert },
+    selection: { anchor: lo + (dest > start ? head.length : 0) },
+    userEvent: 'move.heading',
+    scrollIntoView: true,
+  });
   return true;
 }
 
@@ -131,12 +150,13 @@ export function moveStep(view: EditorView, index: number, dir: 'up' | 'down'): b
   if (!me) return false;
   if (dir === 'up') {
     for (let j = index - 1; j >= 0; j--) {
+      if (!hs[j]!.movable) continue;
       if (hs[j]!.level < me.level) return false;
       if (hs[j]!.level === me.level) return moveHeading(view, index, { before: j });
     }
     return false;
   }
-  const next = hs.findIndex((h, j) => j > index && h.level <= me.level);
+  const next = hs.findIndex((h, j) => j > index && h.movable && h.level <= me.level);
   if (next < 0 || hs[next]!.level !== me.level) return false;
   return moveHeading(view, index, { after: next });
 }

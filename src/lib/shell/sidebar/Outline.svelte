@@ -10,7 +10,7 @@
   import { documents } from '../../state/documents.svelte';
   import { sidebar } from '../../state/sidebar.svelte';
   import { ui } from '../../state/ui.svelte';
-  import { canDrop, currentHeading, extractHeadings, moveHeading, moveStep, type Drop, type OutlineHeading } from './outline';
+  import { canDrop, currentHeading, extractHeadings, moveHeading, readHeadings, moveStep, type Drop, type OutlineHeading } from './outline';
 
   /** The list is read again this long after the last change to the text or the caret. */
   const REFRESH_MS = 150;
@@ -23,7 +23,7 @@
   let pending: { index: number; y: number; pointerId: number } | null = null;
   let suppressClick = false;
 
-  function read(): void {
+  function read(force = false): void {
     const ed = activeEditor();
     if (!ed) {
       headings = [];
@@ -31,7 +31,12 @@
       return;
     }
     const st = ed.view.state;
-    const hs = extractHeadings(st);
+    // The tree as it stands now; when the parse is not at the end yet, ask again shortly rather than wait for it.
+    const hs = force ? extractHeadings(st) : readHeadings(st);
+    if (!hs) {
+      later();
+      return;
+    }
     const same = hs.length === headings.length && hs.every((h, i) => h.from === headings[i]!.from && h.text === headings[i]!.text && h.level === headings[i]!.level);
     if (!same) headings = hs;
     current = currentHeading(hs, st.selection.main.head);
@@ -40,7 +45,7 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   const later = () => {
     clearTimeout(timer);
-    timer = setTimeout(read, REFRESH_MS);
+    timer = setTimeout(() => read(), REFRESH_MS);
   };
 
   let follow: (() => void) | null = null;
@@ -67,7 +72,7 @@
     untrack(() => {
       clearTimeout(timer);
       // The editor swaps its state in a moment after the store changes.
-      queueMicrotask(() => requestAnimationFrame(read));
+      queueMicrotask(() => requestAnimationFrame(() => read()));
     });
   });
 
@@ -88,7 +93,8 @@
 
   async function afterMove(movedFrom: number): Promise<void> {
     clearTimeout(timer);
-    read();
+    // Right after a move the list must be the new one: this read waits for the parse (the user just acted).
+    read(true);
     await tick();
     const i = headings.findIndex((h) => h.from >= movedFrom);
     // The moved heading keeps the keys: its text is the one under the caret now.
@@ -100,7 +106,7 @@
     if (e.altKey && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       const ed = activeEditor();
-      if (!ed || !editorEditable()) return;
+      if (!ed || !editorEditable() || !headings[index]?.movable) return;
       if (moveStep(ed.view, index, e.key === 'ArrowUp' ? 'up' : 'down')) void afterMove(ed.view.state.selection.main.head);
       return;
     }
@@ -133,7 +139,7 @@
   }
 
   function onpointerdown(e: PointerEvent, index: number): void {
-    if (e.button !== 0 || !editorEditable()) return;
+    if (e.button !== 0 || !editorEditable() || !headings[index]?.movable) return;
     pending = { index, y: e.clientY, pointerId: e.pointerId };
   }
   function onpointermove(e: PointerEvent): void {
@@ -166,13 +172,13 @@
   }
 
   // Keys move into the list when the command asked for the Outline.
-  let seen = sidebar.focusToken;
+  // A request made before this panel finished loading is still pending when it mounts.
   $effect(() => {
-    const token = sidebar.focusToken;
+    void sidebar.focusToken;
     untrack(() => {
-      if (token === seen) return;
-      seen = token;
-      if (sidebar.focusPanel === 'outline') void tick().then(() => (buttons()[Math.max(0, current)] ?? buttons()[0])?.focus());
+      if (sidebar.pending !== 'outline') return;
+      sidebar.pending = null;
+      void tick().then(() => (buttons()[Math.max(0, current)] ?? buttons()[0])?.focus());
     });
   });
 
@@ -194,11 +200,12 @@
               type="button"
               class="item"
               class:current={i === current}
+              class:fixed={!h.movable}
               class:dragging={drag?.index === i}
               class:drop-before={dropIndex === i && dropSide === 'before'}
               class:drop-after={dropIndex === i && dropSide === 'after'}
               aria-current={i === current ? 'location' : undefined}
-              title={t('outline.hint')}
+              title={h.movable ? t('outline.hint') : t('outline.hintFixed')}
               onclick={() => {
                 if (!suppressClick) jump(h);
               }}

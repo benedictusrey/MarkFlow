@@ -1,7 +1,9 @@
 import { clearMocks } from '@tauri-apps/api/mocks';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bindKeys } from '../commands/keymap';
 import { register, type Command } from '../commands/registry';
+import { bindKeyTips, keyTips } from './ribbon/tipsController.svelte';
 import { documents } from '../state/documents.svelte';
 import { closePicker, noteCommandRun, openPicker, picker } from '../state/picker.svelte';
 import { isModalOpen } from '../state/modal';
@@ -166,5 +168,26 @@ describe('quick open', () => {
     render(QuickOpen);
     await settle();
     expect(screen.getByRole('status').textContent).toMatch(/Open a folder/);
+  });
+});
+
+describe('Alt+Q', () => {
+  it('opens the palette, and letting go of Alt afterwards does not show KeyTips', async () => {
+    reg(cmd({ id: 'palette.open', title: 'Command palette', keys: ['Alt-q'], run: () => openPicker('palette') }));
+    const stopKeys = bindKeys(window);
+    const stopTips = bindKeyTips(window);
+    try {
+      await fireEvent.keyDown(window, { key: 'Alt', code: 'AltLeft', altKey: true });
+      await fireEvent.keyDown(window, { key: 'q', code: 'KeyQ', altKey: true });
+      expect(picker.kind).toBe('palette');
+      render(CommandPalette);
+      await settle();
+      expect(isModalOpen()).toBe(true);
+      await fireEvent.keyUp(window, { key: 'Alt', code: 'AltLeft' });
+      expect(keyTips.level).toBe('off');
+    } finally {
+      stopKeys();
+      stopTips();
+    }
   });
 });

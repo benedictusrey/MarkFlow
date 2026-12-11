@@ -220,13 +220,13 @@
   }
 
   // Keys move into the tree when a command asked for the Explorer.
-  let seen = sidebar.focusToken;
+  // A request made before this panel finished loading is still pending when it mounts.
   $effect(() => {
-    const token = sidebar.focusToken;
+    void sidebar.focusToken;
     untrack(() => {
-      if (token === seen) return;
-      seen = token;
-      if (sidebar.focusPanel === 'explorer') void focusRow(focusedPath ?? rows[0]?.path ?? null);
+      if (sidebar.pending !== 'explorer') return;
+      sidebar.pending = null;
+      void focusRow(focusedPath ?? rows[0]?.path ?? null);
     });
   });
 
@@ -370,7 +370,6 @@
     background: transparent;
     color: var(--text-muted);
     cursor: default;
-    transition: background-color var(--motion-fast), color var(--motion-fast);
   }
   .icon:hover {
     background: var(--bg-elevated);

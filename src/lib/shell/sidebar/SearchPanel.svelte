@@ -77,15 +77,17 @@
   const focusInput = () => void tick().then(() => (input?.focus(), input?.select()));
   onMount(() => {
     // Opened by its command: the field takes the keys.
-    if (sidebar.focusPanel === 'search' && sidebar.focusToken > 0) focusInput();
+    if (sidebar.pending === 'search') {
+      sidebar.pending = null;
+      focusInput();
+    }
   });
-  let seen = sidebar.focusToken;
   $effect(() => {
-    const token = sidebar.focusToken;
+    void sidebar.focusToken;
     untrack(() => {
-      if (token === seen) return;
-      seen = token;
-      if (sidebar.focusPanel === 'search') focusInput();
+      if (sidebar.pending !== 'search') return;
+      sidebar.pending = null;
+      focusInput();
     });
   });
 
@@ -175,7 +177,6 @@
     font: inherit;
     font-size: var(--text-sm);
     cursor: default;
-    transition: background-color var(--motion-fast), color var(--motion-fast);
   }
   .toggle.mono {
     font-family: var(--font-code);
