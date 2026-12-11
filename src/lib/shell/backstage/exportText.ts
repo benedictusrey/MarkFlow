@@ -107,6 +107,8 @@ export async function markdownToText(markdown: string): Promise<string> {
   return htmlToText(out.html);
 }
 
+const same = (a: string, b: string) => a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
+
 /** Ask where to save, then write the active document as plain text (UTF-8, LF). True when the file was written. */
 export async function exportPlainText(): Promise<boolean> {
   documents.beforeRead?.();
@@ -121,6 +123,10 @@ export async function exportPlainText(): Promise<boolean> {
   }
   const path = await dialogSave(`${stem}.txt`, dirOf(doc.path) ?? documents.folder);
   if (!path) return false;
+  if (doc.path && same(doc.path, path)) {
+    documents.bar = { tone: 'error', message: t('export.sameFile', { name: doc.name }) };
+    return false;
+  }
   try {
     await docSave(path, text, 'utf-8', false, 'lf');
   } catch (e) {

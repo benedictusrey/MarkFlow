@@ -1,12 +1,13 @@
 <script lang="ts">
-  // Nothing here can be changed yet: autosave is in the settings file but does nothing, so it is not offered.
-  // What is shown is how saving works today.
+  // Nothing here can be changed: this page only describes how saving works today.
+  
   import { t } from '../../../i18n/t';
 </script>
 
 <ul class="facts">
   <li><strong>{t('prefs.filesHotExit')}</strong> {t('prefs.filesHotExitText')}</li>
   <li><strong>{t('prefs.filesHistory')}</strong> {t('prefs.filesHistoryText')}</li>
+  <li><strong>{t('prefs.filesImages')}</strong> {t('prefs.filesImagesText')}</li>
   <li><strong>{t('prefs.filesAtomic')}</strong> {t('prefs.filesAtomicText')}</li>
 </ul>
 

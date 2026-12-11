@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { registerAllBuiltins } from '../../commands/builtin';
 import { execute, get } from '../../commands/registry';
 import { documents } from '../../state/documents.svelte';
-import { isModalOpen } from '../../state/modal';
+import { enterModal, isModalOpen } from '../../state/modal';
 import Backstage from './Backstage.svelte';
 import { backstage, openBackstage } from './backstageState.svelte';
 import { mockBackend, settle } from './testSupport';
@@ -148,6 +148,20 @@ describe('Backstage', () => {
     screen.getByRole('dialog', { name: 'File' }).append(used);
     key({ key: 'Escape' }, used);
     expect(backstage.open).toBe(true);
+  });
+
+  it('leaves Esc to a dialog opened over it, and closes again once that dialog is gone', async () => {
+    await execute('backstage.open', 'preferences');
+    render(Backstage);
+    await settle();
+    const leave = enterModal();
+    key({ key: 'Escape' });
+    await settle();
+    expect(backstage.open).toBe(true);
+    leave();
+    key({ key: 'Escape' });
+    await settle();
+    expect(backstage.open).toBe(false);
   });
 
   it('slides with transform and opacity only, at the motion tokens, with the exit at 75 %', () => {

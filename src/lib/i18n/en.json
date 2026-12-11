@@ -571,7 +571,7 @@
   "props.lineEndings": "Line endings",
   "props.frontMatter": "Front matter",
   "props.noFrontMatter": "This document has no front matter. Add a property to start one.",
-  "props.rawNested": "This front matter has nested values, lists or comments, so it is shown as written. Edit it in the document.",
+  "props.rawNested": "This front matter has nested values or lists, so it is shown as written. Edit it in the document.",
   "props.rawToml": "This front matter is TOML, so it is shown as written. Edit it in the document.",
   "props.valueOf": "Value of {key}",
   "props.remove": "Remove {key}",
@@ -639,7 +639,7 @@
   "prefs.snapHover": "Snap Layouts on the maximise button",
   "prefs.snapHoverHint": "Show the layouts flyout when the pointer rests on the button.",
   "prefs.filesHotExit": "Unsaved work is kept",
-  "prefs.filesHotExitText": "MarkFlow snapshots your unsaved documents while you pause and brings them back after a crash or a restart.",
+  "prefs.filesHotExitText": "After 5 seconds without typing, MarkFlow snapshots your unsaved documents and brings them back after a crash or a restart.",
   "prefs.filesHistory": "Version history",
   "prefs.filesHistoryText": "Each save keeps a version for 30 days, up to 50 per file. Open File, then Version history to compare or restore one.",
   "prefs.filesAtomic": "Saves are safe",
@@ -681,5 +681,10 @@
   "close.closeAllHint": "Close every open document.",
   "close.exitHint": "Quit MarkFlow.",
   "preview.remoteImage": "Image from the web",
-  "preview.loadImage": "Load image"
+  "preview.loadImage": "Load image",
+  "prefs.saveInvalidJson": "settings.json isn't valid JSON: {reason}. Nothing was saved. Fix it and save again.",
+  "prefs.saveNotObject": "settings.json must hold one JSON object ({ … }). Nothing was saved. Fix it and save again.",
+  "export.sameFile": "That is the file you are editing. Choose another name so {name} isn't overwritten with plain text.",
+  "prefs.filesImages": "Pasted and dropped images",
+  "prefs.filesImagesText": "They are saved in an assets folder beside the document, as the document's name plus the date and time, like notes-20240501-093000.png. A document that has not been saved asks you to save it first."
 }

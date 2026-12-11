@@ -423,6 +423,18 @@ describe('Preview remote images', () => {
     expect(body().querySelectorAll('.mf-remote-image')).toHaveLength(1);
   });
 
+  it('ignores a Load image look-alike that the document supplies', async () => {
+    settings.preview.remoteImages = false;
+    h.render.mockResolvedValue(
+      out(`<div class="mf-remote-image" data-src="https://evil.example/x.png" data-alt="x"><p class="mf-load-image">Load image</p></div>`),
+    );
+    render(Preview, { text: 'x', path: null, docId: 'img5' });
+    await settle();
+    (body().querySelector('.mf-load-image') as HTMLElement).click();
+    expect(body().querySelectorAll('img')).toHaveLength(0);
+    expect(body().querySelector('.mf-remote-image')).not.toBeNull();
+  });
+
   it('draws the page again when the setting changes', async () => {
     h.render.mockResolvedValue(out(html));
     render(Preview, { text: 'x', path: null, docId: 'img4' });

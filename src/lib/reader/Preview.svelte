@@ -29,7 +29,7 @@
   import { enhance } from './enhance';
   import { routeLink } from './links';
   import { patchPreview } from './patch';
-  import { loadedImage, prepareHtml } from './prepare';
+  import { loadedImage, prepareHtml, remoteImageFor } from './prepare';
 
   /** A pause this long after the last change triggers a render (architecture A3). */
   const RENDER_DELAY_MS = 150;
@@ -160,10 +160,10 @@
   /** Load image: that one image is fetched, now and for the rest of the session. */
   function loadRemote(button: Element): void {
     const hold = button.closest<HTMLElement>('.mf-remote-image');
-    const src = hold?.getAttribute('data-src');
-    if (!hold || !src) return;
-    loadedImages.add(src);
-    hold.replaceWith(loadedImage(src, hold.getAttribute('data-alt') ?? ''));
+    const image = remoteImageFor(hold);
+    if (!hold || !image) return;
+    loadedImages.add(image.src);
+    hold.replaceWith(loadedImage(image.src, image.alt));
   }
 
   function onClick(e: MouseEvent) {

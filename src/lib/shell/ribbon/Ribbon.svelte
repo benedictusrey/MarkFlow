@@ -83,7 +83,7 @@
   const fileCommand = $derived.by(() => {
     void ribbon.version;
     const cmd = get('backstage.open');
-    // Registered but not able to run yet (the backstage arrives with a later task): the File button waits.
+    // A command that is registered but cannot run (enabled says no) leaves the File button dimmed.
     return cmd && (!cmd.enabled || cmd.enabled(commandContext())) ? cmd : undefined;
   });
 

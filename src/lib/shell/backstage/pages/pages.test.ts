@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMocks } from '@tauri-apps/api/mocks';
 import { undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
@@ -248,6 +248,35 @@ describe('Properties page', () => {
     expect(view().state.doc.toString()).toBe('---\ntitle: One\ndraft: true\n---\n\nBody\n');
   });
 
+  it('writes a pending value edit when Esc is pressed, and when the page goes away', async () => {
+    mockBackend();
+    documents.setText(documents.active.id, '---\ntitle: One\ndraft: true\n---\nBody\n');
+    const { unmount } = render(PropertiesPage);
+    await settle();
+    const title = screen.getByRole('textbox', { name: 'Value of title' }) as HTMLInputElement;
+    await fireEvent.input(title, { target: { value: 'Two' } });
+    await fireEvent.keyDown(title, { key: 'Escape' });
+    expect(documents.active.text).toContain('title: Two');
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Value of draft' }), { target: { value: 'false' } });
+    expect(documents.active.text).toContain('draft: true');
+    unmount();
+    expect(documents.active.text).toBe('---\ntitle: Two\ndraft: false\n---\nBody\n');
+  });
+
+  it('writes a typed value after a short pause', async () => {
+    vi.useFakeTimers();
+    try {
+      mockBackend();
+      documents.setText(documents.active.id, '---\ntitle: One\n---\nBody\n');
+      render(PropertiesPage);
+      await fireEvent.input(screen.getByRole('textbox', { name: 'Value of title' }), { target: { value: 'Three' } });
+      vi.advanceTimersByTime(500);
+      expect(documents.active.text).toBe('---\ntitle: Three\n---\nBody\n');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('adds and removes properties, each as one change', async () => {
     mockBackend();
     documents.setText(documents.active.id, '---\ntitle: One\n---\nBody\n');
@@ -281,7 +310,7 @@ describe('Properties page', () => {
     const text = '---\ntags:\n  - a\n  - b\n---\nBody\n';
     documents.setText(documents.active.id, text);
     render(PropertiesPage);
-    expect(screen.getByText(/nested values, lists or comments/)).toBeTruthy();
+    expect(screen.getByText(/nested values or lists/)).toBeTruthy();
     expect(document.querySelector('pre.raw')?.textContent).toContain('- a');
     expect(screen.queryByRole('button', { name: 'Add property' })).toBeNull();
     expect(screen.queryAllByRole('textbox')).toHaveLength(0);

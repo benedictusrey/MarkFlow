@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { t } from '../../../i18n/t';
   import { docInfo, type FileInfo } from '../../../ipc/api';
   import { documents } from '../../../state/documents.svelte';
   import { encodingLabel } from '../../encodings';
   import { docStats, readingTime } from '../../stats';
   import { formatSize, formatTime } from '../format';
-  import { parseFrontMatter, writeFrontMatter, type FmRow } from '../frontMatter';
+  import { KEY_NAME, parseFrontMatter, writeFrontMatter, type FmRow } from '../frontMatter';
 
   const doc = $derived(documents.active);
 
@@ -47,7 +47,26 @@
     rows[index]!.value = value;
     apply(rows);
   }
+
+  // A value being typed is written after a short pause, and at once on Esc or when the page goes away, so no edit is lost.
+  let pending: { key: string; value: string } | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function flush() {
+    clearTimeout(timer);
+    const p = pending;
+    pending = null;
+    if (!p) return;
+    const i = rowsNow().findIndex((r) => !r.fixed && r.key === p.key);
+    if (i >= 0) edit(i, p.value);
+  }
+  function typing(key: string, value: string) {
+    pending = { key, value };
+    clearTimeout(timer);
+    timer = setTimeout(flush, 400);
+  }
+  onDestroy(flush);
   function remove(index: number) {
+    flush();
     const rows = rowsNow();
     rows.splice(index, 1);
     apply(rows);
@@ -56,8 +75,8 @@
     e.preventDefault();
     const key = newKey.trim();
     const rows = rowsNow();
-    if (!/^[A-Za-z0-9_][A-Za-z0-9_ .-]*$/.test(key)) problem = t('props.keyInvalid');
-    else if (rows.some((r) => r.key === key)) problem = t('props.keyExists', { key });
+    if (!KEY_NAME.test(key)) problem = t('props.keyInvalid');
+    else if (rows.some((r) => !r.fixed && r.key === key)) problem = t('props.keyExists', { key });
     else {
       problem = '';
       apply([...rows, { key, value: newValue.trim() }]);
@@ -87,14 +106,16 @@
     <pre class="raw" aria-label={t('props.frontMatter')}>{model.raw}</pre>
   {:else}
     {#if model.kind === 'none'}<p class="note">{t('props.noFrontMatter')}</p>{/if}
-    {#if model.kind === 'rows' && model.rows.length}
+    {#if model.kind === 'rows' && model.rows.some((r) => !r.fixed)}
       <ul class="rows" aria-label={t('props.frontMatter')}>
-        {#each model.rows as row, i (row.key)}
+        {#each model.rows as row, i (i)}
+          {#if !row.fixed}
           <li>
             <span class="key">{row.key}</span>
-            <input type="text" aria-label={t('props.valueOf', { key: row.key })} value={row.value} onchange={(e) => edit(i, e.currentTarget.value)} />
+            <input type="text" aria-label={t('props.valueOf', { key: row.key })} value={row.value} oninput={(e) => typing(row.key, e.currentTarget.value)} onchange={flush} onkeydown={(e) => e.key === 'Escape' && flush()} />
             <button type="button" aria-label={t('props.remove', { key: row.key })} onclick={() => remove(i)}>{t('props.removeShort')}</button>
           </li>
+          {/if}
         {/each}
       </ul>
     {/if}

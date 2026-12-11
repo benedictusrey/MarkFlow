@@ -5,7 +5,7 @@ vi.mock('@tauri-apps/api/core', async (orig) => ({
   convertFileSrc: (p: string) => `asset://${p.replace(/\\/g, '/')}`,
 }));
 
-import { prepareHtml } from './prepare';
+import { prepareHtml, remoteImageFor } from './prepare';
 import type { RenderOut } from '../ipc/api';
 
 const out = (html: string): RenderOut => ({ html, headings: [], hasMath: false, hasMermaid: false, frontMatter: null });
@@ -22,7 +22,9 @@ describe('prepareHtml remote images', () => {
     tpl.innerHTML = prepareHtml(out(html), 'C:\\docs', { remoteImages: false });
     const hold = tpl.content.querySelector('.mf-remote-image')!;
     expect(hold).not.toBeNull();
-    expect(hold.getAttribute('data-src')).toBe('https://example.com/a.png');
+    expect(hold.getAttribute('data-src')).toBeNull();
+    expect(remoteImageFor(hold)).toEqual({ src: 'https://example.com/a.png', alt: 'A diagram' });
+    expect(remoteImageFor(document.createElement('span'))).toBeNull();
     expect(hold.textContent).toContain('A diagram');
     expect(hold.querySelector('button.mf-load-image')?.textContent).toBe('Load image');
     // Nothing remote is requested, but local and inline images stay.

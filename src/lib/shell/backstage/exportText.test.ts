@@ -45,6 +45,15 @@ describe('exportPlainText', () => {
     expect(documents.bar?.message).toContain('Notes.txt');
   });
 
+  it("refuses the document's own path, however it is spelled, and writes nothing", async () => {
+    Object.assign(documents.active, { path: 'C:\\docs\\Notes.md', name: 'Notes.md' });
+    h.save.mockResolvedValueOnce('c:/DOCS/notes.md');
+    expect(await exportPlainText()).toBe(false);
+    expect(h.write).not.toHaveBeenCalled();
+    expect(documents.bar?.tone).toBe('error');
+    expect(documents.bar?.message).toContain("isn't overwritten");
+  });
+
   it('does nothing when the dialog is cancelled and says what happened when the write fails', async () => {
     h.save.mockResolvedValueOnce(null);
     expect(await exportPlainText()).toBe(false);

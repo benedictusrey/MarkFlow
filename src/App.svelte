@@ -25,13 +25,15 @@
   import { documents } from './lib/state/documents.svelte';
   import { startLifecycle } from './lib/state/lifecycle';
   import { loadSettings, settings } from './lib/state/settings.svelte';
-  import { reloadAfterSave } from './lib/state/settingsFile';
+  import { initSettingsFile, reloadAfterSave, validateSettingsWrite } from './lib/state/settingsFile';
   import { ui } from './lib/state/ui.svelte';
 
   onMount(() => {
     const offs = [registerAllBuiltins(), registerRibbonGalleries(), bindKeys(window)];
     documents.beforeSave = refreshGenerated;
     documents.afterSave = (doc) => void reloadAfterSave(doc);
+    documents.validateWrite = validateSettingsWrite;
+    void initSettingsFile();
     // The saved settings replace the defaults the first frame was drawn with.
     void loadSettings()
       .catch(() => {})
@@ -44,6 +46,7 @@
       stop?.();
       documents.beforeSave = null;
       documents.afterSave = null;
+      documents.validateWrite = null;
       offs.forEach((off) => off());
     };
   });

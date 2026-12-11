@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseFrontMatter, writeFrontMatter } from './frontMatter';
+import { KEY_NAME, parseFrontMatter, writeFrontMatter } from './frontMatter';
 
 describe('parseFrontMatter', () => {
   it('reads top-level scalar keys as rows', () => {
@@ -19,7 +19,7 @@ describe('parseFrontMatter', () => {
   });
 
   it('refuses nested structures, lists and TOML: they stay read-only', () => {
-    for (const text of ['---\ntags:\n  - a\n  - b\n---\n', '---\nauthor:\n  name: Ben\n---\n', '---\ntags: [a, b]\n---\n', '---\n# note\na: b\n---\n', '---\na: b\na: c\n---\n']) {
+    for (const text of ['---\ntags:\n  - a\n  - b\n---\n', '---\nauthor:\n  name: Ben\n---\n', '---\ntags: [a, b]\n---\n', '---\na: b\na: c\n---\n']) {
       const m = parseFrontMatter(text);
       expect(m.kind, text).toBe('raw');
     }
@@ -56,6 +56,37 @@ describe('writeFrontMatter', () => {
   it('adds a block at the top of a document that has none', () => {
     expect(writeFrontMatter('# Hi\n', [{ key: 'title', value: 'Hi' }])).toBe('---\ntitle: Hi\n---\n\n# Hi\n');
     expect(writeFrontMatter('', [{ key: 'a', value: 'b' }])).toBe('---\na: b\n---\n');
+  });
+
+  it('keeps comment and blank lines where they are when a row changes', () => {
+    const text = '---\n# the title\ntitle: One\n\n# flag\ndraft: true\n---\nBody\n';
+    const r = rows(text);
+    expect(r.filter((x) => !x.fixed).map((x) => x.key)).toEqual(['title', 'draft']);
+    expect(writeFrontMatter(text, r)).toBe(text);
+    r.find((x) => x.key === 'title')!.value = 'Two';
+    expect(writeFrontMatter(text, r)).toBe('---\n# the title\ntitle: Two\n\n# flag\ndraft: true\n---\nBody\n');
+    r.push({ key: 'tags', value: 'a' });
+    expect(writeFrontMatter(text, r)).toBe('---\n# the title\ntitle: Two\n\n# flag\ndraft: true\ntags: a\n---\nBody\n');
+  });
+
+  it('keeps a quoted value quoted, and quotes a value that would change type', () => {
+    const text = '---\nid: "123"\nname: \'x\'\nflag: true\nplain: abc\n---\n';
+    const r = rows(text);
+    r[0]!.value = '456';
+    r[1]!.value = "it's";
+    r[2]!.value = 'false';
+    r[3]!.value = 'yes';
+    expect(writeFrontMatter(text, r)).toBe('---\nid: "456"\nname: \'it\'\'s\'\nflag: false\nplain: "yes"\n---\n');
+    for (const v of ['123', 'null', '~', 'On', '2024-05-01', '1.5', '1e3']) {
+      expect(writeFrontMatter('---\na: b\n---\n', [{ key: 'a', value: v, original: 'b', raw: 'a: b' }])).toBe(`---\na: "${v}"\n---\n`);
+    }
+  });
+
+  it('reads and adds keys with letters from any language', () => {
+    const text = '---\ntítulo: Hola\n作者: 李\n---\n';
+    expect(rows(text).map((x) => x.key)).toEqual(['título', '作者']);
+    expect(KEY_NAME.test('naïve key')).toBe(true);
+    expect(KEY_NAME.test('#bad')).toBe(false);
   });
 
   it('never rewrites a block it could not read as rows', () => {

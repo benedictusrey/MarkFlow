@@ -27,7 +27,6 @@ export function diagnosticsText(i: DiagnosticsInput): string {
     `Suggestions: ${s.suggestions.intensity}, spelling ${on(s.suggestions.spelling)}`,
     `Appearance: Mica ${on(s.appearance.mica)}, Snap Layouts hover ${on(s.appearance.snapHover)}`,
     `Ribbon: ${s.ui.ribbonMode}, ${s.ui.qat.length} commands in the Quick Access Toolbar`,
-    `Files: autosave ${s.files.autosave}`,
     `Custom shortcuts: ${Object.keys(s.keys.overrides).length}`,
   ].join('\n');
 }

@@ -39,12 +39,30 @@ export interface PrepareOpts {
 
 const REMOTE = /^https?:/i;
 
+// The address behind each placeholder lives here, not in the DOM: a document's own HTML cannot carry an attribute or a class
+// that makes the Load image button fetch something. The DOM holds only an id this session made up.
+const nonce = Math.random().toString(36).slice(2);
+const held = new Map<string, { src: string; alt: string }>();
+const heldIds = new Map<string, string>();
+
+/** The image a placeholder made by `prepareHtml` stands for; null for any other element. */
+export function remoteImageFor(hold: Element | null): { src: string; alt: string } | null {
+  const id = hold instanceof HTMLElement && hold.classList.contains('mf-remote-image') ? hold.getAttribute('data-ph') : null;
+  return (id && held.get(id)) || null;
+}
+
 /** What stands in for a remote image that is not loaded: its alt text and a button that loads that one image. */
 function placeholder(src: string, alt: string): HTMLElement {
   const hold = document.createElement('span');
   hold.className = 'mf-remote-image';
-  hold.setAttribute('data-src', src);
-  hold.setAttribute('data-alt', alt);
+  const key = `${src}\n${alt}`;
+  let id = heldIds.get(key);
+  if (!id) {
+    id = `${nonce}-${held.size}`;
+    heldIds.set(key, id);
+    held.set(id, { src, alt });
+  }
+  hold.setAttribute('data-ph', id);
   const text = document.createElement('span');
   text.className = 'mf-remote-alt';
   text.textContent = alt || t('preview.remoteImage');

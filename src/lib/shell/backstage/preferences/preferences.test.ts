@@ -5,7 +5,7 @@ import { effectiveKeys, setKeyOverrides } from '../../../commands/keymap';
 import { register } from '../../../commands/registry';
 import { documents } from '../../../state/documents.svelte';
 import { loadSettings, settings } from '../../../state/settings.svelte';
-import { isSettingsFile, noteSettingsFile, reloadAfterSave } from '../../../state/settingsFile';
+import { initSettingsFile, isSettingsFile, noteSettingsFile, reloadAfterSave, validateSettingsWrite } from '../../../state/settingsFile';
 import { backstage } from '../backstageState.svelte';
 import PreferencesPage from '../pages/PreferencesPage.svelte';
 import { mockBackend, settle } from '../testSupport';
@@ -97,6 +97,11 @@ describe('Preferences page', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     expect(screen.getByText('Unsaved work is kept')).toBeTruthy();
+    expect(screen.getByText(/After 5 seconds without typing/)).toBeTruthy();
+    expect(screen.getByText(/for 30 days, up to 50 per file/)).toBeTruthy();
+    expect(screen.getByText('Pasted and dropped images')).toBeTruthy();
+    expect(screen.getByText(/assets folder beside the document/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/autosave/i);
   });
 
   it('edits the Quick Access Toolbar: add from the list, reorder, remove', async () => {
@@ -263,6 +268,55 @@ describe('saving the settings.json tab', () => {
     expect(documents.bar?.tone).toBe('warning');
     expect(documents.bar?.message).toBe("The ui settings in settings.json aren't valid, so MarkFlow is using the defaults for that section. Fix it and save the file again.");
     documents.afterSave = null;
+  });
+
+  it('refuses to write text that is not a JSON object: the file is untouched, the tab stays edited, and the bar says why', async () => {
+    const calls = mockBackend({ settings_issues: () => [], doc_save: () => ({ mtime: 2, size: 2 }), recent_add: () => null });
+    noteSettingsFile(file);
+    documents.afterSave = (doc) => void reloadAfterSave(doc);
+    documents.validateWrite = validateSettingsWrite;
+    Object.assign(documents.active, { path: file, name: 'settings.json' });
+    for (const bad of ['{ "editor": ', '[1, 2]', 'null', ' ']) {
+      documents.setText(documents.active.id, bad);
+      expect(await documents.save(documents.active.id)).toBe(false);
+      await settle();
+      expect(calls.of('doc_save'), bad).toHaveLength(0);
+      expect(calls.of('settings_get')).toHaveLength(0);
+      expect(documents.isDirty(documents.active.id)).toBe(true);
+      expect(documents.bar?.conflictDocId).toBeUndefined();
+      expect(documents.bar?.tone).toBe('error');
+      expect(documents.bar?.message).toMatch(/^settings\.json (isn't valid JSON: .+\. Nothing was saved\.|must hold one JSON object)/);
+    }
+    documents.setText(documents.active.id, '{ "editor": ');
+    await documents.save(documents.active.id);
+    expect(documents.bar?.message).toContain("settings.json isn't valid JSON: ");
+    expect(documents.bar?.message).toContain('Nothing was saved.');
+    documents.afterSave = null;
+    documents.validateWrite = null;
+  });
+
+  it('saves valid JSON and loads it, however the document was opened', async () => {
+    const calls = mockBackend({
+      settings_path: () => file,
+      settings_issues: () => [],
+      doc_read: () => ({ text: '{}', encoding: 'utf-8', bom: false, eol: 'lf', lossy: false, mtime: 1, size: 2 }),
+      doc_save: () => ({ mtime: 2, size: 2 }),
+      recent_add: () => null,
+    });
+    await initSettingsFile();
+    expect(isSettingsFile(file.toUpperCase().replace(/\\/g, '/'))).toBe(true);
+    documents.afterSave = (doc) => void reloadAfterSave(doc);
+    documents.validateWrite = validateSettingsWrite;
+    Object.assign(documents.active, { path: file, name: 'settings.json' });
+    documents.setText(documents.active.id, '{ nope');
+    expect(await documents.save(documents.active.id)).toBe(false);
+    expect(calls.of('doc_save')).toHaveLength(0);
+    documents.setText(documents.active.id, '{ "editor": {} }');
+    expect(await documents.save(documents.active.id)).toBe(true);
+    await settle();
+    expect(calls.of('settings_get')).toHaveLength(1);
+    documents.afterSave = null;
+    documents.validateWrite = null;
   });
 
   it('leaves every other document alone', async () => {

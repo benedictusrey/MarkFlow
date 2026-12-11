@@ -110,6 +110,8 @@ class Documents {
   beforeSave: ((id: string) => Promise<void>) | null = null;
   /** Called after a document was written to its own file (Save, Save as): the shell reloads settings.json from here. */
   afterSave: ((doc: Doc) => void) | null = null;
+  /** Asked before a document is written to `path`: a sentence says why the write is refused, null lets it go ahead. */
+  validateWrite: ((path: string, text: string) => string | null) | null = null;
   #seq = 0;
   #redirtied = false;
   #quitting: Promise<boolean> | null = null;
@@ -403,6 +405,11 @@ class Documents {
       this.bar = { tone: 'info', message: t('bar.lossy') };
       return this.saveAs(id);
     }
+    const refusal = this.validateWrite?.(doc.path, doc.text);
+    if (refusal) {
+      this.bar = { tone: 'error', message: refusal, docId: doc.id };
+      return false;
+    }
     const { text, encoding, bom, eol } = doc;
     const info = await this.#write(doc, doc.path, encoding, bom);
     if (!info) return false;
@@ -448,6 +455,11 @@ class Documents {
     const path = await dialogSave(this.#defaultName(doc), this.#defaultDir(doc));
     if (!path) return false;
     if (this.#blockedByOtherTab(id, path)) return false;
+    const refusal = this.validateWrite?.(path, doc.text);
+    if (refusal) {
+      this.bar = { tone: 'error', message: refusal, docId: doc.id };
+      return false;
+    }
     // A lossy file would write U+FFFD over its odd bytes in its old encoding; the copy is plain UTF-8.
     const [encoding, bom] = doc.lossy && !doc.encodingChosen ? ['utf-8', false] : [doc.encoding, doc.bom];
     const { text, eol } = doc;

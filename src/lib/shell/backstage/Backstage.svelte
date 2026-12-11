@@ -6,7 +6,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { activeEditor } from '../../editor/active';
   import { t } from '../../i18n/t';
-  import { enterModal } from '../../state/modal';
+  import { enterModal, modalDepth } from '../../state/modal';
   import { backstage, closeBackstage, PAGE_IDS, takeReturnTarget, type PageId } from './backstageState.svelte';
   import AboutPage from './pages/AboutPage.svelte';
   import ClosePage from './pages/ClosePage.svelte';
@@ -91,7 +91,8 @@
   // Esc leaves, unless something inside (a dialog, a shortcut being captured) took the key.
   $effect(() => {
     const onkey = (e: KeyboardEvent) => {
-      if (backstage.open && e.key === 'Escape' && !e.defaultPrevented) {
+      // A dialog or popup over the backstage (another modal) takes the key first.
+      if (backstage.open && e.key === 'Escape' && !e.defaultPrevented && modalDepth() <= 1) {
         e.preventDefault();
         closeBackstage();
       }

@@ -218,6 +218,23 @@ describe('chordFromEvent', () => {
     expect(chordFromEvent(ev({ key: 'k', code: 'KeyK', metaKey: true }), 'mac')).toBe('Mod-k');
   });
 
+  it('a captured numpad chord fires on that numpad key', () => {
+    const run = cmd('t.num', undefined);
+    const off = bindKeys(window);
+    for (const init of [
+      { key: '1', code: 'Numpad1', ctrlKey: true },
+      { key: 'End', code: 'Numpad1', ctrlKey: true },
+      { key: '+', code: 'NumpadAdd', ctrlKey: true },
+    ]) {
+      const chord = chordFromEvent(ev(init), 'win')!;
+      setKeyOverrides({ 't.num': [chord] });
+      run.mockClear();
+      press(window, init);
+      expect(run, chord).toHaveBeenCalledTimes(1);
+    }
+    off();
+  });
+
   it('waits for a real key: a modifier alone, or a plain letter with no modifier, is not a shortcut', () => {
     expect(chordFromEvent(ev({ key: 'Control', code: 'ControlLeft', ctrlKey: true }), 'win')).toBeNull();
     expect(chordFromEvent(ev({ key: 'a', code: 'KeyA' }), 'win')).toBeNull();
