@@ -25,26 +25,26 @@
     "--shadow-popover": "none",
     "--shadow-raised": "none",
     "--scrim": "rgb(0 0 0 / 0.75)",
-    "--selection": "rgb(92 200 255 / 0.31)"
+    "--selection": "rgb(92 200 255 / 0.29)"
   },
   "syntax": {
     "--md-heading": "#ffffff",
-    "--md-link": "#86d6ff",
+    "--md-link": "#92daff",
     "--md-mark": "#d0d0d0",
     "--md-code-bg": "#0a0a0a",
     "--md-quote-bar": "#ffffff",
-    "--syntax-keyword": "#dfbfff",
+    "--syntax-keyword": "#e2c5ff",
     "--syntax-string": "#7dffd8",
     "--syntax-number": "#ffd866",
-    "--syntax-comment": "#cccccc",
-    "--syntax-function": "#96d3ff",
+    "--syntax-comment": "#d0d0d0",
+    "--syntax-function": "#9ed7ff",
     "--syntax-type": "#6fe0ff",
     "--syntax-property": "#e0e0ff",
     "--syntax-punctuation": "#e0e0e0",
-    "--syntax-invalid": "#ffbcb6"
+    "--syntax-invalid": "#ffc3bd"
   },
   "preview": {
-    "--prose-link": "#86d6ff",
+    "--prose-link": "#92daff",
     "--prose-quote-bar": "#ffffff",
     "--prose-code-bg": "#0a0a0a",
     "--prose-table-rule": "#ffffff"

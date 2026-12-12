@@ -2,11 +2,12 @@
 // document); switching tabs swaps the state in. The editor is the source of truth while typing.
 import { history, standardKeymap, undo, redo } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { Annotation, Compartment, EditorState, type Extension } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, Prec, type Extension } from '@codemirror/state';
 import { drawSelection, EditorView, keymap, lineNumbers, type KeyBinding } from '@codemirror/view';
 import { suggestKeymap } from '../suggest/surfaces';
 import { aiCard } from './aiCard';
 import { ghostText, type GhostEnv } from './ghostText';
+import { codeSelection, codeSelectionTheme } from './codeSelection';
 import { completions } from './completions';
 import { diagnostics } from './diagnostics';
 import { alwaysMarks, liveStyle, refreshImages } from './liveStyle';
@@ -181,6 +182,8 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     renumberOnDelete,
     smartPaste(),
     drawSelection(),
+    // Over everything else that marks the text, so the fill is the innermost.
+    Prec.highest([codeSelection, codeSelectionTheme]),
     markdown({ base: markdownLanguage, addKeymap: false }),
     editorTheme,
     EditorView.contentAttributes.of({

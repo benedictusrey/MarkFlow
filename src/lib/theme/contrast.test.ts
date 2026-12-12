@@ -53,8 +53,20 @@ describe('every built-in theme passes AA', () => {
         has(`syntax-${k}`, 'selection', text);
       }
       has('text-muted', 'selection', text);
+      // The selection as it renders over a code background (the fill is on the text, over the opaque code colour).
+      for (const k of ['keyword', 'string', 'number', 'comment', 'function', 'type', 'property', 'punctuation', 'invalid']) has(`syntax-${k}`, 'selection-over-md-code-bg', text);
+      has('text-primary', 'selection-over-md-code-bg', text);
+      has('text-muted', 'selection-over-md-code-bg', text);
+      has('md-link', 'selection-over-md-code-bg', text);
+      has('md-mark', 'selection-over-md-code-bg', text);
       has('md-link', 'selection', text);
       has('prose-link', 'prose-code-bg', text);
+    }
+  });
+  it('keeps the code background different from the editor background', () => {
+    for (const { id, def } of BUILTIN_THEMES) {
+      expect(def.syntax['--md-code-bg'], id).not.toBe(def.colors['--bg-editor']);
+      expect(def.preview['--prose-code-bg'], id).not.toBe(def.colors['--bg-editor']);
     }
   });
   it('catches a theme that fails', () => {

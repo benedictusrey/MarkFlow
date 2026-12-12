@@ -29,22 +29,22 @@
   },
   "syntax": {
     "--md-heading": "#000000",
-    "--md-link": "#002b9e",
+    "--md-link": "#00268b",
     "--md-mark": "#333333",
     "--md-code-bg": "#f2f2f2",
     "--md-quote-bar": "#000000",
-    "--syntax-keyword": "#481c90",
-    "--syntax-string": "#004239",
-    "--syntax-number": "#533300",
-    "--syntax-comment": "#3a3a3a",
-    "--syntax-function": "#002b9e",
-    "--syntax-type": "#003e5f",
-    "--syntax-property": "#2a2a7a",
+    "--syntax-keyword": "#3f197f",
+    "--syntax-string": "#003b33",
+    "--syntax-number": "#492d00",
+    "--syntax-comment": "#333333",
+    "--syntax-function": "#00268b",
+    "--syntax-type": "#003754",
+    "--syntax-property": "#282875",
     "--syntax-punctuation": "#202020",
-    "--syntax-invalid": "#741107"
+    "--syntax-invalid": "#680f06"
   },
   "preview": {
-    "--prose-link": "#002b9e",
+    "--prose-link": "#00268b",
     "--prose-quote-bar": "#000000",
     "--prose-code-bg": "#f2f2f2",
     "--prose-table-rule": "#000000"

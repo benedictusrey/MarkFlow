@@ -102,6 +102,12 @@
     background: color-mix(in srgb, Highlight 30%, transparent) !important;
     outline: 1px solid Highlight;
   }
+  /* The selection over code is a fill on the text itself, so it keeps its own colours and an outline too. */
+  .cm-md-sel {
+    forced-color-adjust: none;
+    background: color-mix(in srgb, Highlight 30%, transparent) !important;
+    outline: 1px solid Highlight;
+  }
   .cm-cursor,
   .cm-dropCursor {
     border-inline-start-color: CanvasText;

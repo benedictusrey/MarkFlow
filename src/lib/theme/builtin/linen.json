@@ -9,7 +9,7 @@
     "--border-subtle": "#ddd0b8",
     "--border-control": "#8d816e",
     "--text-primary": "#3a2e22",
-    "--text-muted": "#6e5f4d",
+    "--text-muted": "#695a49",
     "--accent": "#8a4b1f",
     "--text-on-accent": "#faf4e8",
     "--signal-teal": "#1f7a66",
@@ -25,23 +25,23 @@
     "--shadow-popover": "0 8px 24px rgb(58 46 34 / 0.22)",
     "--shadow-raised": "0 1px 2px rgb(58 46 34 / 0.16), 0 0 0 1px rgb(58 46 34 / 0.05)",
     "--scrim": "rgb(58 46 34 / 0.34)",
-    "--selection": "rgb(138 75 31 / 0.14)"
+    "--selection": "rgb(138 75 31 / 0.16)"
   },
   "syntax": {
     "--md-heading": "#3a2e22",
     "--md-link": "#8a4b1f",
-    "--md-mark": "#6e5f4d",
+    "--md-mark": "#695a49",
     "--md-code-bg": "#f4ecdc",
     "--md-quote-bar": "#ddd0b8",
-    "--syntax-keyword": "#7a4a9e",
-    "--syntax-string": "#2f6c5c",
-    "--syntax-number": "#885901",
-    "--syntax-comment": "#6f604b",
+    "--syntax-keyword": "#764897",
+    "--syntax-string": "#306656",
+    "--syntax-number": "#7e5405",
+    "--syntax-comment": "#695a46",
     "--syntax-function": "#8a4b1f",
-    "--syntax-type": "#206988",
+    "--syntax-type": "#23637e",
     "--syntax-property": "#5a4a8a",
-    "--syntax-punctuation": "#6e5f4d",
-    "--syntax-invalid": "#a83a26"
+    "--syntax-punctuation": "#695a49",
+    "--syntax-invalid": "#a13926"
   },
   "preview": {
     "--prose-link": "#8a4b1f",

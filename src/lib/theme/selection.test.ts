@@ -5,8 +5,8 @@ import { BUILTIN_THEMES } from './builtin';
 import { parseColor } from './contrast';
 
 // Where does CodeMirror draw the selection? Behind the lines. So the opaque background of a code block (and of inline code)
-// hides it: text in code is never measured against the selection, and `contrastChecks` rightly blends the selection over
-// the editor background only. (If the selection layer ever moves above the lines, add the over-md-code-bg pairs.)
+// hides it there, and codeSelection.ts draws the selection again as a fill on the text over code; `contrastChecks`
+// measures text over both blends (over the editor background, and over the code background).
 
 let view: EditorView | undefined;
 afterEach(() => view?.destroy());

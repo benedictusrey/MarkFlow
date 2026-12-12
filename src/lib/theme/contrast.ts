@@ -67,9 +67,13 @@ export interface ContrastCheck {
 const SURFACES = ['--bg-editor', '--bg-chrome', '--bg-panel', '--bg-elevated'] as const;
 const CODE_SURFACES = ['--md-code-bg', '--prose-code-bg', '--bg-panel'] as const;
 
+/** The selection as it renders over a code background: a fill on the text, laid over the opaque code colour. */
+const SELECTION_OVER_CODE = '--selection-over-md-code-bg';
+type PseudoBg = typeof SELECTION_OVER_CODE;
+
 interface Wanted {
   fg: ContrastToken;
-  bg: ContrastToken;
+  bg: ContrastToken | PseudoBg;
   min: number;
   kind: ContrastCheck['kind'];
 }
@@ -81,7 +85,7 @@ export function contrastChecks(def: ThemeDef): ContrastCheck[] {
   const ui = hc ? 4.5 : 3;
   const flat = { ...def.colors, ...def.syntax, ...def.preview } as Record<string, string>;
   const wanted: Wanted[] = [];
-  const add = (fg: ContrastToken, bgs: readonly ContrastToken[], min: number, kind: Wanted['kind']) => bgs.forEach((bg) => wanted.push({ fg, bg, min, kind }));
+  const add = (fg: ContrastToken, bgs: ReadonlyArray<ContrastToken | PseudoBg>, min: number, kind: Wanted['kind']) => bgs.forEach((bg) => wanted.push({ fg, bg, min, kind }));
 
   add('--text-primary', [...SURFACES, '--md-code-bg', '--prose-code-bg'], text, 'text');
   add('--text-muted', [...SURFACES, '--md-code-bg', '--prose-code-bg'], text, 'text');
@@ -97,9 +101,11 @@ export function contrastChecks(def: ThemeDef): ContrastCheck[] {
   add('--text-on-accent', ['--accent'], text, 'text');
   // Signal colours and violet as text, on every surface they appear on.
   for (const k of ['--signal-teal-ink', '--signal-coral-ink', '--signal-amber-ink', '--brand-violet-ink'] as const) add(k, SURFACES, text, 'text');
-  // The text colours on the selection: the selection laid over the editor. (Over a code block it is never seen: CodeMirror
-  // draws the selection layer behind the lines and a code block's background is opaque. selection.test.ts holds that.)
+  // The text colours on the selection: the selection laid over the editor. Over code the layer behind the lines is hidden by
+  // the opaque code background, so the selection is drawn on the text itself (codeSelection.ts): over the code colour.
   for (const k of ['--text-primary', '--text-muted', '--md-link', '--prose-link'] as const) add(k, ['--selection'], text, 'text');
+  for (const k of ['--text-primary', '--text-muted', '--md-link', '--md-mark'] as const) add(k, [SELECTION_OVER_CODE], text, 'text');
+  for (const k of ['keyword', 'string', 'number', 'comment', 'function', 'type', 'property', 'punctuation', 'invalid']) add(`--syntax-${k}` as MdToken, [SELECTION_OVER_CODE], text, 'text');
 
   for (const k of ['--accent', '--signal-teal', '--signal-coral', '--signal-amber', '--brand-violet'] as const) add(k, SURFACES, ui, 'ui');
   // The edge of a control whose only cue is its edge.
@@ -111,11 +117,14 @@ export function contrastChecks(def: ThemeDef): ContrastCheck[] {
   return wanted.map((w) => {
     let ratio = 0;
     let bgValue = flat[w.bg] ?? '';
-    // A selection is laid over the editor: measure the text on that blend.
-    if (w.bg === '--selection') {
-      const sel = parseColor(bgValue);
-      const base = parseColor(flat['--bg-editor'] ?? '');
-      if (sel && base) bgValue = `rgb(${over(sel, base).r} ${over(sel, base).g} ${over(sel, base).b})`;
+    // A selection is laid over what it selects: measure the text on that blend.
+    if (w.bg === '--selection' || w.bg === SELECTION_OVER_CODE) {
+      const sel = parseColor(flat['--selection'] ?? '');
+      const base = parseColor(flat[w.bg === '--selection' ? '--bg-editor' : '--md-code-bg'] ?? '');
+      if (sel && base) {
+        const o = over(sel, base);
+        bgValue = `rgb(${o.r} ${o.g} ${o.b})`;
+      }
     }
     try {
       ratio = contrastRatio(flat[w.fg] ?? '', bgValue);

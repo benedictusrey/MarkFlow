@@ -60,6 +60,12 @@ describe('forced colours', () => {
     expect(declarationsFor('.cm-md-dim')).not.toMatch(/opacity:\s*0?\.[0-3]/);
     expect(declarationsFor('.switch .pill')).toMatch(/background:\s*Highlight/);
   });
+  it('keeps the selection visible inside code, where the layer behind the lines is hidden', () => {
+    const d = declarationsFor('.cm-md-sel');
+    expect(d).toMatch(/outline:\s*1px solid Highlight/);
+    expect(d).toMatch(/forced-color-adjust:\s*none/);
+    expect(d).toMatch(/background:[^;]*Highlight/);
+  });
   it('does not use bare class names that other components share', () => {
     // `.bar` is also the swatch bar of the theme gallery and a docs bar; `.host` the editor's own host; `.pill` and `.seg` are generic.
     for (const sel of ['.bar', '.host', '.pill', '.seg', '.tooltip']) expect(declarationsFor(sel), sel).toBe('');

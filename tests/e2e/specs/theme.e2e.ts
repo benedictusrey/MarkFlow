@@ -28,7 +28,7 @@ describe('themes', () => {
     forgetSettings();
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'markflow-theme-'));
     file = path.join(dir, 'theme.md');
-    fs.writeFileSync(file, '# Heading\n\nSome *words* and `code`.\n');
+    fs.writeFileSync(file, '# Heading\n\nSome *words* and `code`.\n\n```js\nconst answer = 42;\n```\n');
   });
   after(() => {
     forgetSettings();
@@ -78,6 +78,21 @@ describe('themes', () => {
     expect(editorBg).toBe('rgb(250, 244, 232)');
     await pick('hc-dark');
     expect(await browser.execute(() => document.documentElement.dataset.themeKind)).toBe('hc');
+  });
+
+  it('shows the selection inside a code block, on top of its background', async () => {
+    await $('.cm-content[aria-label="Document"]').click();
+    await browser.keys(['Control', 'a']);
+    await browser.releaseActions();
+    await waitForAny('.cm-md-codeblock .cm-md-sel');
+    const seen = await browser.execute(() => {
+      const span = document.querySelector<HTMLElement>('.cm-md-codeblock .cm-md-sel')!;
+      const r = span.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { bg: getComputedStyle(span).backgroundColor, inside: !!top && (span.contains(top) || top.closest('.cm-md-sel') === span) };
+    });
+    expect(seen.bg).not.toBe('rgba(0, 0, 0, 0)');
+    expect(seen.inside).toBe(true);
   });
 
   it('shows the gallery with the theme in force checked, and keeps it after a restart', async () => {

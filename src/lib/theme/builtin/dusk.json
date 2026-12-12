@@ -25,7 +25,7 @@
     "--shadow-popover": "0 8px 24px rgb(0 0 0 / 0.28)",
     "--shadow-raised": "0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 1px rgb(255 255 255 / 0.03)",
     "--scrim": "rgb(4 8 16 / 0.55)",
-    "--selection": "rgb(109 139 255 / 0.28)"
+    "--selection": "rgb(109 139 255 / 0.25)"
   },
   "syntax": {
     "--md-heading": "#e6eaf2",

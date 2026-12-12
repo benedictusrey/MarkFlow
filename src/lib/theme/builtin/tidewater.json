@@ -25,7 +25,7 @@
     "--shadow-popover": "0 8px 24px rgb(0 8 12 / 0.4)",
     "--shadow-raised": "0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 1px rgb(255 255 255 / 0.03)",
     "--scrim": "rgb(0 10 14 / 0.58)",
-    "--selection": "rgb(91 192 222 / 0.22)"
+    "--selection": "rgb(91 192 222 / 0.18)"
   },
   "syntax": {
     "--md-heading": "#e3f1f0",
@@ -36,7 +36,7 @@
     "--syntax-keyword": "#c3a6f5",
     "--syntax-string": "#6fe0c4",
     "--syntax-number": "#f0c46e",
-    "--syntax-comment": "#91b1b2",
+    "--syntax-comment": "#93b2b3",
     "--syntax-function": "#8cc8ff",
     "--syntax-type": "#7fd6e8",
     "--syntax-property": "#b5d3e0",
