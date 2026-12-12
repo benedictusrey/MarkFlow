@@ -46,6 +46,7 @@
   let fallbacks = $state(initial.fallbacks);
   let newKey = $state('');
   let replacing = $state(false);
+  let confirmRemove = $state(false);
 
   let models = $state<ModelInfo[]>([]);
   let busy = $state<'' | 'save' | 'test' | 'fetch'>('');
@@ -55,13 +56,25 @@
   const isNew = $derived(saved.id === '');
   const fixedUrl = $derived(!preset.custom && !preset.local);
   const keyNeeded = $derived(authKind !== 'none');
-  const showKeyInput = $derived(keyNeeded && (!saved.hasKey || replacing));
+  /** The saved key is tied to the address, kind of service and way of sending it; changing one drops it on save. */
+  const originOf = (u: string) => {
+    try {
+      return new URL(u.trim()).origin;
+    } catch {
+      return u.trim();
+    }
+  };
+  const bindingChanged = $derived(
+    !isNew && saved.hasKey && (originOf(baseUrl) !== originOf(saved.baseUrl) || wire !== saved.wire || authKind !== saved.auth.kind || (authKind === 'header' && authHeader.trim().toLowerCase() !== (saved.auth.kind === 'header' ? saved.auth.name.toLowerCase() : ''))),
+  );
+  const showKeyInput = $derived(keyNeeded && (!saved.hasKey || replacing || bindingChanged));
   const showFallbacks = $derived(wire === 'anthropicMessages' && acceptsFallbacks(model.trim()));
 
   const headerMessages = {
     notObject: t('ai.json.notObject'),
     notText: t('ai.json.notText'),
     replaces: (n: string) => t('ai.json.replacesHeader', { name: n }),
+    credential: (n: string) => t('ai.json.credentialHeader', { name: n }),
     invalid: (reason: string) => t('ai.json.invalid', { reason }),
   };
   const bodyMessages = {
@@ -238,10 +251,19 @@
         <div class="inline">
           <span class="saved">{t('ai.key.saved')}</span>
           <button type="button" onclick={() => (replacing = true)}>{t('ai.key.replace')}</button>
-          <button type="button" class="danger" disabled={busy !== ''} onclick={() => void removeKey()}>{t('ai.key.remove')}</button>
+          {#if confirmRemove}
+            <span class="confirm" role="group" aria-label={t('ai.key.removeConfirm', { name: saved.name })}>
+              <span>{t('ai.key.removeConfirm', { name: saved.name })}</span>
+              <button type="button" class="danger" disabled={busy !== ''} onclick={() => { confirmRemove = false; void removeKey(); }}>{t('ai.key.removeYes')}</button>
+              <button type="button" onclick={() => (confirmRemove = false)}>{t('ai.key.removeKeep')}</button>
+            </span>
+          {:else}
+            <button type="button" class="danger" disabled={busy !== ''} onclick={() => (confirmRemove = true)}>{t('ai.key.remove')}</button>
+          {/if}
         </div>
       {/if}
-      {#if replacing && saved.hasKey}
+      {#if bindingChanged}<span class="hint">{t('ai.key.willClear')}</span>{/if}
+      {#if replacing && saved.hasKey && !bindingChanged}
         <button type="button" class="link" onclick={() => { replacing = false; newKey = ''; }}>{t('ai.editor.cancel')}</button>
       {/if}
     </div>
@@ -253,6 +275,7 @@
     <div class="field">
       <label for="{uid}-headers">{t('ai.field.extraHeaders')}</label>
       <textarea id="{uid}-headers" rows="3" spellcheck="false" bind:value={headersText} aria-invalid={!headersCheck.ok} aria-describedby="{uid}-headers-err"></textarea>
+      <span class="hint">{t('ai.field.extraHeadersHint')}</span>
       <span class="error" id="{uid}-headers-err">{#if !headersCheck.ok}{headersCheck.message}{/if}</span>
     </div>
     <div class="field">
@@ -276,7 +299,7 @@
 
   <p class="note" class:bad={note?.tone === 'error'} role={note?.tone === 'error' ? 'alert' : 'status'}>{note?.text ?? ''}</p>
   <div class="result" class:bad={testResult?.tone === 'error'} role={testResult?.tone === 'error' ? 'alert' : 'status'} aria-busy={busy === 'test'}>
-    {#each testResult?.lines ?? [] as line (line)}<p>{line}</p>{/each}
+    {#each testResult?.lines ?? [] as line, i (i)}<p>{line}</p>{/each}
   </div>
 </form>
 
@@ -294,6 +317,12 @@
   .field > label,
   .label {
     color: var(--text-primary);
+  }
+  .confirm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
   }
   .inline {
     display: flex;

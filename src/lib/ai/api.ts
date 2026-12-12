@@ -81,11 +81,13 @@ export function acceptsFallbacks(model: string): boolean {
 /** Request body keys the extra JSON may not set (mirrors `PROTECTED_BODY_KEYS`). */
 export const PROTECTED_BODY_KEYS = ['model', 'messages', 'system', 'stream', 'max_tokens', 'max_completion_tokens'];
 const PROTECTED_HEADERS = ['x-api-key', 'authorization', 'proxy-authorization', 'host', 'content-length'];
+/** Words in a header name that mean it carries a credential (mirrors CREDENTIAL_WORDS in profiles.rs). */
+const CREDENTIAL_WORDS = ['token', 'key', 'secret', 'auth', 'password', 'cookie'];
 
 export type JsonCheck = { ok: true; value: Record<string, unknown> | null } | { ok: false; message: string };
 
 /** Checks the extra-headers box. Empty is fine and means none. */
-export function checkExtraHeaders(text: string, authHeader: string | null, messages: { notObject: string; notText: string; replaces: (name: string) => string; invalid: (reason: string) => string }): { ok: true; value: Record<string, string> } | { ok: false; message: string } {
+export function checkExtraHeaders(text: string, authHeader: string | null, messages: { notObject: string; notText: string; replaces: (name: string) => string; credential: (name: string) => string; invalid: (reason: string) => string }): { ok: true; value: Record<string, string> } | { ok: false; message: string } {
   if (text.trim() === '') return { ok: true, value: {} };
   let v: unknown;
   try {
@@ -98,6 +100,7 @@ export function checkExtraHeaders(text: string, authHeader: string | null, messa
   for (const [k, val] of Object.entries(v)) {
     if (typeof val !== 'string') return { ok: false, message: messages.notText };
     if (blocked.includes(k.toLowerCase())) return { ok: false, message: messages.replaces(k) };
+    if (CREDENTIAL_WORDS.some((w) => k.toLowerCase().includes(w))) return { ok: false, message: messages.credential(k) };
   }
   return { ok: true, value: v as Record<string, string> };
 }

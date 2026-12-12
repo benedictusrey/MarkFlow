@@ -57,6 +57,11 @@ function validateAi(ai: unknown): string | null {
     if (v !== undefined && v !== null && !(typeof v === 'string' && PROFILE_ID.test(v))) return t('prefs.aiProfileId', { key: `ai.${key}` });
   }
   if (a.profiles !== undefined && !Array.isArray(a.profiles)) return t('prefs.aiProfilesList');
+  for (const p of (a.profiles as unknown[] | undefined) ?? []) {
+    const o = p as Record<string, unknown> | null;
+    const ok = o !== null && typeof o === 'object' && typeof o.id === 'string' && PROFILE_ID.test(o.id) && typeof o.name === 'string' && typeof o.baseUrl === 'string' && (o.extraHeaders === undefined || (typeof o.extraHeaders === 'object' && o.extraHeaders !== null && !Array.isArray(o.extraHeaders)));
+    if (!ok) return t('prefs.aiProfileItem');
+  }
   return null;
 }
 

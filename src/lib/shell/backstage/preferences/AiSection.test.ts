@@ -127,8 +127,27 @@ describe('AI providers page', () => {
     expect(screen.getByLabelText('API key')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
+    expect(screen.getByText('Remove the saved key for Work? You will need to paste it again.')).toBeTruthy();
+    expect(calls.of('ai_key_clear')).toEqual([]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(calls.of('ai_key_clear')).toEqual([]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove key' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     await settle();
     expect(calls.of('ai_key_clear')).toEqual([{ profileId: 'a1' }]);
+    expect(screen.getByLabelText('API key')).toBeTruthy();
+  });
+
+  it('warns that changing the address of a custom provider removes its saved key, and asks for it again', async () => {
+    backend({}, [profile({ id: 'c1', name: 'Gw', preset: 'custom', wire: 'openAiChat', baseUrl: 'https://gateway.example.com/v1', model: 'm', fallbacks: false })]);
+    render(AiSection);
+    await settle();
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit Gw' }));
+    expect(screen.queryByLabelText('API key')).toBeNull();
+    await fireEvent.input(screen.getByLabelText('Base URL'), { target: { value: 'https://gateway.example.com/v1/other' } });
+    expect(screen.queryByLabelText('API key')).toBeNull();
+    await fireEvent.input(screen.getByLabelText('Base URL'), { target: { value: 'https://other.example.com/v1' } });
+    expect(screen.getByText(/removes the saved key/)).toBeTruthy();
     expect(screen.getByLabelText('API key')).toBeTruthy();
   });
 
@@ -244,6 +263,10 @@ describe('AI providers page', () => {
     const body = screen.getByLabelText('Extra request body (JSON)');
     await fireEvent.input(body, { target: { value: '{"model": "x"}' } });
     expect(screen.getByText('The request body field model is set by MarkFlow and cannot be changed here.')).toBeTruthy();
+    await fireEvent.input(headers, { target: { value: '{"X-Api-Token": "abc"}' } });
+    expect(screen.getByText('The header X-Api-Token looks like it carries a credential. Put the key in the key field instead.')).toBeTruthy();
+    expect(screen.getByText(/belongs in the key field/)).toBeTruthy();
+    await fireEvent.input(headers, { target: { value: '{"X-Team": "docs"}' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Save provider' }));
     await settle();
     expect(calls.of('ai_profile_save')).toEqual([]);
@@ -337,6 +360,11 @@ describe('settings.json validation of the ai section', () => {
     expect(check({ qualityProfile: 'has space' })).toContain('ai.qualityProfile');
     expect(check({ quickProfile: 'a'.repeat(65) })).toContain('ai.quickProfile');
     expect(check({ profiles: 'x' })).toContain('ai.profiles');
+    const item = { id: 'p1', name: 'A', baseUrl: 'https://a.example.com/v1' };
+    expect(check({ profiles: [item] })).toBeNull();
+    for (const bad of [{ ...item, id: 'has space' }, { ...item, name: 5 }, { ...item, baseUrl: undefined }, { ...item, extraHeaders: [] }, null, 'x']) {
+      expect(check({ profiles: [bad] }), JSON.stringify(bad)).toContain('needs an id');
+    }
     expect(check('nope')).toContain('ai section');
   });
 });

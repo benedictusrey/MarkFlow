@@ -117,7 +117,7 @@
         <li class:current={editing?.id === p.id}>
           <div class="who">
             <span class="name">{p.name}</span>
-            <span class="meta">{presetOf(p.preset).name}{p.model ? ` · ${p.model}` : ''} · {p.auth.kind === 'none' ? t('ai.profile.noKeyNeeded') : p.hasKey ? t('ai.profile.keySaved') : t('ai.profile.noKey')}</span>
+            <span class="meta">{t(p.model ? 'ai.profile.metaModel' : 'ai.profile.metaNoModel', { preset: presetOf(p.preset).name, model: p.model, key: p.auth.kind === 'none' ? t('ai.profile.noKeyNeeded') : p.hasKey ? t('ai.profile.keySaved') : t('ai.profile.noKey') })}</span>
           </div>
           {#if confirming === p.id}
             <span class="confirm" role="group" aria-label={t('ai.profile.deleteConfirm', { name: p.name })}>
@@ -127,8 +127,8 @@
             </span>
           {:else}
             <span class="actions">
-              <button type="button" aria-label="{t('ai.profile.edit')} {p.name}" onclick={() => edit(p)}>{t('ai.profile.edit')}</button>
-              <button type="button" class="danger" aria-label="{t('ai.profile.delete')} {p.name}" onclick={() => (confirming = p.id)}>{t('ai.profile.delete')}</button>
+              <button type="button" aria-label={t('ai.profile.editNamed', { name: p.name })} onclick={() => edit(p)}>{t('ai.profile.edit')}</button>
+              <button type="button" class="danger" aria-label={t('ai.profile.deleteNamed', { name: p.name })} onclick={() => (confirming = p.id)}>{t('ai.profile.delete')}</button>
             </span>
           {/if}
         </li>
