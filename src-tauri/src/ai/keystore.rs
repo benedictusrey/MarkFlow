@@ -63,9 +63,11 @@ impl KeyStore for OsKeyStore {
 }
 
 /// An in-memory store (tests, and nothing else).
+#[cfg(test)]
 #[derive(Default)]
 pub struct MemoryKeyStore(std::sync::Mutex<std::collections::HashMap<String, String>>);
 
+#[cfg(test)]
 impl KeyStore for MemoryKeyStore {
     fn set(&self, key_ref: &str, secret: &str) -> Result<(), AiError> {
         self.0.lock().expect("store lock").insert(key_ref.into(), secret.into());
