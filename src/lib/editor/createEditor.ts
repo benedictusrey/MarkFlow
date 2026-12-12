@@ -6,6 +6,7 @@ import { Annotation, Compartment, EditorState, type Extension } from '@codemirro
 import { drawSelection, EditorView, keymap, lineNumbers, type KeyBinding } from '@codemirror/view';
 import { suggestKeymap } from '../suggest/surfaces';
 import { aiCard } from './aiCard';
+import { ghostText, type GhostEnv } from './ghostText';
 import { completions } from './completions';
 import { diagnostics } from './diagnostics';
 import { alwaysMarks, liveStyle, refreshImages } from './liveStyle';
@@ -36,6 +37,8 @@ export interface EditorOpts {
   debounceFrom?: number;
   /** Maps an image URL from the Markdown to one the webview can load. */
   resolveImage?: (src: string) => string | null;
+  /** What ghost text asks of the rest of the app (tests give their own). */
+  ghostEnv?: GhostEnv;
 }
 
 export type ChangeListener = (text: string, docId: string) => void;
@@ -220,6 +223,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
         diagnostics({ docId: id, largeFile: text.length > (opts.largeFileThreshold ?? LARGE_FILE) }),
         completions({ docId: id, largeFile: text.length > (opts.largeFileThreshold ?? LARGE_FILE) }),
         aiCard(),
+        ghostText({ docId: id, largeFile: text.length > (opts.largeFileThreshold ?? LARGE_FILE), env: opts.ghostEnv }),
       ],
     });
 
