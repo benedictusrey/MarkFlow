@@ -31,6 +31,7 @@
       enabled: cmd.enabled ? cmd.enabled(ctx) : true,
       checked: cmd.checked ? cmd.checked(ctx) : undefined,
       keys: formatKeys(displayKeys(id), ctx.platform),
+      hint: cmd.hint?.(),
       reason: cmd.enabled && !cmd.enabled(ctx) ? (typeof cmd.disabledReason === 'function' ? cmd.disabledReason() : cmd.disabledReason) : undefined,
     };
   }
@@ -59,7 +60,7 @@
       aria-label={text}
       aria-pressed={v.checked === undefined ? undefined : v.checked}
       disabled={!v.enabled}
-      use:tip={{ title: v.reason ? `${v.title} — ${v.reason}` : v.title, keys: v.keys }}
+      use:tip={{ title: [v.title, v.reason, v.hint].filter(Boolean).join(' — '), keys: v.keys }}
       onclick={() => void execute(id)}
     >
       <span class="glyph"><Icon name={v.icon} size={size === 'large' && !simplified ? 24 : 16} /></span>

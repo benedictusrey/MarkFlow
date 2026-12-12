@@ -95,6 +95,12 @@ export async function sendCheck(docId: string): Promise<SendCheck> {
   return known ? 'ok' : 'unreadable';
 }
 
+/** The sidecar of the document on screen could not be read (reactive): its flag is unknown. */
+export const sidecarUnreadable = (docId: string = documents.active.id): boolean => {
+  void neverSendTick.n;
+  return ignores.isUnreadable(docId);
+};
+
 /** Turn "Never send to AI" on or off for the document on screen. */
 export async function setNeverSend(on: boolean): Promise<void> {
   const doc = documents.active;

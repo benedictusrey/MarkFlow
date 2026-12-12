@@ -957,5 +957,6 @@
   "assist.neverSendUnreadable": "Could not check whether this document is set to never send text to AI, so nothing was sent. Try again.",
   "assist.selectionTooLong": "The selection is too long to send. Select less and try again.",
   "assist.card.readOnly": "The editor is read-only right now, so nothing was changed. Unlock it to put the result in.",
-  "assist.err.setup": "This AI provider is not fully set up: its model, address or key is missing or no longer exists. Open AI providers to fix it."
+  "assist.err.setup": "This AI provider is not fully set up: its model, address or key is missing or no longer exists. Open AI providers to fix it.",
+  "assist.neverSendUnreadableHint": "Couldn't read this document's AI setting, so nothing is sent until it can be read."
 }

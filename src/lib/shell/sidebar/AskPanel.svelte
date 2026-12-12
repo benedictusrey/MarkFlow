@@ -85,7 +85,7 @@
     </div>
   {:else if ask.status === 'error' && ask.failure}
     <p class="note error">{failureText(ask.failure)}</p>
-    {#if ask.failure.kind === 'unauthorized'}
+    {#if ask.failure.kind === 'unauthorized' || ask.failure.kind === 'setup' || ask.failure.kind === 'changed'}
       <button type="button" onclick={() => void execute('assist.manageProviders')}>{t('assist.card.openProviders')}</button>
     {/if}
   {:else if blocks.length > 0}

@@ -9,6 +9,8 @@ export interface IgnoreStore {
   ensure(docId: string, path: string | null): Promise<boolean>;
   /** Is the sidecar of `path` known (read, or there is none to read)? */
   isReady(docId: string, path: string | null): boolean;
+  /** The sidecar was tried and could not be read: the flag is unknown, so nothing is sent until a read succeeds. */
+  isUnreadable(docId: string): boolean;
   rules(docId: string): ReadonlySet<string>;
   isIgnored(docId: string, rule: string): boolean;
   /** "Never send to AI" for the document (A8): held in memory for an untitled one, in the sidecar for a saved one. */
@@ -66,6 +68,7 @@ export function createIgnoreStore(): IgnoreStore {
       // Not cached: the next look tries again.
       loading.delete(docId);
       unreadable.add(docId);
+      notify();
       return false;
     }
     loaded.add(docId);
@@ -101,6 +104,7 @@ export function createIgnoreStore(): IgnoreStore {
       return loaded.has(docId);
     },
     isReady: (docId, path) => path === null || loaded.has(docId),
+    isUnreadable: (docId) => unreadable.has(docId),
     rules: (docId) => byDoc.get(docId) ?? NONE,
     isIgnored: (docId, rule) => byDoc.get(docId)?.has(rule) ?? false,
     neverSend: (docId) => never.has(docId),
@@ -127,9 +131,27 @@ export function createIgnoreStore(): IgnoreStore {
       await persist(docId, path);
     },
     async moveTo(docId, path) {
-      if (path === null || ((byDoc.get(docId)?.size ?? 0) === 0 && !never.has(docId))) return;
-      // An untitled document has no file to have read; one whose sidecar failed to read stays unwritten.
-      if (!unreadable.has(docId)) loaded.add(docId);
+      if (path === null) return;
+      // The destination may already have a sidecar (an earlier file of that name): it is read and merged, never overwritten.
+      let stored: { rules: string[]; neverSend?: boolean };
+      try {
+        stored = await suggestIgnoresGet(path);
+      } catch {
+        // Unknown: nothing is written and nothing is sent until it can be read.
+        unreadable.add(docId);
+        loaded.delete(docId);
+        notify();
+        return;
+      }
+      const mine = byDoc.get(docId) ?? new Set<string>();
+      stored.rules.forEach((r) => mine.add(r));
+      byDoc.set(docId, mine);
+      // The restrictive side wins, unless the user chose the flag in this session.
+      if (stored.neverSend === true && !flagSet.has(docId)) never.add(docId);
+      unreadable.delete(docId);
+      loaded.add(docId);
+      notify();
+      if (mine.size === 0 && !never.has(docId)) return;
       await persist(docId, path);
     },
     forget(docId) {

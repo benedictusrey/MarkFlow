@@ -14,6 +14,7 @@ import { backstage } from '../../shell/backstage/backstageState.svelte';
 import { documents } from '../../state/documents.svelte';
 import { defaultSettings, settings, type Settings } from '../../state/settings.svelte';
 import { ui } from '../../state/ui.svelte';
+import { ignores, setDocPathProvider } from '../../suggest/engine.svelte';
 import { showSurface } from '../../suggest/surfaces';
 import { effectiveKeys, findConflicts } from '../keymap';
 import { all, execute, get } from '../registry';
@@ -234,6 +235,20 @@ describe('Assist', () => {
     expect(checked('assist.neverSend')).toBe(true);
     await execute('assist.neverSend');
     expect(checked('assist.neverSend')).toBe(false);
+  });
+  it('the Never send command says when the AI setting could not be read', async () => {
+    mount('some text', 0, 4);
+    const cmd = get('assist.neverSend')!;
+    expect(cmd.hint?.()).toBeUndefined();
+    setDocPathProvider(() => 'C:/docs/bad.md');
+    mockIPC((c) => {
+      if (c === 'suggest_ignores_get') throw new Error('corrupt');
+      return null;
+    });
+    await ignores.ensure(documents.active.id, 'C:/docs/bad.md');
+    expect(cmd.hint?.()).toBe("Couldn't read this document's AI setting, so nothing is sent until it can be read.");
+    setDocPathProvider(() => null);
+    ignores.forget(documents.active.id);
   });
   it('Privacy explains what gets sent, in a dialog', async () => {
     await execute('assist.privacy');

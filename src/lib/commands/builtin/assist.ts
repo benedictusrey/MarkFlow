@@ -2,7 +2,7 @@
 // group. Each action opens a result card under the text (ai/assist.svelte.ts); until a provider is set up it shows the
 // setup card instead. Nothing is sent without a click.
 import { runAction, showSetupCard, type ActionDef } from '../../ai/assist.svelte';
-import { neverSendOn, profileFor, refreshProfiles, setNeverSend } from '../../ai/gate';
+import { neverSendOn, sidecarUnreadable, profileFor, refreshProfiles, setNeverSend } from '../../ai/gate';
 import { editorEditable, editorShown } from '../../editor/active';
 import { t } from '../../i18n/t';
 import { backstage, openBackstage } from '../../shell/backstage/backstageState.svelte';
@@ -84,6 +84,7 @@ export function assistCommands(): Command[] {
       title: t('assist.neverSend'),
       icon: 'eye-off',
       checked: () => neverSendOn(),
+      hint: () => (sidecarUnreadable() ? t('assist.neverSendUnreadableHint') : undefined),
       // A card, a request or ghost text that is up for the document goes with it: that is done where the flag is kept.
       run: () => setNeverSend(!neverSendOn()),
     },

@@ -191,6 +191,47 @@ describe('a sidecar that stays unreadable', () => {
   });
 });
 
+describe('save as onto a path that has a sidecar', () => {
+  const B = 'C:\\n\\b.md';
+  it('keeps the flag that is stored there (the restrictive side wins) and unites the rules', async () => {
+    disk.set(B, ['style.filler']);
+    never.add(B);
+    const store = createIgnoreStore();
+    await store.ignoreRule('d1', null, 'hygiene.trailing-spaces');
+    await store.moveTo('d1', B);
+    expect(store.neverSend('d1')).toBe(true);
+    expect([...store.rules('d1')].sort()).toEqual(['hygiene.trailing-spaces', 'style.filler']);
+    expect(never.has(B)).toBe(true);
+    expect([...(disk.get(B) ?? [])].sort()).toEqual(['hygiene.trailing-spaces', 'style.filler']);
+  });
+
+  it('a flag the user set in this session is the user\'s: turning it off is kept', async () => {
+    never.add(B);
+    const store = createIgnoreStore();
+    await store.setNeverSend('d1', null, true);
+    await store.setNeverSend('d1', null, false);
+    await store.ignoreRule('d1', null, 'style.filler');
+    await store.moveTo('d1', B);
+    expect(store.neverSend('d1')).toBe(false);
+    expect(never.has(B)).toBe(false);
+  });
+
+  it('an unreadable destination is not written, and the document is unreadable until it can be read', async () => {
+    const writes: unknown[] = [];
+    mockIPC((cmd, args) => {
+      if (cmd === 'suggest_ignores_get') throw new Error('corrupt');
+      if (cmd === 'suggest_ignores_set') writes.push(args);
+      return null;
+    });
+    const store = createIgnoreStore();
+    await store.ignoreRule('d1', null, 'style.filler');
+    await store.moveTo('d1', B);
+    expect(writes).toEqual([]);
+    expect(store.isUnreadable('d1')).toBe(true);
+    expect(store.isReady('d1', B)).toBe(false);
+  });
+});
+
 describe('Never send to AI, kept for a document', () => {
   it('is off by default, stays on after a reload through the sidecar, and tells the listeners', async () => {
     const store = createIgnoreStore();

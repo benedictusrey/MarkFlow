@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { neverSendOn, hostOf, revoke, setNeverSend } from '../../ai/gate';
+  import { neverSendOn, hostOf, revoke, setNeverSend, sidecarUnreadable } from '../../ai/gate';
   import { t } from '../../i18n/t';
   import { settings } from '../../state/settings.svelte';
   import DialogShell from '../DialogShell.svelte';
@@ -11,6 +11,12 @@
 
   const origins = $derived(settings.ai.acknowledged);
   const never = $derived(neverSendOn());
+  const unreadable = $derived(sidecarUnreadable() && !never);
+  let box: HTMLInputElement | undefined = $state();
+  // Neither on nor off: the setting is not known.
+  $effect(() => {
+    if (box) box.indeterminate = unreadable;
+  });
 </script>
 
 <DialogShell title={t('assist.privacy')} titleId="privacy-title" oncancel={onclose} onconfirm={onclose}>
@@ -29,9 +35,12 @@
     </ul>
   {/if}
   <label class="never">
-    <input type="checkbox" checked={never} onchange={(e) => void setNeverSend(e.currentTarget.checked)} />
+    <input type="checkbox" bind:this={box} checked={never} onchange={(e) => void setNeverSend(e.currentTarget.checked)} />
     <span>{t('assist.neverSend')}</span>
   </label>
+  {#if unreadable}
+    <p class="none" role="status">{t('assist.neverSendUnreadableHint')}</p>
+  {/if}
   <p class="none">{t('assist.neverSendBody')}</p>
   <div class="buttons">
     <button type="button" data-default onclick={onclose}>{t('dialog.close')}</button>

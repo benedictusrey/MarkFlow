@@ -115,6 +115,18 @@ describe('the Ask panel', () => {
     expect(container.textContent).not.toContain('Part of an ans');
   });
 
+  it('a setup or address problem offers the AI providers button, with no backend words', async () => {
+    await setup();
+    const { container } = render(AskPanel);
+    for (const kind of ['setup', 'changed'] as const) {
+      await askIt('Hi ' + kind);
+      handlers.at(-1)!.onError({ kind, message: 'raw backend words' });
+      await settle();
+      expect(screen.getByRole('button', { name: 'Open AI providers' }), kind).toBeTruthy();
+      expect(container.textContent).not.toContain('raw backend words');
+    }
+  });
+
   it('shows the first-use preview with the exact text, and sends nothing on Cancel', async () => {
     await setup({ acknowledged: [] });
     const { container } = render(AskPanel);

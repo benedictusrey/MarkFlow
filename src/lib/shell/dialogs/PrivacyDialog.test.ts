@@ -2,6 +2,7 @@ import { clearMocks } from '@tauri-apps/api/mocks';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { neverSendOn } from '../../ai/gate';
+import { ignores, setDocPathProvider } from '../../suggest/engine.svelte';
 import { documents } from '../../state/documents.svelte';
 import { defaultSettings, loadSettings, settings } from '../../state/settings.svelte';
 import { mockBackend, settle } from '../backstage/testSupport';
@@ -14,6 +15,8 @@ beforeEach(async () => {
   documents.reset();
 });
 afterEach(() => {
+  setDocPathProvider(() => null);
+  ignores.forget(documents.active.id);
   cleanup();
   clearMocks();
 });
@@ -49,5 +52,18 @@ describe('the privacy dialog', () => {
     await fireEvent.click(box);
     await settle();
     expect(neverSendOn()).toBe(false);
+  });
+
+  it('says so when the AI setting of the document cannot be read, and does not show it as off', async () => {
+    mockBackend({ suggest_ignores_get: () => { throw new Error('corrupt'); } });
+    await loadSettings();
+    setDocPathProvider(() => 'C:/docs/bad.md');
+    await ignores.ensure(documents.active.id, 'C:/docs/bad.md');
+    render(PrivacyDialog, { onclose: () => {} });
+    await settle();
+    expect(screen.getByText("Couldn't read this document's AI setting, so nothing is sent until it can be read.")).toBeTruthy();
+    const box = screen.getByRole('checkbox', { name: 'Never send to AI' }) as HTMLInputElement;
+    expect(box.indeterminate).toBe(true);
+    expect(box.checked).toBe(false);
   });
 });
