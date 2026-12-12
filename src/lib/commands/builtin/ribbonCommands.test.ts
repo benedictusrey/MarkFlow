@@ -14,6 +14,7 @@ import { backstage } from '../../shell/backstage/backstageState.svelte';
 import { documents } from '../../state/documents.svelte';
 import { defaultSettings, settings, type Settings } from '../../state/settings.svelte';
 import { ui } from '../../state/ui.svelte';
+import { showSurface } from '../../suggest/surfaces';
 import { effectiveKeys, findConflicts } from '../keymap';
 import { all, execute, get } from '../registry';
 import { registerAllBuiltins } from '.';
@@ -233,6 +234,15 @@ describe('Assist', () => {
     expect(checked('assist.neverSend')).toBe(true);
     await execute('assist.neverSend');
     expect(checked('assist.neverSend')).toBe(false);
+  });
+  it('turning Never send on takes visible ghost text away', async () => {
+    mount('some text', 0, 4);
+    const dismiss = vi.fn();
+    const off = showSurface({ kind: 'ghost', dismiss });
+    await execute('assist.neverSend');
+    expect(dismiss).toHaveBeenCalled();
+    off();
+    await execute('assist.neverSend');
   });
   it('Privacy explains what gets sent, in a dialog', async () => {
     await execute('assist.privacy');

@@ -2,11 +2,13 @@
 // group. Each action opens a result card under the text (ai/assist.svelte.ts); until a provider is set up it shows the
 // setup card instead. Nothing is sent without a click.
 import { discardCard, runAction, showSetupCard, type ActionDef } from '../../ai/assist.svelte';
+import { stopAsk } from '../../ai/ask.svelte';
 import { neverSendOn, profileFor, refreshProfiles, setNeverSend } from '../../ai/gate';
 import { editorEditable, editorShown } from '../../editor/active';
 import { t } from '../../i18n/t';
 import { backstage, openBackstage } from '../../shell/backstage/backstageState.svelte';
 import { showPanel } from '../../state/sidebar.svelte';
+import { visibleSurface } from '../../suggest/surfaces';
 import { ui } from '../../state/ui.svelte';
 import type { Command } from '../registry';
 import { later, registerAll } from './util';
@@ -87,8 +89,13 @@ export function assistCommands(): Command[] {
       run: async () => {
         const on = !neverSendOn();
         await setNeverSend(on);
-        // A card that is up for this document goes with it: nothing more is asked of the provider.
-        if (on) discardCard(false);
+        // A card or ghost text that is up for this document goes with it: nothing more is asked of the provider.
+        if (on) {
+          discardCard(false);
+          stopAsk();
+          const surface = visibleSurface();
+          if (surface?.kind === 'ghost') surface.dismiss();
+        }
       },
     },
   ];
