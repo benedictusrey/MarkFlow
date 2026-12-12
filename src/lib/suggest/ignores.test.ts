@@ -142,6 +142,55 @@ describe('a sidecar that could not be read', () => {
   });
 });
 
+describe('a sidecar that stays unreadable', () => {
+  const PATH = 'C:\\n\\bad.md';
+  const stuck = (writes: unknown[]) =>
+    mockIPC((cmd, args) => {
+      if (cmd === 'suggest_ignores_get') throw new Error('corrupt');
+      if (cmd === 'suggest_ignores_set') writes.push(args);
+      return null;
+    });
+
+  it('never writes over it: rules and the flag stay in memory only', async () => {
+    const writes: unknown[] = [];
+    stuck(writes);
+    const store = createIgnoreStore();
+    await store.ignoreRule('d1', PATH, 'style.filler');
+    await store.unignoreRule('d1', PATH, 'style.filler');
+    await store.setNeverSend('d1', PATH, true);
+    await store.moveTo('d1', PATH);
+    expect(writes).toEqual([]);
+    expect(store.neverSend('d1')).toBe(true);
+  });
+
+  it('is not ready, so a send check can say it is unreadable', async () => {
+    stuck([]);
+    const store = createIgnoreStore();
+    expect(store.isReady('d1', PATH)).toBe(false);
+    expect(await store.ensure('d1', PATH)).toBe(false);
+  });
+
+  it('what was asked meanwhile is written once the file can be read', async () => {
+    const writes: Array<{ ignores: { rules: string[]; neverSend: boolean } }> = [];
+    let broken = true;
+    mockIPC((cmd, args) => {
+      if (cmd === 'suggest_ignores_get') {
+        if (broken) throw new Error('corrupt');
+        return { rules: ['style.filler'], neverSend: true };
+      }
+      if (cmd === 'suggest_ignores_set') writes.push(args as never);
+      return null;
+    });
+    const store = createIgnoreStore();
+    await store.ignoreRule('d1', PATH, 'hygiene.trailing-spaces');
+    expect(writes).toEqual([]);
+    broken = false;
+    expect(await store.ensure('d1', PATH)).toBe(true);
+    expect(writes.at(-1)!.ignores.rules.sort()).toEqual(['hygiene.trailing-spaces', 'style.filler']);
+    expect(writes.at(-1)!.ignores.neverSend).toBe(true);
+  });
+});
+
 describe('Never send to AI, kept for a document', () => {
   it('is off by default, stays on after a reload through the sidecar, and tells the listeners', async () => {
     const store = createIgnoreStore();

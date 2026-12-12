@@ -415,6 +415,23 @@ describe('Never send is checked when the request goes out', () => {
     ignores.forget(documents.active.id);
   });
 
+  it('a sidecar that never answers fails closed after about 3 seconds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await setup('Alpha beta.', { handlers: { suggest_ignores_get: () => new Promise(() => {}) } });
+      setDocPathProvider(() => 'C:/docs/slow.md');
+      select(0, 5);
+      const p = runAction(IMPROVE);
+      await vi.advanceTimersByTimeAsync(3100);
+      await p;
+      expect(runs).toHaveLength(0);
+      expect(documents.bar?.message).toMatch(/could not check/i);
+    } finally {
+      vi.useRealTimers();
+      ignores.forget(documents.active.id);
+    }
+  });
+
   it('every request carries the document path and the origin it was agreed for', async () => {
     await setup('Alpha beta.', { handlers: { suggest_ignores_get: () => ({ rules: [], neverSend: false }) } });
     setDocPathProvider(() => 'C:/docs/ok.md');

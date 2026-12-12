@@ -94,7 +94,7 @@ describe('a running AI request', () => {
   });
 
   it('names the kinds of failure in plain categories, with the retry time', async () => {
-    const kinds: Array<[string, string]> = [['Unauthorized', 'unauthorized'], ['NoKey', 'unauthorized'], ['RateLimited', 'rateLimited'], ['Timeout', 'timeout'], ['Network', 'network'], ['Http', 'network'], ['Malformed', 'network'], ['Invalid', 'other']];
+    const kinds: Array<[string, string]> = [['Unauthorized', 'unauthorized'], ['NoKey', 'unauthorized'], ['RateLimited', 'rateLimited'], ['Timeout', 'timeout'], ['Network', 'network'], ['Http', 'network'], ['Malformed', 'network'], ['Invalid', 'setup'], ['Whatever', 'other']];
     for (const [kind, expected] of kinds) {
       const { got, handlers } = record();
       startRun('p1', 'improve', payload, handlers, guard);
@@ -145,6 +145,18 @@ describe('what the backend refusing says', () => {
       startRun('p1', 'improve', payload, handlers, guard);
       await flush();
       expect(got.error?.kind).toBe(want);
+    }
+  });
+});
+
+describe('setup problems', () => {
+  it('map to their own kind, never to the backend words', async () => {
+    for (const kind of ['Invalid', 'NotFound', 'Settings', 'Keychain']) {
+      failRun = { kind, message: 'raw backend words' };
+      const { got, handlers } = record();
+      startRun('p1', 'improve', payload, handlers, guard);
+      await flush();
+      expect(got.error?.kind, kind).toBe('setup');
     }
   });
 });

@@ -16,6 +16,8 @@ export function failureText(f: AiFailure): string {
       return t('assist.err.network');
     case 'neverSend':
       return t('assist.neverSendBar');
+    case 'setup':
+      return t('assist.err.setup');
     case 'changed':
       return t('assist.err.changed');
     case 'empty':

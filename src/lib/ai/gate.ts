@@ -82,9 +82,15 @@ export type SendCheck = 'ok' | 'never' | 'unreadable';
  * May text of the document go out? The sidecar is read first (a file opened a moment ago may not have been), and when
  * it cannot be read the answer is no: an unknown flag is never taken to be off.
  */
+export const SIDECAR_TIMEOUT_MS = 3000;
+
 export async function sendCheck(docId: string): Promise<SendCheck> {
   if (ignores.neverSend(docId)) return 'never';
-  const known = await ignores.ensure(docId, pathFor(docId));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // A read that does not come back in time is as good as one that failed.
+  const late = new Promise<boolean>((r) => (timer = setTimeout(() => r(false), SIDECAR_TIMEOUT_MS)));
+  const known = await Promise.race([ignores.ensure(docId, pathFor(docId)), late]);
+  clearTimeout(timer);
   if (ignores.neverSend(docId)) return 'never';
   return known ? 'ok' : 'unreadable';
 }

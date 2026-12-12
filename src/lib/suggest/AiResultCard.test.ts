@@ -85,6 +85,13 @@ describe('the result card', () => {
     await settle();
     expect(screen.getByRole('button', { name: 'Open AI providers' })).toBeTruthy();
     cleanup();
+    cleanup();
+    card.current = model({ status: 'error', text: '', failure: { kind: 'setup', message: 'raw words' } });
+    const { container } = render(AiResultCard);
+    await settle();
+    expect(screen.getByRole('button', { name: 'Open AI providers' })).toBeTruthy();
+    expect(container.textContent).not.toContain('raw words');
+    cleanup();
     card.current = model({ status: 'error', text: '', failure: { kind: 'timeout', message: 'x' } });
     render(AiResultCard);
     await settle();

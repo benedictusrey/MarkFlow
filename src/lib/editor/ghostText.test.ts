@@ -453,4 +453,16 @@ describe('never send and the settings change under it', () => {
     expect(acceptGhost(view)).toBe(false);
     expect(ed.getText()).toBe(PROSE);
   });
+
+  it('does not ask when the editor became read-only while the profiles were read', async () => {
+    let release: () => void = () => {};
+    env.fresh = () => new Promise<void>((r) => (release = r));
+    const view = open(PROSE.slice(0, -1));
+    type(view, '.');
+    await pause();
+    editable = false;
+    release();
+    await settle();
+    expect(runs).toHaveLength(0);
+  });
 });

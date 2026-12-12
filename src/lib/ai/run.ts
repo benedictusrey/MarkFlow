@@ -18,7 +18,7 @@ export interface AiPayload {
   question: string;
 }
 
-export type FailureKind = 'unauthorized' | 'rateLimited' | 'timeout' | 'refused' | 'network' | 'neverSend' | 'changed' | 'empty' | 'ackFailed' | 'other';
+export type FailureKind = 'unauthorized' | 'rateLimited' | 'timeout' | 'refused' | 'network' | 'neverSend' | 'setup' | 'changed' | 'empty' | 'ackFailed' | 'other';
 export interface AiFailure {
   kind: FailureKind;
   message: string;
@@ -58,6 +58,10 @@ const KINDS: Record<string, FailureKind> = {
   Http: 'network',
   Malformed: 'network',
   NeverSend: 'neverSend',
+  Invalid: 'setup',
+  NotFound: 'setup',
+  Settings: 'setup',
+  Keychain: 'setup',
   Unacknowledged: 'changed',
   OriginChanged: 'changed',
 };

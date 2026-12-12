@@ -170,7 +170,9 @@ pub fn ai_run(
     let current = ai_settings(&settings, &ai)?;
     let profile = profiles::get(&current, &profile_id)?;
     check_run(&current.acknowledged, &profile.base_url, &expected_origin, never_send)?;
-    let ep = endpoint(&settings, &ai, &profile_id)?;
+    // Built from the very profile that was checked, not from a second read of the settings.
+    let key = profiles::key_for(ai.keys.as_ref(), &profile)?;
+    let ep = Endpoint::from_profile(&profile, key)?;
     ep.require_model()?;
     let req = AiRequest { system: prompts::system_prompt(action, &payload), user: prompts::user_message(action, &payload), max_tokens: action.max_tokens(), effort: action.effort() };
     let token = CancellationToken::new();

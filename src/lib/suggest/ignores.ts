@@ -31,11 +31,23 @@ export function createIgnoreStore(): IgnoreStore {
   const flagSet = new Set<string>();
   const loading = new Map<string, Promise<boolean>>();
   const loaded = new Set<string>();
+  /** Documents whose sidecar was tried and could not be read. */
+  const unreadable = new Set<string>();
   const listeners = new Set<() => void>();
   const notify = () => [...listeners].forEach((cb) => cb());
 
+  /** Documents with a change that could not be written because their sidecar had not been read. */
+  const dirty = new Set<string>();
+
   async function persist(docId: string, path: string | null): Promise<void> {
     if (path === null) return;
+    // A sidecar that was never read successfully may hold a flag or rules this page does not know: writing would erase them.
+    // The change stays in memory and is written when a later read succeeds.
+    if (!loaded.has(docId)) {
+      dirty.add(docId);
+      return;
+    }
+    dirty.delete(docId);
     try {
       await suggestIgnoresSet(path, { rules: [...(byDoc.get(docId) ?? [])], neverSend: never.has(docId) });
     } catch {
@@ -53,15 +65,18 @@ export function createIgnoreStore(): IgnoreStore {
     } catch {
       // Not cached: the next look tries again.
       loading.delete(docId);
+      unreadable.add(docId);
       return false;
     }
     loaded.add(docId);
+    unreadable.delete(docId);
     const mine = byDoc.get(docId) ?? new Set<string>();
     const before = mine.size;
     stored.forEach((r) => mine.add(r));
     byDoc.set(docId, mine);
     const flagChanged = flag && !flagSet.has(docId) && !never.has(docId);
     if (flagChanged) never.add(docId);
+    if (dirty.has(docId)) await persist(docId, path);
     if (mine.size === before && !flagChanged) return false;
     notify();
     return true;
@@ -113,6 +128,8 @@ export function createIgnoreStore(): IgnoreStore {
     },
     async moveTo(docId, path) {
       if (path === null || ((byDoc.get(docId)?.size ?? 0) === 0 && !never.has(docId))) return;
+      // An untitled document has no file to have read; one whose sidecar failed to read stays unwritten.
+      if (!unreadable.has(docId)) loaded.add(docId);
       await persist(docId, path);
     },
     forget(docId) {
@@ -121,6 +138,8 @@ export function createIgnoreStore(): IgnoreStore {
       flagSet.delete(docId);
       loading.delete(docId);
       loaded.delete(docId);
+      dirty.delete(docId);
+      unreadable.delete(docId);
     },
     subscribe(cb) {
       listeners.add(cb);

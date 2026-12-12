@@ -254,7 +254,7 @@ class GhostPlugin {
     const token = this.token;
     await this.env.fresh(this.opts.docId);
     // Anything typed or moved (or the gate shut) while the profiles were read: not now.
-    if (this.destroyed || token !== this.token || this.composing || view.state.doc !== state.doc || !view.state.selection.eq(state.selection)) return;
+    if (this.destroyed || token !== this.token || this.composing || !this.env.editable() || view.state.doc !== state.doc || !view.state.selection.eq(state.selection)) return;
     const ready = this.env.ready(this.opts.docId);
     if (!ready) return;
     this.asked = { from: ctx.from, ends: ctx.ends };

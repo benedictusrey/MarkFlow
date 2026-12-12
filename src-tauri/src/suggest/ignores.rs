@@ -106,7 +106,8 @@ impl IgnoreStore {
 
 #[tauri::command]
 pub async fn suggest_ignores_get(path: PathBuf, store: tauri::State<'_, IgnoreStore>) -> Result<DocIgnores, String> {
-    Ok(store.get(&path))
+    // A file that is there but cannot be read is an error, not "nothing stored": the page must not take it for a cleared flag.
+    store.try_get(&path)
 }
 
 #[tauri::command]
@@ -117,6 +118,18 @@ pub async fn suggest_ignores_set(path: PathBuf, ignores: DocIgnores, store: taur
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_sidecar_is_an_error_not_empty() {
+        let dir = std::env::temp_dir().join(format!("mf-ig-bad-{}", std::process::id()));
+        let store = IgnoreStore::new(dir.clone());
+        let doc = dir.join("a.md");
+        assert!(store.try_get(&doc).is_ok());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(store.file_for(&doc), b"{broken").unwrap();
+        assert!(store.try_get(&doc).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn rules(v: &[&str]) -> DocIgnores {
         DocIgnores { rules: v.iter().map(|s| s.to_string()).collect(), ..Default::default() }

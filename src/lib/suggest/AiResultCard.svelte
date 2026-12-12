@@ -142,7 +142,7 @@
             <button type="button" class="primary" onclick={() => acceptCard()}>{m.mode === 'insertAt' ? t('assist.card.insert') : t('assist.card.accept')}</button>
           {/if}
         {/if}
-        {#if m.status === 'error' && m.failure?.kind === 'unauthorized'}
+        {#if m.status === 'error' && (m.failure?.kind === 'unauthorized' || m.failure?.kind === 'setup' || m.failure?.kind === 'changed')}
           <button type="button" onclick={() => void execute('assist.manageProviders')}>{t('assist.card.openProviders')}</button>
         {/if}
         {#if m.status === 'done' || m.status === 'error' || m.status === 'stale'}
