@@ -4,16 +4,21 @@ import { createIgnoreStore } from './ignores';
 
 /** A stand-in for the sidecar files: path to the rules stored for it. */
 let disk: Map<string, string[]>;
+/** The documents whose sidecar says "never send to AI". */
+let never: Set<string>;
 let calls: Array<[string, unknown]>;
 beforeEach(() => {
   disk = new Map();
+  never = new Set();
   calls = [];
   mockIPC((cmd, args) => {
     calls.push([cmd, args]);
-    const a = args as { path: string; ignores?: { rules: string[] } };
-    if (cmd === 'suggest_ignores_get') return { rules: disk.get(a.path) ?? [] };
+    const a = args as { path: string; ignores?: { rules: string[]; neverSend?: boolean } };
+    if (cmd === 'suggest_ignores_get') return { rules: disk.get(a.path) ?? [], neverSend: never.has(a.path) };
     if (cmd === 'suggest_ignores_set') {
       disk.set(a.path, a.ignores!.rules);
+      if (a.ignores!.neverSend) never.add(a.path);
+      else never.delete(a.path);
       return a.ignores;
     }
     return null;
@@ -134,5 +139,54 @@ describe('a sidecar that could not be read', () => {
     await store.load('d1', 'C:\\n\\a.md');
     await store.ignoreRule('d1', 'C:\\n\\a.md', 'hygiene.trailing-spaces');
     expect(writes.at(-1)!.sort()).toEqual(['hygiene.trailing-spaces', 'style.filler']);
+  });
+});
+
+describe('Never send to AI, kept for a document', () => {
+  it('is off by default, stays on after a reload through the sidecar, and tells the listeners', async () => {
+    const store = createIgnoreStore();
+    let told = 0;
+    store.subscribe(() => told++);
+    await store.load('d1', 'C:\\n\\a.md');
+    expect(store.neverSend('d1')).toBe(false);
+    await store.setNeverSend('d1', 'C:\\n\\a.md', true);
+    expect(store.neverSend('d1')).toBe(true);
+    expect(told).toBe(1);
+    expect(never.has('C:\\n\\a.md')).toBe(true);
+
+    const reloaded = createIgnoreStore();
+    await reloaded.load('d9', 'C:\\n\\a.md');
+    expect(reloaded.neverSend('d9')).toBe(true);
+    await reloaded.setNeverSend('d9', 'C:\\n\\a.md', false);
+    expect(never.has('C:\\n\\a.md')).toBe(false);
+  });
+
+  it('keeps the rules when the flag changes, and the flag when a rule changes', async () => {
+    const store = createIgnoreStore();
+    await store.ignoreRule('d1', 'C:\\n\\a.md', 'style.filler');
+    await store.setNeverSend('d1', 'C:\\n\\a.md', true);
+    await store.ignoreRule('d1', 'C:\\n\\a.md', 'style.passive');
+    expect(disk.get('C:\\n\\a.md')).toEqual(['style.filler', 'style.passive']);
+    expect(never.has('C:\\n\\a.md')).toBe(true);
+  });
+
+  it('for an untitled document is held in memory only, and Save as carries it to the file', async () => {
+    const store = createIgnoreStore();
+    await store.setNeverSend('u1', null, true);
+    expect(store.neverSend('u1')).toBe(true);
+    expect(calls.filter(([c]) => c === 'suggest_ignores_set')).toHaveLength(0);
+    await store.moveTo('u1', 'C:\\n\\saved.md');
+    expect(never.has('C:\\n\\saved.md')).toBe(true);
+    // A document with nothing set writes nothing.
+    await store.moveTo('u2', 'C:\\n\\other.md');
+    expect(disk.has('C:\\n\\other.md')).toBe(false);
+  });
+
+  it('a flag set before the sidecar was read is not lost to it', async () => {
+    const store = createIgnoreStore();
+    never.add('C:\\n\\a.md');
+    await store.setNeverSend('d1', 'C:\\n\\a.md', false);
+    expect(store.neverSend('d1')).toBe(false);
+    expect(never.has('C:\\n\\a.md')).toBe(false);
   });
 });

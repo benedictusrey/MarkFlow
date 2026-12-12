@@ -295,6 +295,54 @@ pub fn has_invalid(raw: Option<&Value>) -> bool {
     }
 }
 
+/// An origin as the page stores it when the user agrees to send text there: `scheme://host[:port]`, written the
+/// way `Url::origin` writes it (lower case, no path, no credentials).
+pub fn valid_origin(s: &str) -> bool {
+    if s.len() > 255 {
+        return false;
+    }
+    let Ok(u) = url::Url::parse(s) else { return false };
+    matches!(u.scheme(), "http" | "https") && u.host_str().is_some() && u.origin().ascii_serialization() == s
+}
+
+/// At most this many origins are remembered; it only bounds a damaged or hostile file.
+pub const MAX_ORIGINS: usize = 100;
+
+/// The origins of a raw `ai.acknowledged` that are valid, each once, in order.
+pub fn parse_origins(raw: &[Value]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in raw {
+        if let Some(s) = v.as_str() {
+            if valid_origin(s) && !out.iter().any(|o| o == s) && out.len() < MAX_ORIGINS {
+                out.push(s.to_string());
+            }
+        }
+    }
+    out
+}
+
+pub fn lenient_origins<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let raw = Vec::<Value>::deserialize(d)?;
+    Ok(parse_origins(&raw))
+}
+
+/// Is any item of this raw `ai.acknowledged` left out by `parse_origins`?
+pub fn has_invalid_origins(raw: Option<&Value>) -> bool {
+    match raw.and_then(Value::as_array) {
+        Some(items) => parse_origins(items).len() != items.len(),
+        None => false,
+    }
+}
+
+/// A patch that writes `ai.acknowledged`: a list of valid origins.
+pub fn check_origins_patch(items: &Value) -> Result<(), String> {
+    let Some(arr) = items.as_array() else { return Err("ai.acknowledged must be a list".into()) };
+    if parse_origins(arr).len() != arr.len() {
+        return Err("ai.acknowledged holds an address that is not valid (or is listed twice)".into());
+    }
+    Ok(())
+}
+
 /// A patch that writes `ai.profiles`: every item must be a valid profile.
 pub fn check_patch(items: &Value) -> Result<(), String> {
     let Some(arr) = items.as_array() else { return Err("ai.profiles must be a list".into()) };

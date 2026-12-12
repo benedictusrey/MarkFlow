@@ -13,12 +13,17 @@ const MAX_RULE_LEN: usize = 80;
 #[serde(rename_all = "camelCase", default)]
 pub struct DocIgnores {
     pub rules: Vec<String>,
+    /// "Never send to AI": nothing of this document goes to a provider.
+    pub never_send: bool,
 }
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
     path: String,
+    #[serde(default)]
     rules: Vec<String>,
+    #[serde(default, rename = "neverSend")]
+    never_send: bool,
 }
 
 pub struct IgnoreStore {
@@ -66,14 +71,14 @@ impl IgnoreStore {
     pub fn get(&self, path: &Path) -> DocIgnores {
         let Ok(bytes) = std::fs::read(self.file_for(path)) else { return DocIgnores::default() };
         let Ok(stored) = serde_json::from_slice::<Stored>(&bytes) else { return DocIgnores::default() };
-        DocIgnores { rules: clean(&stored.rules) }
+        DocIgnores { rules: clean(&stored.rules), never_send: stored.never_send }
     }
 
     /// Store `ignores` for `path`. An empty list removes the file. Only files under the store's folder are touched.
     pub fn set(&self, path: &Path, ignores: &DocIgnores) -> Result<DocIgnores, String> {
         let rules = clean(&ignores.rules);
         let file = self.file_for(path);
-        if rules.is_empty() {
+        if rules.is_empty() && !ignores.never_send {
             return match std::fs::remove_file(&file) {
                 Ok(()) => Ok(DocIgnores::default()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(DocIgnores::default()),
@@ -81,9 +86,9 @@ impl IgnoreStore {
             };
         }
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        let bytes = serde_json::to_vec(&Stored { path: canonical(path).to_string_lossy().into_owned(), rules: rules.clone() }).map_err(|e| e.to_string())?;
+        let bytes = serde_json::to_vec(&Stored { path: canonical(path).to_string_lossy().into_owned(), rules: rules.clone(), never_send: ignores.never_send }).map_err(|e| e.to_string())?;
         atomic_write(&file, &bytes).map_err(|e| e.to_string())?;
-        Ok(DocIgnores { rules })
+        Ok(DocIgnores { rules, never_send: ignores.never_send })
     }
 }
 
@@ -102,7 +107,7 @@ mod tests {
     use super::*;
 
     fn rules(v: &[&str]) -> DocIgnores {
-        DocIgnores { rules: v.iter().map(|s| s.to_string()).collect() }
+        DocIgnores { rules: v.iter().map(|s| s.to_string()).collect(), ..Default::default() }
     }
 
     #[test]
@@ -163,7 +168,7 @@ mod tests {
         let many: Vec<String> = (0..300).map(|i| format!("r.{i}")).collect();
         let out = s.set(p, &rules(&["ok.rule", "", "has space", "../../x", &long])).unwrap();
         assert_eq!(out.rules, ["ok.rule"]);
-        assert_eq!(s.set(p, &DocIgnores { rules: many }).unwrap().rules.len(), MAX_RULES);
+        assert_eq!(s.set(p, &DocIgnores { rules: many, ..Default::default() }).unwrap().rules.len(), MAX_RULES);
     }
 
     #[test]
@@ -183,6 +188,26 @@ mod tests {
         assert_eq!(names.len(), 1);
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(s.file_for(&doc)).unwrap()).unwrap();
         assert_eq!(v["rules"], serde_json::json!(["hygiene.trailing-spaces", "style.filler"]));
+    }
+
+    #[test]
+    fn never_send_is_kept_in_the_sidecar_with_or_without_rules() {
+        let d = tempfile::tempdir().unwrap();
+        let s = IgnoreStore::new(d.path().join("suggest"));
+        let p = Path::new("C:/n/a.md");
+        assert!(!s.get(p).never_send);
+        let out = s.set(p, &DocIgnores { rules: vec![], never_send: true }).unwrap();
+        assert!(out.never_send && out.rules.is_empty());
+        assert!(s.file_for(p).exists());
+        let fresh = IgnoreStore::new(d.path().join("suggest"));
+        assert!(fresh.get(p).never_send);
+        // Rules written without the flag from an older page keep working: the flag defaults to off.
+        std::fs::write(fresh.file_for(p), r#"{"path":"x","rules":["a.b"]}"#).unwrap();
+        let old = fresh.get(p);
+        assert!(!old.never_send && old.rules == ["a.b"]);
+        // Both off removes the file.
+        s.set(p, &DocIgnores::default()).unwrap();
+        assert!(!s.file_for(p).exists());
     }
 
     #[test]

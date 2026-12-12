@@ -4,7 +4,7 @@ import type { Profile } from '../ai/api';
 
 export type RibbonMode = 'classic' | 'simplified' | 'autoHide';
 export type PreviewFont = 'sans' | 'serif';
-export type SidebarPanel = 'explorer' | 'outline' | 'search' | 'review';
+export type SidebarPanel = 'explorer' | 'outline' | 'search' | 'review' | 'assist';
 export type Intensity = 'off' | 'quiet' | 'helpful';
 
 /** Mirrors the Rust `Settings` schema (src-tauri/src/settings.rs), version 1. */
@@ -41,7 +41,7 @@ export interface Settings {
   /** Shortcuts the user changed: command id to its chords; an empty list means no shortcut. */
   keys: { overrides: Record<string, string[]> };
   /** AI providers. Keys are never here (they are in the system keychain); the profiles are written through the `ai_*` commands. */
-  ai: { quickProfile: string | null; qualityProfile: string | null; profiles: Profile[] };
+  ai: { quickProfile: string | null; qualityProfile: string | null; profiles: Profile[]; /** Origins (`https://host`) the user agreed to send text to, after seeing exactly what goes. */ acknowledged: string[] };
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -56,7 +56,7 @@ export function defaultSettings(): Settings {
     preview: { font: 'sans', remoteImages: true },
     appearance: { mica: true, snapHover: true },
     keys: { overrides: {} },
-    ai: { quickProfile: null, qualityProfile: null, profiles: [] },
+    ai: { quickProfile: null, qualityProfile: null, profiles: [], acknowledged: [] },
   };
 }
 

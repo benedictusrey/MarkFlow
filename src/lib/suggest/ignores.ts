@@ -7,6 +7,9 @@ export interface IgnoreStore {
   load(docId: string, path: string | null): Promise<boolean>;
   rules(docId: string): ReadonlySet<string>;
   isIgnored(docId: string, rule: string): boolean;
+  /** "Never send to AI" for the document (A8): held in memory for an untitled one, in the sidecar for a saved one. */
+  neverSend(docId: string): boolean;
+  setNeverSend(docId: string, path: string | null, on: boolean): Promise<void>;
   ignoreRule(docId: string, path: string | null, rule: string): Promise<void>;
   unignoreRule(docId: string, path: string | null, rule: string): Promise<void>;
   /** The document now lives at `path` (Save As): its rules are written there too. */
@@ -19,6 +22,9 @@ const NONE: ReadonlySet<string> = new Set();
 
 export function createIgnoreStore(): IgnoreStore {
   const byDoc = new Map<string, Set<string>>();
+  const never = new Set<string>();
+  /** Documents whose flag was set by the user: the sidecar, read later, does not overwrite it. */
+  const flagSet = new Set<string>();
   const loading = new Map<string, Promise<boolean>>();
   const listeners = new Set<() => void>();
   const notify = () => [...listeners].forEach((cb) => cb());
@@ -26,7 +32,7 @@ export function createIgnoreStore(): IgnoreStore {
   async function persist(docId: string, path: string | null): Promise<void> {
     if (path === null) return;
     try {
-      await suggestIgnoresSet(path, { rules: [...(byDoc.get(docId) ?? [])] });
+      await suggestIgnoresSet(path, { rules: [...(byDoc.get(docId) ?? [])], neverSend: never.has(docId) });
     } catch {
       // The rule still holds for this session; it is only not remembered for the next one.
     }
@@ -34,8 +40,11 @@ export function createIgnoreStore(): IgnoreStore {
 
   async function read(docId: string, path: string): Promise<boolean> {
     let stored: string[] = [];
+    let flag = false;
     try {
-      stored = (await suggestIgnoresGet(path)).rules;
+      const got = await suggestIgnoresGet(path);
+      stored = got.rules;
+      flag = got.neverSend === true;
     } catch {
       // Not cached: the next look tries again.
       loading.delete(docId);
@@ -45,7 +54,9 @@ export function createIgnoreStore(): IgnoreStore {
     const before = mine.size;
     stored.forEach((r) => mine.add(r));
     byDoc.set(docId, mine);
-    if (mine.size === before) return false;
+    const flagChanged = flag && !flagSet.has(docId) && !never.has(docId);
+    if (flagChanged) never.add(docId);
+    if (mine.size === before && !flagChanged) return false;
     notify();
     return true;
   }
@@ -65,6 +76,15 @@ export function createIgnoreStore(): IgnoreStore {
     load,
     rules: (docId) => byDoc.get(docId) ?? NONE,
     isIgnored: (docId, rule) => byDoc.get(docId)?.has(rule) ?? false,
+    neverSend: (docId) => never.has(docId),
+    async setNeverSend(docId, path, on) {
+      await load(docId, path);
+      flagSet.add(docId);
+      if (on) never.add(docId);
+      else never.delete(docId);
+      notify();
+      await persist(docId, path);
+    },
     async ignoreRule(docId, path, rule) {
       await load(docId, path);
       const mine = byDoc.get(docId) ?? new Set<string>();
@@ -80,11 +100,13 @@ export function createIgnoreStore(): IgnoreStore {
       await persist(docId, path);
     },
     async moveTo(docId, path) {
-      if (path === null || (byDoc.get(docId)?.size ?? 0) === 0) return;
+      if (path === null || ((byDoc.get(docId)?.size ?? 0) === 0 && !never.has(docId))) return;
       await persist(docId, path);
     },
     forget(docId) {
       byDoc.delete(docId);
+      never.delete(docId);
+      flagSet.delete(docId);
       loading.delete(docId);
     },
     subscribe(cb) {

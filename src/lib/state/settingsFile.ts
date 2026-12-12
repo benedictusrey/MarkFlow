@@ -47,6 +47,17 @@ export async function initSettingsFile(): Promise<void> {
 
 const PROFILE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** `scheme://host[:port]`, http or https, written the way a browser writes an origin (no path, no credentials, lower case). */
+export function isOrigin(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length > 255) return false;
+  try {
+    const u = new URL(v);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.origin === v;
+  } catch {
+    return false;
+  }
+}
+
 /** The `ai` section: assignments are a profile id or null, and the profiles are a list. Rust checks the same on load. */
 function validateAi(ai: unknown): string | null {
   if (ai === undefined || ai === null) return null;
@@ -56,6 +67,7 @@ function validateAi(ai: unknown): string | null {
     const v = a[key];
     if (v !== undefined && v !== null && !(typeof v === 'string' && PROFILE_ID.test(v))) return t('prefs.aiProfileId', { key: `ai.${key}` });
   }
+  if (a.acknowledged !== undefined && !(Array.isArray(a.acknowledged) && a.acknowledged.every(isOrigin) && new Set(a.acknowledged).size === a.acknowledged.length)) return t('prefs.aiAcknowledged');
   if (a.profiles !== undefined && !Array.isArray(a.profiles)) return t('prefs.aiProfilesList');
   for (const p of (a.profiles as unknown[] | undefined) ?? []) {
     const o = p as Record<string, unknown> | null;

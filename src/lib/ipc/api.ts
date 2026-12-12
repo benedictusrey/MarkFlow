@@ -257,6 +257,8 @@ export const settingsIssues = () => invoke<string[]>('settings_issues');
 /** Rules ignored in one document, kept in the app data folder (never in the file). */
 export interface DocIgnores {
   rules: string[];
+  /** "Never send to AI" for this document. */
+  neverSend?: boolean;
 }
 export const suggestIgnoresGet = (path: string) => invoke<DocIgnores>('suggest_ignores_get', { path });
 export const suggestIgnoresSet = (path: string, ignores: DocIgnores) => invoke<DocIgnores>('suggest_ignores_set', { path, ignores });

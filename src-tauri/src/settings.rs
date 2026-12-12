@@ -33,6 +33,9 @@ pub struct AiSettings {
     /// Profiles that do not parse, or whose id is not valid, are left out here (and left alone in the file).
     #[serde(deserialize_with = "crate::ai::profiles::lenient_profiles")]
     pub profiles: Vec<Profile>,
+    /// Origins the user agreed to send text to (shown the exact text first). Invalid entries are left out here.
+    #[serde(deserialize_with = "crate::ai::profiles::lenient_origins")]
+    pub acknowledged: Vec<String>,
 }
 
 /// Keyboard shortcuts the user changed: command id to its chords (an empty list means no shortcut).
@@ -102,6 +105,7 @@ pub enum SidebarPanel {
     Outline,
     Search,
     Review,
+    Assist,
 }
 
 impl Default for SidebarSettings {
@@ -369,7 +373,7 @@ pub fn issues(dir: &Path) -> Vec<String> {
     bad::<AppearanceSettings>(&m, "appearance", &mut out);
     bad::<KeySettings>(&m, "keys", &mut out);
     bad::<AiSettings>(&m, "ai", &mut out);
-    if !out.contains(&"ai".to_string()) && crate::ai::profiles::has_invalid(m.pointer("/ai/profiles")) {
+    if !out.contains(&"ai".to_string()) && (crate::ai::profiles::has_invalid(m.pointer("/ai/profiles")) || crate::ai::profiles::has_invalid_origins(m.pointer("/ai/acknowledged"))) {
         out.push("ai".into());
     }
     out
@@ -427,6 +431,9 @@ pub fn raw(dir: &Path) -> Result<Value, SettingsError> {
 pub fn set(dir: &Path, patch: Value) -> Result<Settings, SettingsError> {
     if let Some(items) = patch.pointer("/ai/profiles") {
         crate::ai::profiles::check_patch(items).map_err(SettingsError::State)?;
+    }
+    if let Some(items) = patch.pointer("/ai/acknowledged") {
+        crate::ai::profiles::check_origins_patch(items).map_err(SettingsError::State)?;
     }
     set_trusted(dir, patch)
 }
@@ -717,6 +724,37 @@ mod tests {
         assert_eq!(read(d.path())["ai"]["quickProfile"], "p1");
         let s = set(d.path(), json!({"ai":{"quickProfile":null}})).unwrap();
         assert!(s.ai.quick_profile.is_none() && s.ai.quality_profile.is_some());
+    }
+
+    #[test]
+    fn ai_acknowledged_origins_validate_and_default_to_none() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(load(d.path()).unwrap().ai.acknowledged.is_empty());
+        let s = set(d.path(), json!({"ai":{"acknowledged":["https://api.anthropic.com","http://localhost:11434"]}})).unwrap();
+        assert_eq!(s.ai.acknowledged, ["https://api.anthropic.com", "http://localhost:11434"]);
+        for bad in [json!("x"), json!([5]), json!(["ftp://a.com"]), json!(["https://a.com/v1"]), json!(["https://u:p@a.com"]), json!(["a.com"]), json!([""]), json!(["https://a.com?x=1"]), json!(["HTTPS://A.COM"])] {
+            assert!(set(d.path(), json!({"ai":{"acknowledged":bad.clone()}})).is_err(), "{bad} was accepted");
+        }
+        // The refused writes left the good list in place; an empty list revokes everything.
+        assert_eq!(read(d.path())["ai"]["acknowledged"].as_array().unwrap().len(), 2);
+        assert!(set(d.path(), json!({"ai":{"acknowledged":[]}})).unwrap().ai.acknowledged.is_empty());
+    }
+
+    #[test]
+    fn a_hand_edited_bad_origin_is_named_and_left_out_but_the_rest_loads() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), r#"{"version":1,"ai":{"quickProfile":"p1","acknowledged":["https://a.com","nonsense","https://a.com"]}}"#);
+        assert_eq!(issues(d.path()), ["ai"]);
+        let s = load(d.path()).unwrap();
+        assert_eq!(s.ai.acknowledged, ["https://a.com"]);
+        assert_eq!(s.ai.quick_profile.unwrap().as_str(), "p1");
+    }
+
+    #[test]
+    fn the_assist_sidebar_panel_is_accepted() {
+        let d = tempfile::tempdir().unwrap();
+        let s = set(d.path(), json!({"ui":{"sidebar":{"open":true,"panel":"assist"}}})).unwrap();
+        assert_eq!(s.ui.sidebar.panel, SidebarPanel::Assist);
     }
 
     #[test]

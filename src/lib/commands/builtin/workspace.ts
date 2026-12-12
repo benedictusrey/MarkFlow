@@ -7,7 +7,7 @@ import { closeFolder, refresh, workspace } from '../../state/workspace.svelte';
 import type { Command } from '../registry';
 import { registerAll } from './util';
 
-const shown = (panel: 'explorer' | 'outline' | 'search' | 'review') => () => settings.ui.sidebar.open && settings.ui.sidebar.panel === panel;
+const shown = (panel: 'explorer' | 'outline' | 'search' | 'review' | 'assist') => () => settings.ui.sidebar.open && settings.ui.sidebar.panel === panel;
 const hasFolder = () => workspace.root !== null;
 
 export function workspaceCommands(): Command[] {

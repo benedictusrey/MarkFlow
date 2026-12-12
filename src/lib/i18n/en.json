@@ -821,6 +821,7 @@
   "prefs.ai": "AI providers",
   "prefs.aiInvalid": "The ai section of settings.json must be an object.",
   "prefs.aiProfileId": "{key} must be a profile id (letters, digits, - and _, up to 64) or null.",
+  "prefs.aiAcknowledged": "ai.acknowledged must be a list of addresses such as https://api.anthropic.com, each once. Revoke them in Privacy and data instead.",
   "prefs.aiProfilesList": "ai.profiles must be a list. Add providers on the AI providers page instead.",
   "ai.intro": "Connect a service to power Assist and ghost text. Keys are kept in the system keychain, are sent only to the provider you choose, and are never written to settings or documents.",
   "ai.assign.legend": "Which provider does what",
