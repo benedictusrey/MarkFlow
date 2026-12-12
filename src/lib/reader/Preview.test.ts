@@ -33,6 +33,7 @@ import Preview, { forgetRender } from './Preview.svelte';
 import { documents } from '../state/documents.svelte';
 import { defaultSettings, settings } from '../state/settings.svelte';
 import type { RenderOut } from '../ipc/api';
+import { themeState } from '../theme/sync.svelte';
 
 const out = (html: string, extra: Partial<RenderOut> = {}): RenderOut => ({ html, headings: [], hasMath: false, hasMermaid: false, frontMatter: null, ...extra });
 const body = () => document.querySelector('.mf-prose') as HTMLElement;
@@ -444,5 +445,27 @@ describe('Preview remote images', () => {
     await new Promise((r) => setTimeout(r, 200));
     await settle();
     expect(body().querySelectorAll('.mf-remote-image')).toHaveLength(2);
+  });
+});
+
+describe('Preview and themes', () => {
+  it('draws the diagrams again when the theme changes, from the same source', async () => {
+    h.render.mockResolvedValue(out('<pre data-sourcepos="1:1-3:3"><code class="language-mermaid">graph TD; A--&gt;B</code></pre>', { hasMermaid: true }));
+    render(Preview, { text: 'a', path: null, docId: 'theme' });
+    await vi.waitFor(() => expect(body().querySelector('svg')).not.toBeNull());
+    expect(h.renderMermaid).toHaveBeenCalledTimes(1);
+    themeState.rev++;
+    await vi.waitFor(() => expect(h.renderMermaid).toHaveBeenCalledTimes(2));
+    expect(h.renderMermaid.mock.calls[1]![1]).toBe('graph TD; A-->B');
+    await settle();
+    expect(body().querySelectorAll('svg')).toHaveLength(1);
+  });
+  it('does not wake Mermaid for a document without diagrams', async () => {
+    h.render.mockResolvedValue(out('<p>plain</p>'));
+    render(Preview, { text: 'a', path: null, docId: 'plain' });
+    await vi.waitFor(() => expect(body().textContent).toBe('plain'));
+    themeState.rev++;
+    await settle();
+    expect(h.renderMermaid).not.toHaveBeenCalled();
   });
 });

@@ -54,6 +54,8 @@ async function enhanceMath(root: HTMLElement, current: Current): Promise<void> {
 }
 
 let diagramCount = 0;
+/** The source each drawn diagram came from, so a theme change can draw it again in the new colours. */
+const diagramSource = new WeakMap<HTMLElement, string>();
 
 async function enhanceMermaid(root: HTMLElement, current: Current): Promise<void> {
   const targets = [...root.querySelectorAll<HTMLElement>('pre > code.language-mermaid')].map((c) => c.parentElement!).filter(pending);
@@ -69,11 +71,28 @@ async function enhanceMermaid(root: HTMLElement, current: Current): Promise<void
       if (!current() || !pre.isConnected || contentKey(pre) !== key) continue;
       pre.innerHTML = svg;
       pre.setAttribute('data-mf-kind', 'diagram');
+      diagramSource.set(pre, src);
     } catch {
       if (!current() || !pre.isConnected || contentKey(pre) !== key) continue;
       failed(pre, src, t('preview.diagramError'));
     }
     pre.dataset.mfKey = key;
+  }
+}
+
+/** Draw the diagrams on the page again, from their own source: Mermaid bakes the theme colours into the SVG. */
+export async function redrawDiagrams(root: HTMLElement, current: Current): Promise<void> {
+  const drawn = [...root.querySelectorAll<HTMLElement>('pre[data-mf-kind="diagram"]')].filter((pre) => diagramSource.has(pre));
+  if (!drawn.length) return;
+  const { renderMermaid } = await import('./lazy/mermaid');
+  for (const pre of drawn) {
+    if (!current()) return;
+    try {
+      const svg = await renderMermaid(`mf-diagram-${++diagramCount}`, diagramSource.get(pre)!);
+      if (current() && pre.isConnected) pre.innerHTML = svg;
+    } catch {
+      // The diagram that is showing stays.
+    }
   }
 }
 

@@ -1,1 +1,122 @@
-export {};
+// WCAG 2 contrast, and the list of pairs every theme must get right: text at 4.5:1, UI at 3:1,
+// and a high contrast theme at the stricter levels its name promises.
+import type { ThemeDef, UiToken, MdToken, ProseToken } from './schema';
+
+export interface Rgba {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
+
+/** `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb(r g b / a)` and `rgba(r, g, b, a)`; null for anything else. */
+export function parseColor(input: string): Rgba | null {
+  const s = input.trim().toLowerCase();
+  let m = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(s);
+  if (m) {
+    let h = m[1]!;
+    if (h.length <= 4) h = [...h].map((c) => c + c).join('');
+    const n = (i: number) => parseInt(h.slice(i, i + 2), 16);
+    return { r: n(0), g: n(2), b: n(4), a: h.length === 8 ? Math.round((n(6) / 255) * 100) / 100 : 1 };
+  }
+  m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(s);
+  if (m) {
+    const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    return { r: +m[1]!, g: +m[2]!, b: +m[3]!, a };
+  }
+  return null;
+}
+
+const channel = (v: number) => {
+  const c = v / 255;
+  return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+
+/** WCAG relative luminance, 0 (black) to 1 (white). */
+export const luminance = ({ r, g, b }: Rgba) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+
+/** `top` laid over the opaque `under`. */
+export const over = (top: Rgba, under: Rgba): Rgba => ({
+  r: top.r * top.a + under.r * (1 - top.a),
+  g: top.g * top.a + under.g * (1 - top.a),
+  b: top.b * top.a + under.b * (1 - top.a),
+  a: 1,
+});
+
+/** The WCAG contrast ratio of two colours, 1 to 21. A translucent `a` is taken as laid over `b`. */
+export function contrastRatio(a: string, b: string): number {
+  const pb = parseColor(b);
+  const pa = parseColor(a);
+  if (!pa || !pb) throw new Error(`not a colour: ${!pa ? a : b}`);
+  const la = luminance(pa.a < 1 ? over(pa, pb) : pa);
+  const lb = luminance(pb);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+export type ContrastToken = UiToken | MdToken | ProseToken;
+export interface ContrastCheck {
+  fg: string;
+  bg: string;
+  min: number;
+  ratio: number;
+  ok: boolean;
+  /** What the pair is for. */
+  kind: 'text' | 'ui' | 'rule';
+}
+
+const SURFACES = ['--bg-editor', '--bg-chrome', '--bg-panel', '--bg-elevated'] as const;
+const CODE_SURFACES = ['--md-code-bg', '--prose-code-bg', '--bg-panel'] as const;
+
+interface Wanted {
+  fg: ContrastToken;
+  bg: ContrastToken;
+  min: number;
+  kind: ContrastCheck['kind'];
+}
+
+/** Every pair a theme has to pass. Text is 4.5:1 and UI 3:1; high contrast themes meet 7:1 and 4.5:1. */
+export function contrastChecks(def: ThemeDef): ContrastCheck[] {
+  const hc = def.kind === 'hc';
+  const text = hc ? 7 : 4.5;
+  const ui = hc ? 4.5 : 3;
+  const flat = { ...def.colors, ...def.syntax, ...def.preview } as Record<string, string>;
+  const wanted: Wanted[] = [];
+  const add = (fg: ContrastToken, bgs: readonly ContrastToken[], min: number, kind: Wanted['kind']) => bgs.forEach((bg) => wanted.push({ fg, bg, min, kind }));
+
+  add('--text-primary', [...SURFACES, '--md-code-bg', '--prose-code-bg'], text, 'text');
+  add('--text-muted', SURFACES, text, 'text');
+  add('--md-heading', ['--bg-editor'], text, 'text');
+  add('--md-link', ['--bg-editor', '--md-code-bg'], text, 'text');
+  add('--md-mark', ['--bg-editor', '--md-code-bg'], text, 'text');
+  add('--prose-link', ['--bg-editor', '--prose-code-bg'], text, 'text');
+  for (const k of ['keyword', 'string', 'number', 'comment', 'function', 'type', 'property', 'punctuation', 'invalid'])
+    add(`--syntax-${k}` as MdToken, ['--bg-editor', ...CODE_SURFACES.filter((s) => s !== '--md-code-bg')], text, 'text');
+  add('--close-hover-text', ['--close-hover-bg'], text, 'text');
+  // The text colour on the selection: the selection laid over the editor.
+  add('--text-primary', ['--selection'], text, 'text');
+
+  for (const k of ['--accent', '--signal-teal', '--signal-coral', '--signal-amber', '--brand-violet'] as const) add(k, SURFACES, ui, 'ui');
+  // Rules between things. A quiet divider is allowed to be quiet (A13 fixes Dusk's and Dawn's); a high contrast theme is not.
+  if (hc) add('--border-subtle', ['--bg-editor', '--bg-chrome', '--bg-panel', '--bg-elevated'], ui, 'rule');
+  if (hc) for (const k of ['--md-quote-bar', '--prose-quote-bar', '--prose-table-rule'] as const) add(k, ['--bg-editor'], ui, 'rule');
+
+  return wanted.map((w) => {
+    let ratio = 0;
+    let bgValue = flat[w.bg] ?? '';
+    // A selection is laid over the editor: measure the text on that blend.
+    if (w.bg === '--selection') {
+      const sel = parseColor(bgValue);
+      const base = parseColor(flat['--bg-editor'] ?? '');
+      if (sel && base) bgValue = `rgb(${over(sel, base).r} ${over(sel, base).g} ${over(sel, base).b})`;
+    }
+    try {
+      ratio = contrastRatio(flat[w.fg] ?? '', bgValue);
+    } catch {
+      ratio = 0;
+    }
+    return { fg: w.fg.replace(/^--/, ''), bg: w.bg.replace(/^--/, ''), min: w.min, ratio, ok: ratio >= w.min, kind: w.kind };
+  });
+}
+
+/** The checks with their results; a theme passes when every one is `ok`. */
+export const themeContrast = contrastChecks;

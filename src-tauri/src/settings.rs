@@ -59,6 +59,10 @@ pub struct AppearanceSettings {
 pub struct ThemeSettings {
     pub id: String,
     pub follow_system: bool,
+    /// The theme used while following the system and the system is dark.
+    pub dark: String,
+    /// The theme used while following the system and the system is light.
+    pub light: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -246,7 +250,7 @@ impl Default for AppearanceSettings {
 }
 impl Default for ThemeSettings {
     fn default() -> Self {
-        Self { id: "dusk".into(), follow_system: true }
+        Self { id: "dusk".into(), follow_system: true, dark: "dusk".into(), light: "dawn".into() }
     }
 }
 impl Default for EditorSettings {
@@ -617,6 +621,19 @@ mod tests {
         assert_eq!(load(d.path()).unwrap().preview.font, PreviewFont::Sans);
         assert_eq!(set(d.path(), json!({"preview":{"font":"serif"}})).unwrap().preview.font, PreviewFont::Serif);
         assert!(set(d.path(), json!({"preview":{"font":"comic"}})).is_err());
+    }
+
+    #[test]
+    fn theme_pair_is_additive_and_defaults_to_dusk_and_dawn() {
+        let d = tempfile::tempdir().unwrap();
+        // A file from before the pair existed gets it from the defaults, and keeps what it had.
+        write(d.path(), r#"{"version":1,"theme":{"id":"dawn","followSystem":false}}"#);
+        let s = load(d.path()).unwrap();
+        assert_eq!((s.theme.id.as_str(), s.theme.follow_system), ("dawn", false));
+        assert_eq!((s.theme.dark.as_str(), s.theme.light.as_str()), ("dusk", "dawn"));
+        let s = set(d.path(), json!({"theme":{"dark":"graphite","light":"linen"}})).unwrap();
+        assert_eq!((s.theme.id.as_str(), s.theme.dark.as_str(), s.theme.light.as_str()), ("dawn", "graphite", "linen"));
+        assert!(set(d.path(), json!({"theme":{"dark":3}})).is_err());
     }
 
     #[test]

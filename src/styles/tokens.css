@@ -1,7 +1,9 @@
 /* Design tokens. The only place literal colours and font families may appear. */
 
-:root,
-[data-theme='dusk'] {
+/* Dusk, the default theme, is the fallback: first paint is right before any script runs. src/lib/theme/builtin/dusk.json
+   holds the same values (a test keeps them equal). Every other theme is a JSON file that applyTheme writes over
+   these, as one <style id="mf-theme"> after this sheet. */
+:root {
   color-scheme: dark;
 
   --bg-editor: #121826;
@@ -17,17 +19,23 @@
   --signal-amber: #e8b45c;
   --brand-violet: #9b6bde;
 
-  /* Window close button: coral, with the text colour that reads on it (the dark ink in Dusk). */
-  --close-hover-bg: var(--signal-coral);
-  --close-hover-text: var(--bg-chrome);
-  --close-press-bg: color-mix(in srgb, var(--signal-coral) 78%, var(--bg-chrome));
+  /* Window close button: coral, with the text colour that reads on it. */
+  --close-hover-bg: #f08a7e;
+  --close-hover-text: #0e1320;
 
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
   --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 1px rgb(255 255 255 / 0.03);
   --scrim: rgb(4 8 16 / 0.55);
   --selection: rgb(109 139 255 / 0.32);
 
-  /* Code in the preview (Lezer highlight classes) */
+  /* The live styled Markdown in the editor */
+  --md-heading: #e6eaf2;
+  --md-link: #6d8bff;
+  --md-mark: #9aa4b8;
+  --md-code-bg: #161d2d;
+  --md-quote-bar: #263048;
+
+  /* Code (Lezer highlight classes) */
   --syntax-keyword: #b794f0;
   --syntax-string: #5fd3c0;
   --syntax-number: #e8b45c;
@@ -37,45 +45,18 @@
   --syntax-property: #aebcf0;
   --syntax-punctuation: #9aa4b8;
   --syntax-invalid: #f08a7e;
-}
 
-[data-theme='dawn'] {
-  color-scheme: light;
-
-  --bg-editor: #ffffff;
-  --bg-chrome: #f3f5f9;
-  --bg-panel: #f7f8fb;
-  --bg-elevated: #ffffff;
-  --border-subtle: #e2e6ee;
-  --text-primary: #1a2133;
-  --text-muted: #5b6578;
-  --accent: #3a5bd9;
-  --signal-teal: #0f8577;
-  --signal-coral: #c04a3a;
-  --signal-amber: #9a6400;
-  --brand-violet: #7a4fc4;
-
-  --close-hover-bg: var(--signal-coral);
-  --close-hover-text: var(--bg-editor);
-  --close-press-bg: color-mix(in srgb, var(--signal-coral) 78%, var(--bg-editor));
-
-  --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
-  --shadow-raised: 0 1px 2px rgb(16 24 40 / 0.16), 0 0 0 1px rgb(16 24 40 / 0.04);
-  --scrim: rgb(16 24 40 / 0.32);
-  --selection: rgb(58 91 217 / 0.24);
-
-  --syntax-keyword: #7a4fc4;
-  --syntax-string: #0f7a6d;
-  --syntax-number: #9a6400;
-  --syntax-comment: #6b7588;
-  --syntax-function: #3a5bd9;
-  --syntax-type: #1d6fa5;
-  --syntax-property: #3f4f86;
-  --syntax-punctuation: #5b6578;
-  --syntax-invalid: #c04a3a;
+  /* The reading surface */
+  --prose-link: #6d8bff;
+  --prose-quote-bar: #263048;
+  --prose-code-bg: #161d2d;
+  --prose-table-rule: #263048;
 }
 
 :root {
+  /* Derived from the close button's own tokens, so every theme gets a pressed colour that matches. */
+  --close-press-bg: color-mix(in srgb, var(--close-hover-bg) 78%, var(--close-hover-text));
+
   /* Title bar and ribbon over the Mica backdrop: the chrome colour, let through a little. */
   --chrome-translucent: color-mix(in srgb, var(--bg-chrome) 72%, transparent);
 

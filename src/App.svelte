@@ -33,9 +33,10 @@
   import { loadSettings, settings } from './lib/state/settings.svelte';
   import { initSettingsFile, reloadAfterSave, validateSettingsWrite } from './lib/state/settingsFile';
   import { ui } from './lib/state/ui.svelte';
+  import { startThemeSync } from './lib/theme/sync.svelte';
 
   onMount(() => {
-    const offs = [registerAllBuiltins(), registerBuiltinSources(), registerRibbonGalleries(), bindKeys(window), startAssist()];
+    const offs = [registerAllBuiltins(), registerBuiltinSources(), registerRibbonGalleries(), bindKeys(window), startAssist(), startThemeSync()];
     documents.beforeSave = refreshGenerated;
     documents.afterSave = (doc) => void reloadAfterSave(doc);
     documents.afterSaveAs = (doc) => void ignores.moveTo(doc.id, doc.path);

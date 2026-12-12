@@ -10,6 +10,7 @@
   import HeadingsPopup from './popups/HeadingsPopup.svelte';
   import LanguagePopup from './popups/LanguagePopup.svelte';
   import SymbolsPopup from './popups/SymbolsPopup.svelte';
+  import ThemesPopup from './popups/ThemesPopup.svelte';
   import TableGridPicker from './ribbon/TableGridPicker.svelte';
 
   const BUTTON: Record<Popup['kind'], (p: Popup) => string> = {
@@ -18,6 +19,7 @@
     headings: () => 'insert.linkToHeading',
     symbols: () => 'insert.symbol',
     emoji: () => 'insert.emoji',
+    themes: () => 'view.themes',
   };
   const LABEL: Record<Popup['kind'], string> = {
     table: 'insert.table',
@@ -25,6 +27,7 @@
     headings: 'insert.linkToHeading',
     symbols: 'insert.symbol',
     emoji: 'insert.emoji',
+    themes: 'view.themes',
   };
 
   const popup = $derived(ui.popup);
@@ -70,6 +73,8 @@
           <SymbolsPopup done={() => close(false)} />
         {:else if popup?.kind === 'emoji'}
           <EmojiPopup done={() => close(false)} />
+        {:else if popup?.kind === 'themes'}
+          <ThemesPopup done={() => close(false)} />
         {:else if popup?.kind === 'headings'}
           <HeadingsPopup done={() => close(false)} />
         {:else}

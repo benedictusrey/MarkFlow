@@ -2,7 +2,7 @@ import { t } from '../../i18n/t';
 import { toggleRibbonCollapse } from '../../shell/ribbon/mode';
 import { toggleFullscreen } from '../../ipc/api';
 import { settings, update } from '../../state/settings.svelte';
-import { toggleMode, ui } from '../../state/ui.svelte';
+import { openPopup, toggleMode, ui } from '../../state/ui.svelte';
 import { register, type Command } from '../registry';
 
 export const ZOOM_MIN = 10;
@@ -100,12 +100,12 @@ export function viewCommands(): Command[] {
       run: () => zoomTo(settings.editor.fontSize - ZOOM_STEP),
     },
     { id: 'view.zoomReset', title: t('view.zoomReset'), icon: 'rotate-ccw', keys: ['Mod-Alt-0'], run: () => zoomTo(ZOOM_DEFAULT) },
+    { id: 'view.themes', title: t('view.themes'), icon: 'palette', run: () => openPopup('themes') },
     {
       id: 'view.followSystem',
       title: t('view.followSystem'),
       icon: 'sun-moon',
       checked: () => settings.theme.followSystem,
-      // The setting is kept now; the theme itself switches with the theme task.
       run: () => update({ theme: { followSystem: !settings.theme.followSystem } }),
     },
   ];

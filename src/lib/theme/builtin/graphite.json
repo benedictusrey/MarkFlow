@@ -1,0 +1,46 @@
+{
+  "name": "Graphite",
+  "kind": "dark",
+  "colors": {
+    "--bg-editor": "#1f2022",
+    "--bg-chrome": "#151617",
+    "--bg-panel": "#26272a",
+    "--bg-elevated": "#2d2e32",
+    "--border-subtle": "#3a3b40",
+    "--text-primary": "#e4e5e7",
+    "--text-muted": "#a0a3aa",
+    "--accent": "#7fb0ff",
+    "--signal-teal": "#5cc8b5",
+    "--signal-coral": "#f28b82",
+    "--signal-amber": "#e6b45a",
+    "--brand-violet": "#b48ef0",
+    "--close-hover-bg": "#f28b82",
+    "--close-hover-text": "#151617",
+    "--shadow-popover": "0 8px 24px rgb(0 0 0 / 0.4)",
+    "--shadow-raised": "0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 1px rgb(255 255 255 / 0.03)",
+    "--scrim": "rgb(0 0 0 / 0.55)",
+    "--selection": "rgb(127 176 255 / 0.3)"
+  },
+  "syntax": {
+    "--md-heading": "#e4e5e7",
+    "--md-link": "#7fb0ff",
+    "--md-mark": "#a0a3aa",
+    "--md-code-bg": "#26272a",
+    "--md-quote-bar": "#3a3b40",
+    "--syntax-keyword": "#c9a0ff",
+    "--syntax-string": "#7fd9c6",
+    "--syntax-number": "#f0c070",
+    "--syntax-comment": "#9a9da5",
+    "--syntax-function": "#9cc0ff",
+    "--syntax-type": "#8fd0ff",
+    "--syntax-property": "#b8c4e8",
+    "--syntax-punctuation": "#a8abb3",
+    "--syntax-invalid": "#ff9a8f"
+  },
+  "preview": {
+    "--prose-link": "#7fb0ff",
+    "--prose-quote-bar": "#3a3b40",
+    "--prose-code-bg": "#26272a",
+    "--prose-table-rule": "#3a3b40"
+  }
+}

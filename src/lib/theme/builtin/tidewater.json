@@ -1,0 +1,46 @@
+{
+  "name": "Tidewater",
+  "kind": "dark",
+  "colors": {
+    "--bg-editor": "#0f2227",
+    "--bg-chrome": "#0a1a1e",
+    "--bg-panel": "#132b31",
+    "--bg-elevated": "#18343b",
+    "--border-subtle": "#24484f",
+    "--text-primary": "#e3f1f0",
+    "--text-muted": "#93b3b3",
+    "--accent": "#5bc0de",
+    "--signal-teal": "#4fd1a8",
+    "--signal-coral": "#f28d7c",
+    "--signal-amber": "#e8b85c",
+    "--brand-violet": "#a98be8",
+    "--close-hover-bg": "#f28d7c",
+    "--close-hover-text": "#0a1a1e",
+    "--shadow-popover": "0 8px 24px rgb(0 8 12 / 0.4)",
+    "--shadow-raised": "0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 1px rgb(255 255 255 / 0.03)",
+    "--scrim": "rgb(0 10 14 / 0.58)",
+    "--selection": "rgb(91 192 222 / 0.3)"
+  },
+  "syntax": {
+    "--md-heading": "#e3f1f0",
+    "--md-link": "#5bc0de",
+    "--md-mark": "#93b3b3",
+    "--md-code-bg": "#132b31",
+    "--md-quote-bar": "#24484f",
+    "--syntax-keyword": "#c3a6f5",
+    "--syntax-string": "#6fe0c4",
+    "--syntax-number": "#f0c46e",
+    "--syntax-comment": "#86a8aa",
+    "--syntax-function": "#8cc8ff",
+    "--syntax-type": "#7fd6e8",
+    "--syntax-property": "#b5d3e0",
+    "--syntax-punctuation": "#98b8b8",
+    "--syntax-invalid": "#ff9c8e"
+  },
+  "preview": {
+    "--prose-link": "#5bc0de",
+    "--prose-quote-bar": "#24484f",
+    "--prose-code-bg": "#132b31",
+    "--prose-table-rule": "#24484f"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "Linen",
+  "kind": "light",
+  "colors": {
+    "--bg-editor": "#faf4e8",
+    "--bg-chrome": "#efe6d3",
+    "--bg-panel": "#f4ecdc",
+    "--bg-elevated": "#fffbf2",
+    "--border-subtle": "#ddd0b8",
+    "--text-primary": "#3a2e22",
+    "--text-muted": "#6e5f4d",
+    "--accent": "#8a4b1f",
+    "--signal-teal": "#1f7a66",
+    "--signal-coral": "#b0452f",
+    "--signal-amber": "#8a5a00",
+    "--brand-violet": "#7a4fa0",
+    "--close-hover-bg": "#b0452f",
+    "--close-hover-text": "#fffbf2",
+    "--shadow-popover": "0 8px 24px rgb(58 46 34 / 0.22)",
+    "--shadow-raised": "0 1px 2px rgb(58 46 34 / 0.16), 0 0 0 1px rgb(58 46 34 / 0.05)",
+    "--scrim": "rgb(58 46 34 / 0.34)",
+    "--selection": "rgb(138 75 31 / 0.22)"
+  },
+  "syntax": {
+    "--md-heading": "#3a2e22",
+    "--md-link": "#8a4b1f",
+    "--md-mark": "#6e5f4d",
+    "--md-code-bg": "#f4ecdc",
+    "--md-quote-bar": "#ddd0b8",
+    "--syntax-keyword": "#7a4a9e",
+    "--syntax-string": "#2f6f5e",
+    "--syntax-number": "#8a5a00",
+    "--syntax-comment": "#75664f",
+    "--syntax-function": "#8a4b1f",
+    "--syntax-type": "#1f6a8a",
+    "--syntax-property": "#5a4a8a",
+    "--syntax-punctuation": "#6e5f4d",
+    "--syntax-invalid": "#a83a26"
+  },
+  "preview": {
+    "--prose-link": "#8a4b1f",
+    "--prose-quote-bar": "#ddd0b8",
+    "--prose-code-bg": "#f4ecdc",
+    "--prose-table-rule": "#ddd0b8"
+  }
+}

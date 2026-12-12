@@ -10,7 +10,7 @@ export type Intensity = 'off' | 'quiet' | 'helpful';
 /** Mirrors the Rust `Settings` schema (src-tauri/src/settings.rs), version 1. */
 export interface Settings {
   version: number;
-  theme: { id: string; followSystem: boolean };
+  theme: { id: string; followSystem: boolean; /** The theme used while the system is dark and following it. */ dark: string; /** The theme used while the system is light and following it. */ light: string };
   editor: {
     fontSize: number;
     lineHeight: number;
@@ -49,7 +49,7 @@ export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartia
 export function defaultSettings(): Settings {
   return {
     version: 1,
-    theme: { id: 'dusk', followSystem: true },
+    theme: { id: 'dusk', followSystem: true, dark: 'dusk', light: 'dawn' },
     editor: { fontSize: 16, lineHeight: 1.65, readableWidth: true, wordWrap: true, lineNumbers: false, syntaxMarks: false, focusMode: false, typewriter: false },
     ui: { ribbonMode: 'classic', qat: ['file.save', 'edit.undo', 'edit.redo'], hintsSeen: [], sidebar: { open: false, panel: 'explorer' }, recentCommands: [] },
     suggestions: { intensity: 'quiet', spelling: true, disabledRules: [], kinds: { spelling: true, style: true, hygiene: true, completions: true, ai: true }, spellingLanguage: 'auto' },

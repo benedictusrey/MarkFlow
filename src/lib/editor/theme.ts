@@ -36,7 +36,7 @@ export const editorTheme = EditorView.theme({
   '.cm-activeLineGutter': { backgroundColor: 'transparent' },
 
   // Live styling
-  '.cm-md-h1, .cm-md-h2, .cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6': { fontWeight: 'var(--heading-weight)', lineHeight: '1.3' },
+  '.cm-md-h1, .cm-md-h2, .cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6': { fontWeight: 'var(--heading-weight)', lineHeight: '1.3', color: 'var(--md-heading)' },
   '.cm-md-h1': { fontSize: 'var(--heading-1)', paddingTop: '0.4em' },
   '.cm-md-h2': { fontSize: 'var(--heading-2)', paddingTop: '0.35em' },
   '.cm-md-h3': { fontSize: 'var(--heading-3)', paddingTop: '0.3em' },
@@ -48,20 +48,20 @@ export const editorTheme = EditorView.theme({
   '.cm-md-strike': { textDecoration: 'line-through', color: 'var(--text-muted)' },
   '.cm-md-code': {
     ...code,
-    backgroundColor: 'var(--bg-panel)',
+    backgroundColor: 'var(--md-code-bg)',
     borderRadius: 'var(--radius-control)',
     paddingInline: '0.2em',
   },
-  '.cm-md-link': { color: 'var(--accent)', textDecoration: 'underline', textUnderlineOffset: '0.15em' },
-  '.cm-md-mark': { ...code, color: 'var(--text-muted)', fontWeight: '400', fontStyle: 'normal', textDecoration: 'none' },
+  '.cm-md-link': { color: 'var(--md-link)', textDecoration: 'underline', textUnderlineOffset: '0.15em' },
+  '.cm-md-mark': { ...code, color: 'var(--md-mark)', fontWeight: '400', fontStyle: 'normal', textDecoration: 'none' },
   // Marks inside something already in the code face must not shrink twice (column alignment depends on it).
   '.cm-md-table-row .cm-md-mark, .cm-md-codeblock .cm-md-mark, .cm-md-code .cm-md-mark': { fontSize: '1em' },
   '.cm-md-quote': {
-    borderInlineStart: '2px solid var(--border-subtle)',
+    borderInlineStart: '2px solid var(--md-quote-bar)',
     paddingInlineStart: 'var(--space-5)',
     color: 'var(--text-muted)',
   },
-  '.cm-md-codeblock': { ...code, backgroundColor: 'var(--bg-panel)', paddingInline: 'var(--space-4)' },
+  '.cm-md-codeblock': { ...code, backgroundColor: 'var(--md-code-bg)', paddingInline: 'var(--space-4)' },
   '.cm-md-hr': {
     backgroundImage: 'linear-gradient(var(--border-subtle), var(--border-subtle))',
     backgroundSize: '100% 1px',

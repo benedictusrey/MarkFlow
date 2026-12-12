@@ -26,7 +26,8 @@
   import { openExternal, renderMarkdown } from '../ipc/api';
   import { documents } from '../state/documents.svelte';
   import { settings } from '../state/settings.svelte';
-  import { enhance } from './enhance';
+  import { themeState } from '../theme/sync.svelte';
+  import { enhance, redrawDiagrams } from './enhance';
   import { routeLink } from './links';
   import { patchPreview } from './patch';
   import { loadedImage, prepareHtml, remoteImageFor } from './prepare';
@@ -126,6 +127,15 @@
       clearTimeout(timer);
       seq++;
     };
+  });
+
+  // Diagrams carry the colours they were drawn in, so a new theme draws them again. Nothing else on the page needs it.
+  let seenTheme = themeState.rev;
+  $effect(() => {
+    const rev = themeState.rev;
+    if (rev === seenTheme) return;
+    seenTheme = rev;
+    untrack(() => void redrawDiagrams(body, () => alive));
   });
 
   onDestroy(() => {

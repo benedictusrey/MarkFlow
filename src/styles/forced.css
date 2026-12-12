@@ -1,0 +1,124 @@
+/* Windows forced colours (High contrast in Settings): the system's own palette replaces ours. Custom backgrounds,
+   shadows and decorative colours go; borders and focus rings stay, because they are all that is left to tell things apart.
+   Only system colour keywords here, never a literal colour. */
+@media (forced-colors: active) {
+  /* :root:root is more specific than the theme's own :root rule, whichever sheet comes last. */
+  :root:root {
+    --bg-editor: Canvas;
+    --bg-chrome: Canvas;
+    --bg-panel: Canvas;
+    --bg-elevated: Canvas;
+    --border-subtle: CanvasText;
+    --text-primary: CanvasText;
+    --text-muted: GrayText;
+    --accent: Highlight;
+    --signal-teal: CanvasText;
+    --signal-coral: CanvasText;
+    --signal-amber: CanvasText;
+    --brand-violet: CanvasText;
+    --close-hover-bg: Highlight;
+    --close-hover-text: HighlightText;
+    --shadow-popover: none;
+    --shadow-raised: none;
+    --scrim: color-mix(in srgb, Canvas 70%, transparent);
+    --selection: Highlight;
+    --md-heading: CanvasText;
+    --md-link: LinkText;
+    --md-mark: GrayText;
+    --md-code-bg: Canvas;
+    --md-quote-bar: CanvasText;
+    --syntax-keyword: CanvasText;
+    --syntax-string: CanvasText;
+    --syntax-number: CanvasText;
+    --syntax-comment: GrayText;
+    --syntax-function: CanvasText;
+    --syntax-type: CanvasText;
+    --syntax-property: CanvasText;
+    --syntax-punctuation: CanvasText;
+    --syntax-invalid: CanvasText;
+    --prose-link: LinkText;
+    --prose-quote-bar: CanvasText;
+    --prose-code-bg: Canvas;
+    --prose-table-rule: CanvasText;
+    --chrome-translucent: Canvas;
+  }
+
+  html[data-mica='on'],
+  html[data-mica='on'] body {
+    background: Canvas;
+  }
+
+  /* Chrome, editor, preview and the things that float over them: one flat surface each. */
+  .titlebar,
+  .ribbon,
+  .status,
+  .cm-editor,
+  .cm-gutters,
+  .cm-panels,
+  .mf-preview,
+  .mf-prose,
+  .popover,
+  .dialog,
+  .backdrop {
+    background-color: Canvas;
+    background-image: none;
+    box-shadow: none;
+    color: CanvasText;
+  }
+  .popover,
+  .dialog,
+  .cm-panels {
+    border: 1px solid CanvasText;
+  }
+
+  /* Without a tinted background, code and diagrams keep an outline. */
+  .mf-prose :not(pre) > code,
+  .mf-prose pre,
+  .cm-md-code,
+  .cm-md-codeblock {
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+  .cm-md-hr {
+    background-image: none;
+    border-block-end: 1px solid CanvasText;
+  }
+
+  .mf-prose a,
+  .cm-md-link {
+    color: LinkText;
+  }
+  .cm-selectionBackground,
+  .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+    background: Highlight !important;
+  }
+  .cm-cursor,
+  .cm-dropCursor {
+    border-inline-start-color: CanvasText;
+  }
+
+  /* The state of a control must not depend on a fill we just removed. */
+  [aria-pressed='true'],
+  [aria-checked='true'],
+  [aria-selected='true'],
+  [aria-current='true'] {
+    background: Highlight;
+    color: HighlightText;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+  button:disabled,
+  [aria-disabled='true'] {
+    color: GrayText;
+  }
+
+  :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}

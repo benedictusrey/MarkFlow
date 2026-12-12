@@ -1,0 +1,46 @@
+{
+  "name": "Dusk",
+  "kind": "dark",
+  "colors": {
+    "--bg-editor": "#121826",
+    "--bg-chrome": "#0e1320",
+    "--bg-panel": "#161d2d",
+    "--bg-elevated": "#1c2436",
+    "--border-subtle": "#263048",
+    "--text-primary": "#e6eaf2",
+    "--text-muted": "#9aa4b8",
+    "--accent": "#6d8bff",
+    "--signal-teal": "#4fc8b8",
+    "--signal-coral": "#f08a7e",
+    "--signal-amber": "#e8b45c",
+    "--brand-violet": "#9b6bde",
+    "--close-hover-bg": "#f08a7e",
+    "--close-hover-text": "#0e1320",
+    "--shadow-popover": "0 8px 24px rgb(0 0 0 / 0.28)",
+    "--shadow-raised": "0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 1px rgb(255 255 255 / 0.03)",
+    "--scrim": "rgb(4 8 16 / 0.55)",
+    "--selection": "rgb(109 139 255 / 0.32)"
+  },
+  "syntax": {
+    "--md-heading": "#e6eaf2",
+    "--md-link": "#6d8bff",
+    "--md-mark": "#9aa4b8",
+    "--md-code-bg": "#161d2d",
+    "--md-quote-bar": "#263048",
+    "--syntax-keyword": "#b794f0",
+    "--syntax-string": "#5fd3c0",
+    "--syntax-number": "#e8b45c",
+    "--syntax-comment": "#7f8aa3",
+    "--syntax-function": "#8fa8ff",
+    "--syntax-type": "#7fc4ff",
+    "--syntax-property": "#aebcf0",
+    "--syntax-punctuation": "#9aa4b8",
+    "--syntax-invalid": "#f08a7e"
+  },
+  "preview": {
+    "--prose-link": "#6d8bff",
+    "--prose-quote-bar": "#263048",
+    "--prose-code-bg": "#161d2d",
+    "--prose-table-rule": "#263048"
+  }
+}

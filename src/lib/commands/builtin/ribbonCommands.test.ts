@@ -157,6 +157,16 @@ describe('view toggles write settings', () => {
   });
 });
 
+describe('Themes', () => {
+  it('Themes opens the gallery panel', async () => {
+    ui.popup = null;
+    expect(enabled('view.themes')).toBe(true);
+    await execute('view.themes');
+    expect((ui.popup as { kind: string } | null)?.kind).toBe('themes');
+    ui.popup = null;
+  });
+});
+
 describe('Zen', () => {
   it('hides the chrome and Escape brings it back', async () => {
     await execute('view.zen');
@@ -170,7 +180,7 @@ describe('Zen', () => {
 
 describe('what belongs to later tasks', () => {
   const later = [
-    'view.themes', 'view.themeStudio', 'edit.copyRich',
+    'view.themeStudio', 'edit.copyRich',
     'file.print', 'export.html', 'export.pdf', 'export.docx',
     'help.checkUpdates', 'help.reportIssue',
     'review.readability', 'review.outlineCheck', 'review.linkChecker', 'review.compareSnapshot', 'review.compareSaved',
