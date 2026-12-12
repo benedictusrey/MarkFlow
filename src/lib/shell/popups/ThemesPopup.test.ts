@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { documents } from '../../state/documents.svelte';
 import { defaultSettings, settings } from '../../state/settings.svelte';
 import { BUILTIN_THEMES } from '../../theme/builtin';
+import { generateTheme } from '../../theme/factory';
 import { themeState } from '../../theme/sync.svelte';
+import { userThemes } from '../../theme/userThemes.svelte';
 import ThemesPopup from './ThemesPopup.svelte';
 
 let patches: unknown[] = [];
@@ -15,6 +17,7 @@ beforeEach(() => {
   Object.assign(settings, defaultSettings());
   themeState.id = 'dusk';
   themeState.systemDark = true;
+  userThemes.list = [];
   documents.bar = null;
   mockIPC((cmd, args) => {
     if (cmd === 'settings_set') {
@@ -135,3 +138,40 @@ describe('the theme gallery', () => {
     expect(documents.bar?.message).toBe('Could not save the theme choice.');
   });
 });
+
+describe('the gallery with user themes', () => {
+  const rose = generateTheme({ kind: 'dark', accent: '#e0457b', name: 'Rose' });
+  const paper = generateTheme({ kind: 'light', accent: '#3a5bd9', paper: '#f4ecd8', name: 'Paper' });
+  beforeEach(() => {
+    userThemes.list = [
+      { id: 'user:paper', def: paper },
+      { id: 'user:rose', def: rose },
+    ];
+  });
+  it('lists them after the built-in themes, named as the user named them', () => {
+    render(ThemesPopup, { done: () => {} });
+    expect(tiles()).toHaveLength(10);
+    expect(tiles().slice(8).map((t) => t.dataset.theme)).toEqual(['user:paper', 'user:rose']);
+    expect(screen.getByRole('radio', { name: 'Rose' })).toBeTruthy();
+    const swatch = screen.getByRole('radio', { name: 'Paper' }).querySelector<HTMLElement>('.swatch')!;
+    expect(swatch.getAttribute('style')).toContain('#f4ecd8');
+  });
+  it('picking one shows it at once and saves the choice (a light one on a dark system stops following)', async () => {
+    render(ThemesPopup, { done: () => {} });
+    await fireEvent.click(screen.getByRole('radio', { name: 'Paper' }));
+    expect(themeState.id).toBe('user:paper');
+    expect(document.getElementById('mf-theme')?.textContent).toContain('#f4ecd8');
+    await Promise.resolve();
+    expect(patches.at(-1)).toEqual({ theme: { id: 'user:paper', followSystem: false } });
+  });
+  it('checks the user theme that is showing and moves onto it with the arrow keys', async () => {
+    themeState.id = 'user:rose';
+    render(ThemesPopup, { done: () => {} });
+    expect(tiles().filter((t) => t.getAttribute('aria-checked') === 'true').map((t) => t.dataset.theme)).toEqual(['user:rose']);
+    await Promise.resolve();
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Rose' }));
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(tiles()[0]);
+  });
+});
+

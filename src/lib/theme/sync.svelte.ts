@@ -2,17 +2,23 @@
 // light or dark, and when the answer changes it writes the theme's variables. Nothing else in the app is touched.
 import { untrack } from 'svelte';
 import { settings, settingsLoad } from '../state/settings.svelte';
-import { applyTheme } from './apply';
+import { applyTheme, themeCss } from './apply';
 import { builtinTheme, DEFAULT_DARK } from './builtin';
-import { effectiveThemeId } from './select';
+import { isThemeDef, type ThemeDef } from './schema';
+import { effectiveThemeId, themeDefById } from './select';
+import { userThemes } from './userThemes.svelte';
 
 const REMEMBER = 'mf-theme';
+/** A user theme is remembered whole (the list of user themes is not read yet when the first frame is painted). */
+const REMEMBER_DEF = 'mf-theme-def';
 
 /** The theme on screen. `rev` counts switches, for what has to be drawn again (diagrams). */
 /** `systemDark` is the system's own light or dark, for the gallery to know what a pick would do. */
 export const themeState = $state({ id: DEFAULT_DARK, rev: 0, systemDark: true });
 
 let applied: string | null = null;
+/** What is written for `applied`: a user theme saved again under the same name has the same id and new colours. */
+let appliedCss = '';
 
 /** Run `done` after the browser has painted the frame that follows now: a frame callback, then the task after it. */
 function afterPaint(done: () => void): void {
@@ -32,15 +38,22 @@ function afterPaint(done: () => void): void {
  * until the frame after it has been painted.
  */
 export function showTheme(id: string, from: number = performance.now()): void {
-  if (id === applied) return;
-  const def = builtinTheme(id) ?? builtinTheme(DEFAULT_DARK)!;
+  const def = themeDefById(id) ?? builtinTheme(DEFAULT_DARK)!;
+  if (id === applied && themeCss(def) === appliedCss) return;
+  put(id, def, from);
+}
+
+function put(id: string, def: ThemeDef, from: number): void {
   applyTheme(def);
   applied = id;
+  appliedCss = themeCss(def);
   document.documentElement.dataset.theme = id;
   themeState.id = id;
   themeState.rev++;
   try {
     localStorage.setItem(REMEMBER, id);
+    if (id.startsWith('user:')) localStorage.setItem(REMEMBER_DEF, JSON.stringify(def));
+    else localStorage.removeItem(REMEMBER_DEF);
   } catch {
     // Storage may be off; the next start then paints Dusk first.
   }
@@ -52,6 +65,10 @@ export function bootTheme(): void {
   try {
     const id = localStorage.getItem(REMEMBER);
     if (id && builtinTheme(id) && id !== DEFAULT_DARK) showTheme(id);
+    else if (id?.startsWith('user:')) {
+      const def: unknown = JSON.parse(localStorage.getItem(REMEMBER_DEF) ?? 'null');
+      if (isThemeDef(def)) put(id, def, performance.now());
+    }
   } catch {
     // Nothing remembered.
   }
@@ -73,7 +90,10 @@ export function startThemeSync(): () => void {
     $effect(() => {
       // Until the saved settings are read they are only defaults: the theme from the last run stays.
       if (!settingsLoad.done) return;
-      const id = effectiveThemeId(settings.theme, systemDark);
+      // A user theme may be what the settings name: until the list of them is read it is not known to be gone.
+      const t = settings.theme;
+      if (!userThemes.loaded && [t.id, t.dark, t.light].some((x) => x.startsWith('user:'))) return;
+      const id = effectiveThemeId(t, systemDark);
       untrack(() => showTheme(id));
     });
   });
@@ -81,5 +101,6 @@ export function startThemeSync(): () => void {
     stop();
     query?.removeEventListener('change', onChange);
     applied = null;
+    appliedCss = '';
   };
 }

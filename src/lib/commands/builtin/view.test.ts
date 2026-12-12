@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runEditorCommand, setActiveEditor } from '../../editor/active';
 import { toggleInline } from '../../editor/mdCommands';
 import { createEditor, type EditorHandle } from '../../editor/createEditor';
+import { takeOpener } from '../../theme/studioOpener';
+import { backstage } from '../../shell/backstage/backstageState.svelte';
 import { ui } from '../../state/ui.svelte';
 import { effectiveKeys } from '../keymap';
 import { all, execute, get } from '../registry';
@@ -34,6 +36,35 @@ afterEach(() => {
   host.remove();
   offs.forEach((off) => off());
   clearMocks();
+});
+
+describe('Theme Studio command', () => {
+  it('is enabled (no longer one of the later commands) and opens the Studio dialog', async () => {
+    const cmd = get('view.themeStudio')!;
+    expect(cmd).toBeDefined();
+    expect(cmd.enabled?.({} as never) ?? true).toBe(true);
+    ui.dialog = null;
+    expect(await execute('view.themeStudio')).toBe(true);
+    expect(ui.dialog).toBe('themeStudio');
+    ui.dialog = null;
+  });
+  it('remembers the button that opened it, for the focus to go back to', async () => {
+    const b = document.createElement('button');
+    document.body.append(b);
+    b.focus();
+    await execute('view.themeStudio');
+    expect(takeOpener()).toBe(b);
+    expect(takeOpener()).toBeNull();
+    b.remove();
+    ui.dialog = null;
+  });
+  it('closes the File backstage first, so the Studio is not behind it', async () => {
+    backstage.open = true;
+    await execute('view.themeStudio');
+    expect(backstage.open).toBe(false);
+    expect(ui.dialog).toBe('themeStudio');
+    ui.dialog = null;
+  });
 });
 
 describe('view commands', () => {

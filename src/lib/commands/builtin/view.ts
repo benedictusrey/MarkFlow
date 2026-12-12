@@ -1,8 +1,10 @@
 import { t } from '../../i18n/t';
+import { closeBackstage } from '../../shell/backstage/backstageState.svelte';
 import { toggleRibbonCollapse } from '../../shell/ribbon/mode';
 import { toggleFullscreen } from '../../ipc/api';
 import { settings, update } from '../../state/settings.svelte';
 import { openPopup, toggleMode, ui } from '../../state/ui.svelte';
+import { rememberOpener } from '../../theme/studioOpener';
 import { register, type Command } from '../registry';
 
 export const ZOOM_MIN = 10;
@@ -101,6 +103,17 @@ export function viewCommands(): Command[] {
     },
     { id: 'view.zoomReset', title: t('view.zoomReset'), icon: 'rotate-ccw', keys: ['Mod-Alt-0'], run: () => zoomTo(ZOOM_DEFAULT) },
     { id: 'view.themes', title: t('view.themes'), icon: 'palette', run: () => openPopup('themes') },
+    {
+      id: 'view.themeStudio',
+      title: t('view.themeStudio'),
+      icon: 'paintbrush',
+      // From Preferences the File backstage is up: it goes first, so the Studio is not behind it.
+      run: () => {
+        rememberOpener();
+        closeBackstage();
+        ui.dialog = 'themeStudio';
+      },
+    },
     {
       id: 'view.followSystem',
       title: t('view.followSystem'),

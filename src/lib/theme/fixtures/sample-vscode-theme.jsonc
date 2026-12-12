@@ -1,0 +1,34 @@
+// A VS Code colour theme as people write them: comments, trailing commas, and a tokenColors list.
+{
+  "name": "Sample Night", // shown in the picker
+  "type": "dark",
+  "include": "./does-not-exist.json",
+  /* The workbench colours */
+  "colors": {
+    "editor.background": "#1e2233",
+    "editor.foreground": "#d4d9ec",
+    "textLink.foreground": "#6cb6ff",
+    "focusBorder": "#e5a000",
+    "sideBar.background": "#1a1e2e",
+    "sideBar.foreground": "#9aa3c4",
+    "statusBar.background": "#171a28",
+    "statusBar.foreground": "#8890b0",
+    "editor.selectionBackground": "#4a5a9a80",
+    "editorGroup.border": "#ffffff1a",
+    "statusBarItem.remoteBackground": "#16825d", // not a colour we map
+  },
+  "tokenColors": [
+    {
+      "scope": ["markup.heading", "entity.name.section.markdown"],
+      "settings": { "foreground": "#ffb86c", "fontStyle": "bold" },
+    },
+    { "scope": "markup.bold", "settings": { "foreground": "#ff79c6" } },
+    { "scope": "markup.italic, markup.italic.markdown", "settings": { "foreground": "#8be9fd" } },
+    { "scope": "markup.inline.raw.string.markdown", "settings": { "foreground": "#50fa7b" } },
+    { "scope": "markup.quote", "settings": { "foreground": "#6272a4" } },
+    { "scope": "markup.underline.link", "settings": { "foreground": "#79c0ff" } },
+    { "scope": "comment", "settings": { "foreground": "#6a7090" } },
+    { "settings": { "foreground": "#d4d9ec" } },
+    { "scope": "string", "settings": { "foreground": "url(javascript:alert(1))" } },
+  ],
+}

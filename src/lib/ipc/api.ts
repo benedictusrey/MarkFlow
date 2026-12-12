@@ -262,3 +262,20 @@ export interface DocIgnores {
 }
 export const suggestIgnoresGet = (path: string) => invoke<DocIgnores>('suggest_ignores_get', { path });
 export const suggestIgnoresSet = (path: string, ignores: DocIgnores) => invoke<DocIgnores>('suggest_ignores_set', { path, ignores });
+
+/** A theme the user made or imported, as the backend keeps it: `id` is `user:<slug>`. The theme is checked again on this side. */
+export interface UserThemeEntry {
+  id: string;
+  def: unknown;
+}
+export const themesList = () => invoke<UserThemeEntry[]>('themes_list');
+/** Save (or replace) the user theme named `def.name`; resolves to its id. */
+export const themesSave = (def: unknown) => invoke<string>('themes_save', { def });
+export const themesDelete = (id: string) => invoke<void>('themes_delete', { id });
+/** The text of a theme file the user picked (at most 1 MB). */
+export const themesReadFile = (path: string) => invoke<string>('themes_read_file', { path });
+/** Write an exported theme file where the user said (at most 1 MB). */
+export const themesWriteFile = (path: string, text: string) => invoke<void>('themes_write_file', { path, text });
+/** Pick a theme file (`theme`) to import; empty when cancelled. */
+export const dialogOpenTheme = () => invoke<string[]>('dialog_open', { kind: 'theme', multiple: false });
+export const dialogSaveTheme = (defaultName: string) => invoke<string | null>('dialog_save', { defaultName, defaultDir: null, filter: 'theme' });

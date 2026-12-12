@@ -34,6 +34,7 @@
   import { initSettingsFile, reloadAfterSave, validateSettingsWrite } from './lib/state/settingsFile';
   import { ui } from './lib/state/ui.svelte';
   import { startThemeSync } from './lib/theme/sync.svelte';
+  import { loadUserThemes } from './lib/theme/userThemes.svelte';
 
   onMount(() => {
     const offs = [registerAllBuiltins(), registerBuiltinSources(), registerRibbonGalleries(), bindKeys(window), startAssist(), startThemeSync()];
@@ -42,6 +43,8 @@
     documents.afterSaveAs = (doc) => void ignores.moveTo(doc.id, doc.path);
     documents.validateWrite = validateSettingsWrite;
     void initSettingsFile();
+    // The themes the user made: the theme in force waits for this list before it can say a user theme is gone.
+    void loadUserThemes();
     // The saved settings replace the defaults the first frame was drawn with.
     void loadSettings()
       .catch(() => {})
@@ -167,6 +170,8 @@
   {#await import('./lib/shell/dialogs/WhatsNewDialog.svelte') then m}<m.default onclose={() => (ui.dialog = null)} />{/await}
 {:else if ui.dialog === 'privacy'}
   {#await import('./lib/shell/dialogs/PrivacyDialog.svelte') then m}<m.default onclose={() => (ui.dialog = null)} />{/await}
+{:else if ui.dialog === 'themeStudio'}
+  {#await import('./lib/theme/ThemeStudio.svelte') then m}<m.default onclose={() => (ui.dialog = null)} />{/await}
 {/if}
 
 {#if documents.prompt && promptDoc}

@@ -180,7 +180,7 @@ describe('Zen', () => {
 
 describe('what belongs to later tasks', () => {
   const later = [
-    'view.themeStudio', 'edit.copyRich',
+    'edit.copyRich',
     'file.print', 'export.html', 'export.pdf', 'export.docx',
     'help.checkUpdates', 'help.reportIssue',
     'review.readability', 'review.outlineCheck', 'review.linkChecker', 'review.compareSnapshot', 'review.compareSaved',

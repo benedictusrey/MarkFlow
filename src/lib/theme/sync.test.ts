@@ -4,6 +4,8 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { settings, defaultSettings, loadSettings, markSettingsLoaded, resetSettingsLoaded, settingsLoad } from '../state/settings.svelte';
 import { builtinTheme } from './builtin';
 import { bootTheme, showTheme, startThemeSync, themeState } from './sync.svelte';
+import { generateTheme } from './factory';
+import { userThemes } from './userThemes.svelte';
 
 type Listener = () => void;
 let dark = true;
@@ -26,6 +28,8 @@ beforeEach(() => {
   markSettingsLoaded();
   themeState.rev = 0;
   themeState.id = 'dusk';
+  userThemes.list = [];
+  userThemes.loaded = true;
 });
 afterEach(() => {
   stop?.();
@@ -175,5 +179,65 @@ describe('theme sync', () => {
     stop();
     stop = undefined;
     expect(listeners).toHaveLength(0);
+  });
+
+  describe('user themes', () => {
+    const mine = generateTheme({ kind: 'light', accent: '#3a5bd9', paper: '#f4ecd8', name: 'Paper' });
+    it('waits for the list of user themes before it decides, then shows the chosen one', () => {
+      userThemes.loaded = false;
+      settings.theme = { id: 'user:paper', followSystem: false, dark: 'dusk', light: 'dawn' };
+      stop = startThemeSync();
+      flushSync();
+      expect(themeState.rev).toBe(0);
+      userThemes.list = [{ id: 'user:paper', def: mine }];
+      userThemes.loaded = true;
+      flushSync();
+      expect(themeState.id).toBe('user:paper');
+      expect(bg()).toContain('#f4ecd8');
+      expect(document.documentElement.dataset.theme).toBe('user:paper');
+    });
+    it('shows the new colours when the chosen user theme is saved again under the same name', () => {
+      settings.theme = { id: 'user:paper', followSystem: false, dark: 'dusk', light: 'dawn' };
+      userThemes.list = [{ id: 'user:paper', def: mine }];
+      stop = startThemeSync();
+      flushSync();
+      expect(bg()).toContain('#f4ecd8');
+      userThemes.list = [{ id: 'user:paper', def: generateTheme({ kind: 'light', accent: '#3a5bd9', paper: '#eef6ee', name: 'Paper' }) }];
+      flushSync();
+      expect(bg()).toContain('#eef6ee');
+      expect(themeState.id).toBe('user:paper');
+    });
+    it('falls back to the default of the system kind when the user theme is gone', () => {
+      settings.theme = { id: 'user:gone', followSystem: false, dark: 'dusk', light: 'dawn' };
+      stop = startThemeSync();
+      flushSync();
+      expect(themeState.id).toBe('dusk');
+    });
+    it('does not wait for the list when no user theme is wanted', () => {
+      userThemes.loaded = false;
+      settings.theme = { id: 'linen', followSystem: false, dark: 'dusk', light: 'dawn' };
+      stop = startThemeSync();
+      flushSync();
+      expect(themeState.id).toBe('linen');
+    });
+    it('remembers a user theme whole, so the next start paints it before anything is loaded', () => {
+      userThemes.list = [{ id: 'user:paper', def: mine }];
+      showTheme('user:paper');
+      expect(localStorage.getItem('mf-theme')).toBe('user:paper');
+      userThemes.list = [];
+      document.getElementById('mf-theme')?.remove();
+      themeState.id = 'dusk';
+      bootTheme();
+      expect(themeState.id).toBe('user:paper');
+      expect(bg()).toContain('#f4ecd8');
+      showTheme('linen');
+      expect(localStorage.getItem('mf-theme-def')).toBeNull();
+    });
+    it('ignores a remembered user theme that is damaged', () => {
+      localStorage.setItem('mf-theme', 'user:paper');
+      localStorage.setItem('mf-theme-def', '{"name":"x"}');
+      bootTheme();
+      expect(themeState.id).toBe('dusk');
+    });
   });
 });

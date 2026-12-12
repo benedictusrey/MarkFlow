@@ -7,6 +7,7 @@ pub mod platform;
 pub mod render;
 pub mod settings;
 pub mod suggest;
+pub mod themes;
 pub mod workspace;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -47,6 +48,7 @@ pub fn run() {
 
             let data = data_dir(app.handle())?;
             app.manage(backstage::TemplatesState { dir: data.join("templates") });
+            app.manage(themes::ThemesState { dir: data.join("themes"), lock: std::sync::Mutex::new(()) });
             let handle = app.handle().clone();
             app.manage(doc::watch::Watcher::new(
                 std::time::Duration::from_millis(200),
@@ -117,6 +119,11 @@ pub fn run() {
             backstage::templates_list,
             backstage::templates_open_folder,
             backstage::about_info,
+            themes::themes_list,
+            themes::themes_save,
+            themes::themes_delete,
+            themes::themes_read_file,
+            themes::themes_write_file,
             doc::io::doc_open,
             doc::io::doc_reopen,
             doc::io::doc_save,

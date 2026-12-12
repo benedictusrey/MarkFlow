@@ -1,5 +1,6 @@
 // WCAG 2 contrast, and the list of pairs every theme must get right: text at 4.5:1, UI at 3:1,
 // and a high contrast theme at the stricter levels its name promises.
+import { oklchToHex, rgbToOklch } from './oklch';
 import type { ThemeDef, UiToken, MdToken, ProseToken } from './schema';
 
 export interface Rgba {
@@ -120,18 +121,8 @@ export function contrastChecks(def: ThemeDef): ContrastCheck[] {
 
   return wanted.map((w) => {
     let ratio = 0;
-    let bgValue = flat[w.bg] ?? '';
-    // A selection is laid over what it selects: measure the text on that blend.
-    if (w.bg === '--selection' || w.bg === SELECTION_OVER_CODE || w.bg === SELECTION_OVER_PROSE_CODE) {
-      const sel = parseColor(flat['--selection'] ?? '');
-      const base = parseColor(flat[w.bg === '--selection' ? '--bg-editor' : w.bg === SELECTION_OVER_CODE ? '--md-code-bg' : '--prose-code-bg'] ?? '');
-      if (sel && base) {
-        const o = over(sel, base);
-        bgValue = `rgb(${o.r} ${o.g} ${o.b})`;
-      }
-    }
     try {
-      ratio = contrastRatio(flat[w.fg] ?? '', bgValue);
+      ratio = contrastRatio(flat[w.fg] ?? '', backgroundOf(flat, w.bg));
     } catch {
       ratio = 0;
     }
@@ -139,5 +130,49 @@ export function contrastChecks(def: ThemeDef): ContrastCheck[] {
   });
 }
 
+/** The colour a check's background really is: a selection is laid over what it selects, and measured on that blend. */
+function backgroundOf(flat: Record<string, string>, bg: string): string {
+  if (bg !== '--selection' && bg !== SELECTION_OVER_CODE && bg !== SELECTION_OVER_PROSE_CODE) return flat[bg] ?? '';
+  const sel = parseColor(flat['--selection'] ?? '');
+  const base = parseColor(flat[bg === '--selection' ? '--bg-editor' : bg === SELECTION_OVER_CODE ? '--md-code-bg' : '--prose-code-bg'] ?? '');
+  if (!sel || !base) return flat[bg] ?? '';
+  const o = over(sel, base);
+  return `rgb(${o.r} ${o.g} ${o.b})`;
+}
+
+/** The background colour of a check (`ContrastCheck.bg`, without the dashes) in `def`, as the check measures it. */
+export function checkBackground(def: ThemeDef, bg: string): string {
+  return backgroundOf({ ...def.colors, ...def.syntax, ...def.preview } as Record<string, string>, `--${bg}`);
+}
+
 /** The checks with their results; a theme passes when every one is `ok`. */
 export const themeContrast = contrastChecks;
+
+/**
+ * `fg` moved, in OKLCH lightness only and by as little as it takes, until it meets `min` on `bg`: lighter on a dark
+ * background, darker on a light one. Its hue and chroma stay as far as sRGB allows (chroma is what gives way near
+ * black and white). A colour that already passes comes back unchanged. If the ratio cannot be met the better of
+ * black and white is returned.
+ */
+export function fixContrast(fg: string, bg: string, min: number): string {
+  const pf = parseColor(fg);
+  const pb = parseColor(bg);
+  if (!pf || !pb) return fg;
+  if (contrastRatio(fg, bg) >= min) return fg;
+  const { l, c, h } = rgbToOklch(pf.r, pf.g, pf.b);
+  const ok = (v: string) => contrastRatio(v, bg) >= min;
+  const lightBg = luminance(pb.a < 1 ? { ...pb, a: 1 } : pb) > 0.179;
+  // Away from the background first; the other way only when that cannot work (a mid grey background).
+  for (const towards of lightBg ? [0, 1] : [1, 0]) {
+    if (!ok(oklchToHex(towards, c, h))) continue;
+    let from = l;
+    let to = towards;
+    for (let i = 0; i < 30; i++) {
+      const mid = (from + to) / 2;
+      if (ok(oklchToHex(mid, c, h))) to = mid;
+      else from = mid;
+    }
+    return oklchToHex(to, c, h);
+  }
+  return contrastRatio('#000000', bg) >= contrastRatio('#ffffff', bg) ? '#000000' : '#ffffff';
+}

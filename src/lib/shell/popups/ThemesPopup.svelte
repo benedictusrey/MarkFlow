@@ -7,6 +7,7 @@
   import { BUILTIN_THEMES } from '../../theme/builtin';
   import { pickThemePatch } from '../../theme/select';
   import { showTheme, themeState } from '../../theme/sync.svelte';
+  import { userThemes } from '../../theme/userThemes.svelte';
   import Icon from '../Icon.svelte';
 
   interface Props {
@@ -16,7 +17,9 @@
 
   // The tab stop: the tile that shows, else the first. It follows the focus.
   let stop = $state<string | null>(null);
-  const stopId = $derived(stop ?? (BUILTIN_THEMES.some((x) => x.id === themeState.id) ? themeState.id : BUILTIN_THEMES[0]!.id));
+  // The built-in themes, then the user's own, named as the user named them.
+  const entries = $derived([...BUILTIN_THEMES.map(({ id, def }) => ({ id, def, label: t(`theme.${id}`) })), ...userThemes.list.map(({ id, def }) => ({ id, def, label: def.name }))]);
+  const stopId = $derived(stop ?? (entries.some((x) => x.id === themeState.id) ? themeState.id : entries[0]!.id));
 
   function pick(id: string) {
     const started = performance.now();
@@ -25,7 +28,7 @@
     if (!chosen) return;
     const before = themeState.id;
     showTheme(id, started);
-    if (chosen.stoppedFollowing) notify(t('theme.stoppedFollowing', { name: t(`theme.${id}`) }));
+    if (chosen.stoppedFollowing) notify(t('theme.stoppedFollowing', { name: entries.find((x) => x.id === id)?.label ?? id }));
     void update(chosen.patch).catch(() => {
       notify(t('theme.saveFailed'), 'warning');
       // Only while this pick is still what shows: a later pick is never undone by an earlier failure.
@@ -51,9 +54,9 @@
 </script>
 
 <div class="gallery" role="radiogroup" tabindex="-1" aria-label={t('view.themes')} {onkeydown} use:start>
-  {#each BUILTIN_THEMES as { id, def } (id)}
+  {#each entries as { id, def, label } (id)}
     {@const active = themeState.id === id}
-    <button type="button" role="radio" aria-checked={active} aria-label={t(`theme.${id}`)} tabindex={stopId === id ? 0 : -1} data-theme={id} class="tile" onclick={() => pick(id)}>
+    <button type="button" role="radio" aria-checked={active} aria-label={label} tabindex={stopId === id ? 0 : -1} data-theme={id} class="tile" onclick={() => pick(id)}>
       <span class="swatch" style:--sw-bg={def.colors['--bg-editor']} style:--sw-chrome={def.colors['--bg-chrome']} style:--sw-text={def.colors['--text-primary']} style:--sw-muted={def.colors['--text-muted']} style:--sw-accent={def.colors['--accent']} style:--sw-line={def.colors['--border-subtle']} aria-hidden="true">
         <span class="bar"></span>
         <span class="aa">Aa</span>
@@ -62,7 +65,7 @@
         <span class="dot"></span>
       </span>
       <span class="name">
-        <span>{t(`theme.${id}`)}</span>
+        <span class="label">{label}</span>
         <span class="tick" aria-hidden="true">{#if active}<Icon name="check" size={14} />{/if}</span>
       </span>
     </button>
@@ -75,6 +78,14 @@
     grid-template-columns: repeat(2, 132px);
     gap: var(--space-3);
     padding: var(--space-2);
+    max-block-size: 60vh;
+    overflow-y: auto;
+  }
+  .label {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .tile {
     display: grid;

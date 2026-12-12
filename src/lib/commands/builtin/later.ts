@@ -6,7 +6,6 @@ import { later, registerAll } from './util';
 
 export function laterCommands(): Command[] {
   return [
-    later('view.themeStudio', t('view.themeStudio'), 'paintbrush'),
     later('file.print', t('file.print'), 'printer', ['Mod-Alt-p']),
     later('export.html', t('export.html'), 'file-code'),
     later('export.pdf', t('export.pdf'), 'file-text'),

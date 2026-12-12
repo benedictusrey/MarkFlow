@@ -89,6 +89,18 @@ describe('Preferences page', () => {
     expect(settings.appearance.mica).toBe(false);
   });
 
+  it('Appearance has a button that opens the Theme Studio', async () => {
+    mockBackend();
+    let opened = 0;
+    offs.push(register({ id: 'view.themeStudio', title: 'Theme Studio', run: () => void opened++ }));
+    backstage.section = 'appearance';
+    render(PreferencesPage);
+    await settle();
+    expect(screen.getByText('Make a theme from one accent colour, or bring one in from VS Code.')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Open Theme Studio' }));
+    expect(opened).toBe(1);
+  });
+
   it('Files and saving offers no control it cannot honour', async () => {
     mockBackend();
     backstage.section = 'files';
