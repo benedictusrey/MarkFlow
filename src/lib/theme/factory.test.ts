@@ -31,6 +31,26 @@ describe('generateTheme: every accent hue passes every contrast pair the built-i
   }
 });
 
+describe('generateTheme: random seeds', () => {
+  // A small seeded generator, so a failure names a seed that can be run again.
+  const rng = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const hex = (r: () => number) => `#${Math.floor(r() * 0x1000000).toString(16).padStart(6, '0')}`;
+  it('passes every pair for 500 seeds, with random accent, paper and ink, any of them missing', { timeout: 120_000 }, () => {
+    const r = rng(2205);
+    for (let i = 0; i < 500; i++) {
+      const seed: ThemeSeed = { kind: r() < 0.5 ? 'dark' : 'light', accent: hex(r), name: `r${i}` };
+      if (r() < 0.5) seed.paper = hex(r);
+      if (r() < 0.5) seed.ink = hex(r);
+      expect(failures(seed), JSON.stringify(seed)).toEqual([]);
+    }
+  });
+});
+
 describe('generateTheme: adversarial seeds', () => {
   const seeds: Array<[string, ThemeSeed]> = [
     ['a near-white accent on light', { kind: 'light', accent: '#fafaff', name: 'x' }],
@@ -77,12 +97,32 @@ describe('generateTheme: the shape', () => {
     const a = hexToOklch('#6d8bff')!.h;
     expect(Math.abs(h - a)).toBeLessThan(15);
   });
-  it('rotates the signal colours with the accent hue', () => {
-    const hueOf = (d: typeof dark) => hexToOklch(d.colors['--signal-coral'])!.h;
-    const a = generateTheme({ kind: 'dark', accent: oklchHex(0.7, 0.14, 40), name: 'a' });
-    const b = generateTheme({ kind: 'dark', accent: oklchHex(0.7, 0.14, 160), name: 'b' });
-    const delta = (hueOf(b) - hueOf(a) + 360) % 360;
-    expect(Math.abs(delta - 120)).toBeLessThan(20);
+  it('keeps the signal colours on their meaning: coral near 30, teal near 185, amber near 75, within 25 degrees', () => {
+    const anchors = { coral: 30, teal: 185, amber: 75 } as const;
+    const off = (h: number, to: number) => Math.abs((((h - to) % 360) + 540) % 360 - 180);
+    for (const kind of ['dark', 'light'] as const) {
+      for (let step = 0; step < 12; step++) {
+        const accentHue = step * 30;
+        const d = generateTheme({ kind, accent: oklchHex(kind === 'dark' ? 0.72 : 0.5, 0.14, accentHue), name: 'x' });
+        for (const [name, anchor] of Object.entries(anchors)) {
+          const colour = d.colors[`--signal-${name}` as '--signal-coral'];
+          const o = off(hexToOklch(colour)!.h, anchor);
+          expect(o, `${kind} accent ${accentHue} ${name}`).toBeLessThanOrEqual(26);
+        }
+        // The close button and the invalid colour follow coral, strings follow teal, numbers amber.
+        expect(off(hexToOklch(d.colors['--close-hover-bg'])!.h, anchors.coral), `${kind} ${accentHue} close`).toBeLessThanOrEqual(26);
+        expect(off(hexToOklch(d.syntax['--syntax-invalid'])!.h, anchors.coral), `${kind} ${accentHue} invalid`).toBeLessThanOrEqual(26);
+      }
+    }
+  });
+  it('leaves coral red-orange for a red accent, and still moves a little with the accent', () => {
+    const red = generateTheme({ kind: 'dark', accent: oklchHex(0.65, 0.2, 25), name: 'red' });
+    const h = hexToOklch(red.colors['--signal-coral'])!.h;
+    expect(h).toBeGreaterThan(15);
+    expect(h).toBeLessThan(55);
+    const a = hexToOklch(generateTheme({ kind: 'dark', accent: oklchHex(0.7, 0.14, 0), name: 'a' }).colors['--signal-coral'])!.h;
+    const b = hexToOklch(generateTheme({ kind: 'dark', accent: oklchHex(0.7, 0.14, 60), name: 'b' }).colors['--signal-coral'])!.h;
+    expect(b).toBeGreaterThan(a);
   });
   it('keeps the code background apart from the editor background', () => {
     expect(dark.syntax['--md-code-bg']).not.toBe(dark.colors['--bg-editor']);

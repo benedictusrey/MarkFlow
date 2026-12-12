@@ -2,22 +2,27 @@
 // VS Code reader and the factory it builds with: only the Theme Studio, a lazy chunk, uses this.
 import { MAX_THEME_BYTES, parseThemeFile, slugOf, themeFile, THEME_FORMAT } from './file';
 import { t } from '../i18n/t';
-import { importVsCodeTheme } from './vscodeImport';
+import { fixTheme } from './factory';
+import { importVsCodeTheme, stripJsonc } from './vscodeImport';
 import { saveUserTheme, userThemes } from './userThemes.svelte';
 import type { ThemeDef } from './schema';
 
 const tooLarge = (text: string) => text.length > MAX_THEME_BYTES || new TextEncoder().encode(text).length > MAX_THEME_BYTES;
 
-/** A theme from the text of a picked file: a MarkFlow theme file, or else a VS Code colour theme. */
+/**
+ * A theme from the text of a picked file: a MarkFlow theme file (comments and trailing commas allowed), or else a VS Code
+ * colour theme. A MarkFlow file that misses a contrast pair is adjusted like a generated theme, so what is used passes.
+ */
 export function readThemeImport(text: string): ThemeDef {
   if (tooLarge(text)) throw new Error(t('studio.fileTooLarge'));
+  let root: unknown;
+  const plain = stripJsonc(text);
   try {
-    const root = JSON.parse(text.replace(/^\uFEFF/, '')) as unknown;
-    if (root && typeof root === 'object' && (root as Record<string, unknown>).format === THEME_FORMAT) return parseThemeFile(text);
-  } catch (e) {
-    // Plain JSON that failed inside parseThemeFile is a bad MarkFlow file, not JSONC.
-    if (e instanceof Error && !(e instanceof SyntaxError)) throw e;
+    root = JSON.parse(plain);
+  } catch {
+    root = null;
   }
+  if (root && typeof root === 'object' && (root as Record<string, unknown>).format === THEME_FORMAT) return fixTheme(parseThemeFile(plain)).theme;
   return importVsCodeTheme(text);
 }
 

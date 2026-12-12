@@ -148,6 +148,15 @@ export function checkBackground(def: ThemeDef, bg: string): string {
 /** The checks with their results; a theme passes when every one is `ok`. */
 export const themeContrast = contrastChecks;
 
+/** The two ends of the scale: what a colour falls back to when no other colour can be read on a background. */
+export const BLACK_HEX = '#000000';
+export const WHITE_HEX = '#ffffff';
+/** Above this relative luminance black text beats white text: the background counts as a light one. */
+export const LIGHT_BACKGROUND_LUMINANCE = 0.179;
+
+/** The better of black and white on `bg`. */
+export const readableOn = (bg: string): string => (contrastRatio(BLACK_HEX, bg) >= contrastRatio(WHITE_HEX, bg) ? BLACK_HEX : WHITE_HEX);
+
 /**
  * `fg` moved, in OKLCH lightness only and by as little as it takes, until it meets `min` on `bg`: lighter on a dark
  * background, darker on a light one. Its hue and chroma stay as far as sRGB allows (chroma is what gives way near
@@ -161,7 +170,7 @@ export function fixContrast(fg: string, bg: string, min: number): string {
   if (contrastRatio(fg, bg) >= min) return fg;
   const { l, c, h } = rgbToOklch(pf.r, pf.g, pf.b);
   const ok = (v: string) => contrastRatio(v, bg) >= min;
-  const lightBg = luminance(pb.a < 1 ? { ...pb, a: 1 } : pb) > 0.179;
+  const lightBg = luminance(pb.a < 1 ? { ...pb, a: 1 } : pb) > LIGHT_BACKGROUND_LUMINANCE;
   // Away from the background first; the other way only when that cannot work (a mid grey background).
   for (const towards of lightBg ? [0, 1] : [1, 0]) {
     if (!ok(oklchToHex(towards, c, h))) continue;
@@ -174,5 +183,5 @@ export function fixContrast(fg: string, bg: string, min: number): string {
     }
     return oklchToHex(to, c, h);
   }
-  return contrastRatio('#000000', bg) >= contrastRatio('#ffffff', bg) ? '#000000' : '#ffffff';
+  return readableOn(bg);
 }

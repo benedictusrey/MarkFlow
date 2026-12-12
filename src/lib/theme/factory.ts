@@ -4,7 +4,7 @@
 // (lightness only, hue and chroma kept as far as sRGB allows) and reported, so the Studio can say what it changed.
 import { t } from '../i18n/t';
 import { builtinTheme } from './builtin';
-import { checkBackground, contrastChecks, contrastRatio, fixContrast, luminance, parseColor } from './contrast';
+import { checkBackground, contrastChecks, contrastRatio, fixContrast, LIGHT_BACKGROUND_LUMINANCE, luminance, parseColor, readableOn } from './contrast';
 import { hexToOklch, oklchToHex, rgbToHex, rgbToOklch, type Oklch } from './oklch';
 import type { MdToken, ProseToken, ThemeDef, UiToken } from './schema';
 
@@ -24,8 +24,12 @@ export interface Generated {
   adjusted: string[];
 }
 
-/** How far each signal colour's hue sits from the accent's: the same turns Dusk has between its accent and its signals. */
-const TURN = { teal: -80, coral: 120, amber: 175, violet: 35, type: -25 } as const;
+/** What each signal colour means keeps its hue: coral is red-orange, teal is blue-green, amber is yellow-orange (OKLCH degrees). */
+const ANCHOR = { coral: 30, teal: 185, amber: 75 } as const;
+/** How far the accent may pull a signal colour off its anchor. Beyond this coral would stop being coral. */
+const PULL = 25;
+/** How far the other code colours sit from the accent's hue. */
+const TURN = { violet: 35, type: -25 } as const;
 
 /** Where a surface or text colour sits when no paper or ink is given. */
 const DEFAULTS: Record<'dark' | 'light', { editor: number; chroma: number; primary: number; muted: number; signal: number; mark: number }> = {
@@ -35,6 +39,10 @@ const DEFAULTS: Record<'dark' | 'light', { editor: number; chroma: number; prima
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const turn = (h: number, by: number) => (((h + by) % 360) + 360) % 360;
+/** The shortest signed way round from `from` to `to`, in -180..180. */
+const between = (from: number, to: number) => ((((to - from) % 360) + 540) % 360) - 180;
+/** A signal colour's hue: its anchor, nudged towards the accent's hue by at most `PULL` degrees. */
+const signalHue = (anchor: number, accentHue: number) => turn(anchor, Math.max(-PULL, Math.min(PULL, between(anchor, accentHue))));
 
 /** An OKLCH colour from a colour string, or `fallback` when the text is not a colour. */
 function read(input: string | undefined, fallback: Oklch): Oklch {
@@ -48,33 +56,97 @@ const hexOf = (input: string, fallback: string): string => {
 };
 
 /** A colour that black text beats white text on: the same line `fixContrast` draws between light and dark. */
-const isLightColour = (hex: string): boolean => luminance(parseColor(hex) ?? { r: 0, g: 0, b: 0, a: 1 }) > 0.179;
+const isLightColour = (hex: string): boolean => luminance(parseColor(hex) ?? { r: 0, g: 0, b: 0, a: 1 }) > LIGHT_BACKGROUND_LUMINANCE;
 
 /** The theme with every pair that misses its minimum fixed, and the tokens that moved. */
 export function fixTheme(input: ThemeDef): Generated {
   const theme: ThemeDef = { ...input, colors: { ...input.colors }, syntax: { ...input.syntax }, preview: { ...input.preview } };
   const slot = (token: string): Record<string, string> | null => (token in theme.colors ? theme.colors : token in theme.syntax ? theme.syntax : token in theme.preview ? theme.preview : null);
   const adjusted = new Set<string>();
-  for (let pass = 0; pass < 8; pass++) {
-    const failing = contrastChecks(theme).filter((c) => !c.ok);
-    if (!failing.length) break;
+  const onSelection = (bg: string) => bg === 'selection' || bg.startsWith('selection-over');
+  /** Move each failing foreground (the way the checks name it) until it passes; the pairs on the selection are left for `fixOverSelection`. */
+  const fixForegrounds = (): void => {
+    for (let pass = 0; pass < 8; pass++) {
+      const failing = contrastChecks(theme).filter((c) => !c.ok && !onSelection(c.bg));
+      if (!failing.length) return;
+      let moved = false;
+      for (const c of failing) {
+        const token = `--${c.fg}`;
+        const where = slot(token);
+        if (!where) continue;
+        // Re-measured: an earlier fix in this pass may have already cured it.
+        const bg = checkBackground(theme, c.bg);
+        const next = fixContrast(where[token]!, bg, c.min);
+        if (next !== where[token]) {
+          where[token] = next;
+          adjusted.add(c.fg);
+          moved = true;
+        }
+      }
+      if (!moved) return;
+    }
+  };
+  /** Where the text is as far as it goes and still misses, move the surface behind it (never the paper, which the user chose). */
+  const fixBackgrounds = (): boolean => {
     let moved = false;
-    for (const c of failing) {
-      const token = `--${c.fg}`;
+    for (const c of contrastChecks(theme).filter((x) => !x.ok)) {
+      if (c.bg === 'bg-editor' || onSelection(c.bg)) continue;
+      const token = `--${c.bg}`;
       const where = slot(token);
-      if (!where) continue;
-      // Re-measured: an earlier fix in this pass may have already cured it.
-      const bg = checkBackground(theme, c.bg);
-      const next = fixContrast(where[token]!, bg, c.min);
+      const fg = slot(`--${c.fg}`)?.[`--${c.fg}`];
+      if (!where || !fg) continue;
+      const next = fixContrast(where[token]!, fg, c.min);
       if (next !== where[token]) {
         where[token] = next;
-        adjusted.add(c.fg);
+        adjusted.add(c.bg);
         moved = true;
       }
     }
-    if (!moved) break;
+    return moved;
+  };
+  /**
+   * Text over the selection: moved as for any pair, but only where that does not break the same text on the surfaces. When it
+   * would (a mid-tone paper, a tint of the accent over it), the selection is made fainter instead, below.
+   */
+  const fixOverSelection = (): void => {
+    for (const c of contrastChecks(theme).filter((x) => !x.ok && onSelection(x.bg))) {
+      const token = `--${c.fg}`;
+      const where = slot(token);
+      if (!where) continue;
+      const before = where[token]!;
+      const next = fixContrast(before, checkBackground(theme, c.bg), c.min);
+      if (next === before) continue;
+      where[token] = next;
+      if (contrastChecks(theme).some((x) => x.fg === c.fg && !x.ok && !onSelection(x.bg))) where[token] = before;
+      else adjusted.add(c.fg);
+    }
+  };
+  // A paper in the middle of the scale leaves surfaces that neither dark nor light text can read on: where the text is as far
+  // as it goes the surface behind it moves, and a selection tint that text cannot read on is made fainter.
+  for (let round = 0; round < 16; round++) {
+    fixForegrounds();
+    if (fixBackgrounds()) continue;
+    fixOverSelection();
+    if (!contrastChecks(theme).some((c) => !c.ok)) break;
+    if (!fadeSelection(theme)) break;
   }
+  // Whatever is left is black or white, whichever reads better.
+  for (const c of contrastChecks(theme).filter((x) => !x.ok)) {
+    const where = slot(`--${c.fg}`);
+    if (!where) continue;
+    where[`--${c.fg}`] = readableOn(checkBackground(theme, c.bg));
+    adjusted.add(c.fg);
+  }
+  if (theme.colors['--selection'] !== input.colors['--selection']) adjusted.add('selection');
   return { theme, adjusted: [...adjusted].filter((tk) => differs(input, theme, tk)) };
+}
+
+/** Make the selection fainter by one step while a text pair over it misses; true when it changed. */
+function fadeSelection(theme: ThemeDef): boolean {
+  const sel = parseColor(theme.colors['--selection']);
+  if (!sel || sel.a <= 0 || !contrastChecks(theme).some((c) => !c.ok && c.bg.startsWith('selection'))) return false;
+  theme.colors['--selection'] = `rgb(${sel.r} ${sel.g} ${sel.b} / ${Math.max(sel.a - 0.04, 0).toFixed(2)})`;
+  return true;
 }
 
 function differs(a: ThemeDef, b: ThemeDef, token: string): boolean {
@@ -126,11 +198,10 @@ export function generateWithReport(seed: ThemeSeed): Generated {
   const muted = inkIn ? oklchToHex(ink.l + (base.l - ink.l) * 0.3, ink.c, ink.h) : oklchToHex(D.muted, Math.min(0.025, tint), base.h);
 
   const accentHex = accentIn ? rgbToHex(accentIn.r, accentIn.g, accentIn.b) : (seedKind === 'dark' ? dusk : dawn).colors['--accent'];
-  const signalHue = (by: number) => turn(hue, by);
-  const signal = (by: number) => oklchToHex(D.signal, polarity === 'dark' ? 0.11 : 0.12, signalHue(by));
-  const teal = signal(TURN.teal);
-  const coral = signal(TURN.coral);
-  const amber = signal(TURN.amber);
+  const signal = (anchor: number) => oklchToHex(D.signal, polarity === 'dark' ? 0.11 : 0.12, signalHue(anchor, hue));
+  const teal = signal(ANCHOR.teal);
+  const coral = signal(ANCHOR.coral);
+  const amber = signal(ANCHOR.amber);
   // The brand violet is the brand's, not the accent's.
   const brand = (polarity === 'dark' ? dusk : dawn).colors;
   // Text on a fill: the paper or the ink, whichever reads better on it.
@@ -140,6 +211,7 @@ export function generateWithReport(seed: ThemeSeed): Generated {
   const link = oklchToHex(D.mark, linkChroma, hue);
   const sel = parseColor(accentHex)!;
   const code = (by: number, c = 0.13, l = D.mark) => oklchToHex(l, c, turn(hue, by));
+  const codeSignal = (anchor: number, c = 0.13) => oklchToHex(D.mark, c, signalHue(anchor, hue));
   const shadows = (polarity === 'dark' ? dusk : dawn).colors;
 
   const colors: Record<UiToken, string> = {
@@ -175,14 +247,14 @@ export function generateWithReport(seed: ThemeSeed): Generated {
     '--md-code-bg': panel,
     '--md-quote-bar': subtle,
     '--syntax-keyword': code(TURN.violet),
-    '--syntax-string': code(TURN.teal),
-    '--syntax-number': code(TURN.amber),
+    '--syntax-string': codeSignal(ANCHOR.teal),
+    '--syntax-number': codeSignal(ANCHOR.amber),
     '--syntax-comment': oklchToHex(D.muted - 0.02, 0.02, base.h),
     '--syntax-function': code(0),
     '--syntax-type': code(TURN.type),
     '--syntax-property': code(0, 0.07, Math.min(0.9, D.mark + 0.04)),
     '--syntax-punctuation': muted,
-    '--syntax-invalid': code(TURN.coral, 0.13),
+    '--syntax-invalid': codeSignal(ANCHOR.coral),
   };
   const preview: Record<ProseToken, string> = {
     '--prose-link': link,
