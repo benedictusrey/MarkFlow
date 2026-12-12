@@ -5,9 +5,10 @@ import { activeEditor } from '../editor/active';
 import { headingsOfState } from '../editor/completions/headings';
 import { t } from '../i18n/t';
 import { documents } from '../state/documents.svelte';
-import { acknowledge, hostOf, isAcknowledged, neverSendOn, originOf, profileFor, refreshProfiles } from './gate';
+import { ignores } from '../suggest/engine.svelte';
+import { acknowledge, hostOf, isAcknowledged, neverSendOn, originOf, pathFor, profileFor, refreshProfiles, sendCheck } from './gate';
 import { DOC_CAP, docTarget, payloadOf, sendPreview } from './payload';
-import { showSetupCard } from './setupCard';
+import { blockedText, showSetupCard } from './setupCard';
 import { startRun, type AiFailure, type AiPayload, type AiRun } from './run';
 
 export type AskStatus = 'idle' | 'preview' | 'waiting' | 'streaming' | 'done' | 'error';
@@ -26,7 +27,9 @@ export const ask = $state({
 
 let run: AiRun | null = null;
 let token = 0;
-let pending: { profileId: string; payload: AiPayload } | null = null;
+let pending: { profileId: string; payload: AiPayload; docId: string; origin: string } | null = null;
+/** The document the question is about; leaving it, or marking it never send, ends the question. */
+let askDoc = '';
 
 function stop(): void {
   token++;
@@ -40,8 +43,14 @@ export function currentHeadings(): Array<{ text: string; slug: string; from: num
   return ed ? headingsOfState(ed.view.state) : [];
 }
 
-function begin(profileId: string, payload: AiPayload): void {
+function begin(profileId: string, payload: AiPayload, docId: string, origin: string): void {
   stop();
+  // The last look before anything leaves.
+  if (neverSendOn(docId)) {
+    ask.status = 'idle';
+    ask.notice = blockedText('never');
+    return;
+  }
   const mine = ++token;
   ask.status = 'waiting';
   ask.answer = '';
@@ -55,7 +64,7 @@ function begin(profileId: string, payload: AiPayload): void {
     onDone: (full) => {
       if (mine !== token) return;
       if (full.trim() === '') {
-        ask.failure = { kind: 'other', message: t('assist.empty') };
+        ask.failure = { kind: 'empty', message: '' };
         ask.status = 'error';
         return;
       }
@@ -69,7 +78,7 @@ function begin(profileId: string, payload: AiPayload): void {
       ask.failure = failure;
       ask.status = 'error';
     },
-  });
+  }, { docPath: pathFor(docId), origin });
 }
 
 /** Ask `question` about the selection or, without one, the whole document. */
@@ -83,16 +92,22 @@ export async function submitAsk(question: string): Promise<void> {
   ask.status = 'idle';
   ask.question = question;
   if (q === '') return void (ask.notice = t('assist.ask.noQuestion'));
-  if (neverSendOn(documents.active.id)) return void (ask.notice = t('assist.neverSendBar'));
+  const first = activeEditor();
+  const docId = first?.docId ?? documents.active.id;
+  const check = await sendCheck(docId);
+  if (check !== 'ok') return void (ask.notice = blockedText(check));
   await refreshProfiles();
+  // A tab switch, a lock or the flag turning on while the profiles were read: quietly nothing.
+  const here = activeEditor();
+  if ((here?.docId ?? documents.active.id) !== docId || neverSendOn(docId)) return;
   const profile = profileFor('quality');
   if (!profile) return showSetupCard();
   documents.beforeRead?.();
-  const ed = activeEditor();
+  const ed = here;
   let text: string;
   if (ed) {
     const d = docTarget(ed.view.state);
-    if (d.capped) return void (ask.notice = t('assist.tooLong'));
+    if (d.capped) return void (ask.notice = t(ed.view.state.selection.main.empty ? 'assist.tooLong' : 'assist.selectionTooLong'));
     text = d.text;
   } else {
     text = documents.active.text;
@@ -100,15 +115,16 @@ export async function submitAsk(question: string): Promise<void> {
   }
   const payload = payloadOf({ text, question: q });
   const origin = originOf(profile);
+  askDoc = docId;
   if (!isAcknowledged(origin)) {
-    pending = { profileId: profile.id, payload };
+    pending = { profileId: profile.id, payload, docId, origin };
     ask.origin = origin;
     ask.host = hostOf(origin);
     ask.preview = sendPreview('ask', payload);
     ask.status = 'preview';
     return;
   }
-  begin(profile.id, payload);
+  begin(profile.id, payload, docId, origin);
 }
 
 /** Send, in the first-use preview. */
@@ -116,14 +132,17 @@ export async function sendAsk(): Promise<void> {
   const p = pending;
   if (!p || ask.status !== 'preview') return;
   try {
-    await acknowledge(ask.origin);
+    await acknowledge(p.origin);
   } catch {
-    ask.failure = { kind: 'other', message: t('assist.ackFailed') };
+    ask.failure = { kind: 'ackFailed', message: '' };
     ask.status = 'error';
     return;
   }
+  // The dialog may have turned "Never send" on while the preview was open, or the tab may have changed.
+  if (pending !== p || ask.status !== 'preview') return;
   pending = null;
-  begin(p.profileId, p.payload);
+  if (activeEditor()?.docId !== p.docId && activeEditor()) return void stopAsk();
+  begin(p.profileId, p.payload, p.docId, p.origin);
 }
 
 /** Stop a running request, or turn the preview down. */
@@ -156,3 +175,8 @@ export function jumpToHeading(slug: string): void {
   ed.view.dispatch({ selection: { anchor: h.from }, scrollIntoView: true, userEvent: 'select' });
   ed.focus();
 }
+
+// "Never send" turned on for the document the question is about: the request stops and a waiting preview goes.
+ignores.subscribe(() => {
+  if (askDoc !== '' && ignores.neverSend(askDoc) && ask.status !== 'idle') stopAsk();
+});

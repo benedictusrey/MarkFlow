@@ -5,6 +5,10 @@ import { suggestIgnoresGet, suggestIgnoresSet } from '../ipc/api';
 export interface IgnoreStore {
   /** Read the sidecar of `path` (null: an untitled document, memory only). Resolves true when the rules changed. */
   load(docId: string, path: string | null): Promise<boolean>;
+  /** Wait for the sidecar of `path` to be read. False when it could not be read: the flag is then unknown. */
+  ensure(docId: string, path: string | null): Promise<boolean>;
+  /** Is the sidecar of `path` known (read, or there is none to read)? */
+  isReady(docId: string, path: string | null): boolean;
   rules(docId: string): ReadonlySet<string>;
   isIgnored(docId: string, rule: string): boolean;
   /** "Never send to AI" for the document (A8): held in memory for an untitled one, in the sidecar for a saved one. */
@@ -26,6 +30,7 @@ export function createIgnoreStore(): IgnoreStore {
   /** Documents whose flag was set by the user: the sidecar, read later, does not overwrite it. */
   const flagSet = new Set<string>();
   const loading = new Map<string, Promise<boolean>>();
+  const loaded = new Set<string>();
   const listeners = new Set<() => void>();
   const notify = () => [...listeners].forEach((cb) => cb());
 
@@ -50,6 +55,7 @@ export function createIgnoreStore(): IgnoreStore {
       loading.delete(docId);
       return false;
     }
+    loaded.add(docId);
     const mine = byDoc.get(docId) ?? new Set<string>();
     const before = mine.size;
     stored.forEach((r) => mine.add(r));
@@ -74,6 +80,12 @@ export function createIgnoreStore(): IgnoreStore {
 
   return {
     load,
+    async ensure(docId, path) {
+      if (path === null) return true;
+      await load(docId, path);
+      return loaded.has(docId);
+    },
+    isReady: (docId, path) => path === null || loaded.has(docId),
     rules: (docId) => byDoc.get(docId) ?? NONE,
     isIgnored: (docId, rule) => byDoc.get(docId)?.has(rule) ?? false,
     neverSend: (docId) => never.has(docId),
@@ -108,6 +120,7 @@ export function createIgnoreStore(): IgnoreStore {
       never.delete(docId);
       flagSet.delete(docId);
       loading.delete(docId);
+      loaded.delete(docId);
     },
     subscribe(cb) {
       listeners.add(cb);

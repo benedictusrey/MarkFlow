@@ -14,7 +14,16 @@ export function failureText(f: AiFailure): string {
       return t('assist.err.refused');
     case 'network':
       return t('assist.err.network');
+    case 'neverSend':
+      return t('assist.neverSendBar');
+    case 'changed':
+      return t('assist.err.changed');
+    case 'empty':
+      return t('assist.empty');
+    case 'ackFailed':
+      return t('assist.ackFailed');
     default:
-      return f.message || t('assist.err.other');
+      // Never the backend's own words: they are for logs, not for a writer.
+      return t('assist.err.other');
   }
 }

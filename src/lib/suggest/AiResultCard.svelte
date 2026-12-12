@@ -14,10 +14,22 @@
   let root: HTMLElement | undefined = $state();
   const m = $derived(card.current && (id === undefined || card.current.id === id) ? card.current : null);
 
-  /** The diff is worked out at most this often while the text streams in. */
+  /** While the text streams in, the diff is worked out at most this often (longer texts: less often). */
   const DIFF_EVERY_MS = 120;
+  const DIFF_EVERY_LONG_MS = 500;
+  const LONG_WORDS = 800;
   let diff = $state.raw<WordDiff | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** How many words the diff on screen was made from: a chunk that finished no new word costs nothing. */
+  let diffWords = -1;
+  let shown = $state(false);
+
+  const wordsIn = (text: string): number => (text.trim() === '' ? 0 : text.trim().split(/\s+/).length);
+
+  function work(cur: { original: string; text: string }): void {
+    diffWords = wordsIn(cur.text);
+    diff = cur.text === '' ? null : wordDiff(cur.original, cur.text);
+  }
 
   $effect(() => {
     const cur = card.current;
@@ -30,20 +42,31 @@
       if (status !== 'streaming') {
         clearTimeout(timer);
         timer = undefined;
-        diff = text === '' ? null : wordDiff(original, text);
-      } else if (timer === undefined) {
-        timer = setTimeout(() => {
+        work({ original, text });
+        return;
+      }
+      if (timer !== undefined || wordsIn(text) === diffWords) return;
+      timer = setTimeout(
+        () => {
           timer = undefined;
           const now = card.current;
-          if (now && now.mode === 'replace') diff = wordDiff(now.original, now.text);
-        }, DIFF_EVERY_MS);
-      }
+          if (now && now.mode === 'replace') work(now);
+        },
+        wordsIn(text) > LONG_WORDS ? DIFF_EVERY_LONG_MS : DIFF_EVERY_MS,
+      );
     });
   });
 
   onMount(() => {
-    // Focus comes to the card when it opens; Esc gives it back to the writing.
-    root?.focus();
+    // Focus comes to the card the first time it opens (not when it is drawn again); Esc gives it back to the writing.
+    const cur = card.current;
+    if (cur && !cur.focused) {
+      cur.focused = true;
+      root?.focus();
+    }
+    // The starting look is on the page before the card is let in, so the change is a transition.
+    void root?.offsetWidth;
+    shown = true;
     return () => clearTimeout(timer);
   });
 
@@ -70,16 +93,13 @@
       e.preventDefault();
       e.stopPropagation();
       discardCard();
-    } else if (e.key === 'Enter' && e.target === root && m?.status === 'done') {
-      e.preventDefault();
-      acceptCard();
     }
   }
 </script>
 
 {#if m}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <section class="card" role="group" aria-label={t('assist.card.label')} tabindex="-1" bind:this={root} {onkeydown}>
+  <section class="card" class:shown role="group" aria-label={t('assist.card.label')} tabindex="-1" bind:this={root} {onkeydown}>
     <header>
       <span class="title">{t(m.titleKey, m.titleArgs)}</span>
       {#if m.status === 'waiting' || m.status === 'streaming'}
@@ -148,7 +168,22 @@
     font-size: var(--text-base);
     line-height: var(--leading-ui);
     transform-origin: top left;
-    animation: card-in var(--motion-base) var(--ease-enter);
+    opacity: 0;
+    transform: scale(0.98);
+    transition:
+      opacity var(--motion-base) var(--ease-enter),
+      transform var(--motion-base) var(--ease-enter);
+  }
+  .card.shown {
+    opacity: 1;
+    transform: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card {
+      opacity: 1;
+      transform: none;
+      transition: none;
+    }
   }
   header {
     display: flex;
@@ -231,11 +266,5 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-  @keyframes card-in {
-    from {
-      opacity: 0;
-      transform: scale(0.98);
-    }
   }
 </style>

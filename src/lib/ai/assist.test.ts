@@ -8,11 +8,12 @@ import { mockBackend, settle } from '../shell/backstage/testSupport';
 import { documents } from '../state/documents.svelte';
 import { defaultSettings, loadSettings, settings } from '../state/settings.svelte';
 import { ui } from '../state/ui.svelte';
-import { ignores } from '../suggest/engine.svelte';
+import { ignores, setDocPathProvider } from '../suggest/engine.svelte';
 import type { ProfileView } from './api';
 import { acceptCard, card, cancelForSwitch, discardCard, retryCard, runAction, sendCard, startAssist, type ActionDef } from './assist.svelte';
 import { DOC_CAP } from './payload';
-import { refreshProfiles } from './gate';
+import { refreshProfiles, setNeverSend } from './gate';
+import { ask, clearAsk, submitAsk } from './ask.svelte';
 import { startRun, type AiRun, type RunHandlers } from './run';
 
 vi.mock('./run', async (orig) => ({ ...(await orig<typeof import('./run')>()), startRun: vi.fn() }));
@@ -34,10 +35,10 @@ const profile = (over: Partial<ProfileView> = {}): ProfileView => ({
   auth: { kind: 'default' }, keyRef: 'k', extraHeaders: {}, extraBody: null, fallbacks: true, hasKey: true, ...over,
 });
 
-async function setup(doc: string, opts: { acknowledged?: string[]; profiles?: ProfileView[]; quality?: string | null } = {}): Promise<void> {
+async function setup(doc: string, opts: { acknowledged?: string[]; profiles?: ProfileView[]; quality?: string | null; handlers?: Record<string, (a: Record<string, unknown>) => unknown> } = {}): Promise<void> {
   const d = defaultSettings();
   mockBackend(
-    { ai_profiles_list: () => opts.profiles ?? [profile()] },
+    { ai_profiles_list: () => opts.profiles ?? [profile()], ...opts.handlers },
     { ai: { ...d.ai, qualityProfile: opts.quality === undefined ? 'w' : opts.quality, acknowledged: opts.acknowledged ?? ['https://api.anthropic.com'] } },
   );
   await loadSettings();
@@ -59,6 +60,8 @@ async function setup(doc: string, opts: { acknowledged?: string[]; profiles?: Pr
 }
 
 afterEach(() => {
+  setDocPathProvider(() => null);
+  clearAsk();
   stop?.();
   discardCard(false);
   setActiveEditor(null);
@@ -335,5 +338,164 @@ describe('before anything is sent', () => {
     await runAction(IMPROVE);
     expect(runs).toHaveLength(0);
     expect(card.current).toBeNull();
+  });
+});
+
+describe('Never send is checked when the request goes out', () => {
+  it('turning it on in the dialog while the first-use preview is open sends nothing, even on Send', async () => {
+    await setup('Alpha beta.', { acknowledged: [] });
+    select(0, 5);
+    await runAction(IMPROVE);
+    expect(card.current?.status).toBe('preview');
+    await setNeverSend(true);
+    expect(card.current).toBeNull();
+    await sendCard();
+    await settle();
+    expect(runs).toHaveLength(0);
+    expect(settings.ai.acknowledged).toEqual([]);
+    ignores.forget(documents.active.id);
+  });
+
+  it('turning it on cancels a card that is streaming', async () => {
+    await setup('Alpha beta.');
+    select(0, 5);
+    await runAction(IMPROVE);
+    runs[0]!.h.onText('Al');
+    await setNeverSend(true);
+    expect(runs[0]!.cancel).toHaveBeenCalled();
+    expect(card.current).toBeNull();
+    ignores.forget(documents.active.id);
+  });
+
+  it('turning it on stops a running Ask and a waiting preview', async () => {
+    await setup('Alpha beta.');
+    await submitAsk('What is this?');
+    expect(ask.status).toBe('waiting');
+    await setNeverSend(true);
+    expect(runs[0]!.cancel).toHaveBeenCalled();
+    expect(ask.status).toBe('idle');
+    ignores.forget(documents.active.id);
+  });
+
+  it('Send in the Ask preview after never send was turned on sends nothing', async () => {
+    await setup('Alpha beta.', { acknowledged: [] });
+    await submitAsk('What is this?');
+    expect(ask.status).toBe('preview');
+    await setNeverSend(true);
+    const { sendAsk } = await import('./ask.svelte');
+    await sendAsk();
+    expect(runs).toHaveLength(0);
+    ignores.forget(documents.active.id);
+  });
+
+  it('a file opened with the flag set, acted on at once, sends nothing (the sidecar is read first)', async () => {
+    await setup('Alpha beta.', { handlers: { suggest_ignores_get: () => ({ rules: [], neverSend: true }) } });
+    setDocPathProvider(() => 'C:/docs/flagged.md');
+    select(0, 5);
+    await runAction(IMPROVE);
+    expect(runs).toHaveLength(0);
+    expect(card.current).toBeNull();
+    expect(documents.bar?.message).toBe('This document is set to never send text to AI.');
+    ignores.forget(documents.active.id);
+  });
+
+  it('a sidecar that cannot be read fails closed, with a calm bar', async () => {
+    await setup('Alpha beta.', {
+      handlers: {
+        suggest_ignores_get: () => {
+          throw new Error('disk');
+        },
+      },
+    });
+    setDocPathProvider(() => 'C:/docs/odd.md');
+    select(0, 5);
+    await runAction(IMPROVE);
+    expect(runs).toHaveLength(0);
+    expect(documents.bar?.message).toMatch(/could not check/i);
+    ignores.forget(documents.active.id);
+  });
+
+  it('every request carries the document path and the origin it was agreed for', async () => {
+    await setup('Alpha beta.', { handlers: { suggest_ignores_get: () => ({ rules: [], neverSend: false }) } });
+    setDocPathProvider(() => 'C:/docs/ok.md');
+    select(0, 5);
+    await runAction(IMPROVE);
+    expect(vi.mocked(startRun).mock.calls[0]![4]).toEqual({ docPath: 'C:/docs/ok.md', origin: 'https://api.anthropic.com' });
+    ignores.forget(documents.active.id);
+  });
+});
+
+describe('what changes while the profiles are read', () => {
+  it('a tab switch during the wait sends nothing and shows nothing', async () => {
+    await setup('Alpha beta.');
+    select(0, 5);
+    const p = runAction(IMPROVE);
+    const other = document.createElement('div');
+    document.body.append(other);
+    const ed2 = createEditor(other, 'Other.', { docId: 'other-doc', label: 'Document' });
+    setActiveEditor(ed2);
+    await p;
+    expect(runs).toHaveLength(0);
+    expect(card.current).toBeNull();
+    setActiveEditor(ed);
+    ed2.destroy();
+    other.remove();
+  });
+
+  it('locking the editor during the wait sends nothing', async () => {
+    await setup('Alpha beta.');
+    select(0, 5);
+    const p = runAction(IMPROVE);
+    ui.locked = true;
+    await p;
+    expect(runs).toHaveLength(0);
+  });
+
+  it('turning never send on during the wait sends nothing', async () => {
+    await setup('Alpha beta.');
+    select(0, 5);
+    const p = runAction(IMPROVE);
+    void setNeverSend(true);
+    await p;
+    expect(runs).toHaveLength(0);
+    ignores.forget(documents.active.id);
+  });
+
+  it('Ask: a tab switch during the wait sends nothing', async () => {
+    await setup('Alpha beta.');
+    const p = submitAsk('Why?');
+    const other = document.createElement('div');
+    document.body.append(other);
+    const ed2 = createEditor(other, 'Other.', { docId: 'other-doc', label: 'Document' });
+    setActiveEditor(ed2);
+    await p;
+    expect(runs).toHaveLength(0);
+    setActiveEditor(ed);
+    ed2.destroy();
+    other.remove();
+  });
+});
+
+describe('smaller things', () => {
+  it('Retry works out the heading path again', async () => {
+    await setup('# One\n\nAlpha beta gamma.\n\n# Two\n\nOther.');
+    select(7, 24);
+    await runAction(IMPROVE);
+    runs[0]!.h.onDone('ALPHA');
+    expect(card.current?.payload.headingPath).toEqual(['One']);
+    // A heading is typed just above the text: it now sits under another path.
+    ed.view.dispatch({ changes: { from: 7, insert: '## Sub\n\n' }, userEvent: 'input.type' });
+    await retryCard();
+    expect(runs[1]!.payload.headingPath).toEqual(['One', 'Sub']);
+  });
+
+  it('Ask over the cap: without a selection asks for one, with a too-long selection says the selection is too long', async () => {
+    await setup('x'.repeat(DOC_CAP + 10));
+    await submitAsk('Why?');
+    expect(ask.notice).toBe('This document is too long to send whole. Select the part you want and try again.');
+    select(0, DOC_CAP + 5);
+    await submitAsk('Why?');
+    expect(ask.notice).toBe('The selection is too long to send. Select less and try again.');
+    expect(runs).toHaveLength(0);
   });
 });

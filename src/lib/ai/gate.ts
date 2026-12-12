@@ -10,23 +10,22 @@ import { neverSendTick } from './neverSend.svelte';
 export type ProfileKind = 'quick' | 'quality';
 
 let views: ProfileView[] = [];
-let loadedAt = 0;
-/** The profile list is looked at again when it is older than this. */
-export const PROFILES_FRESH_MS = 30_000;
 
 /** Read the profiles (and whether each has a key) from the backend. */
 export async function refreshProfiles(): Promise<void> {
   try {
     views = await aiProfilesList();
-    loadedAt = Date.now();
   } catch {
     views = [];
   }
 }
 
-/** Fresh enough to rely on: ghost text asks after its pause, a stale list is read again first. */
+/**
+ * Read the list again before something is sent without a click (ghost text, after its pause). It is never cached:
+ * an address or a key changed in Preferences must count at once, and one local call is cheap beside a request.
+ */
 export async function profilesFresh(): Promise<void> {
-  if (Date.now() - loadedAt > PROFILES_FRESH_MS) await refreshProfiles();
+  await refreshProfiles();
 }
 
 const usable = (p: ProfileView): boolean => p.auth.kind === 'none' || p.hasKey;
@@ -74,6 +73,22 @@ export const neverSendOn = (docId: string = documents.active.id): boolean => {
   return ignores.neverSend(docId);
 };
 
+/** Where the document `docId` lives on disk, or null for an untitled one. */
+export const pathFor = (docId: string): string | null => docPath(docId) ?? (documents.active.id === docId ? documents.active.path : null);
+
+export type SendCheck = 'ok' | 'never' | 'unreadable';
+
+/**
+ * May text of the document go out? The sidecar is read first (a file opened a moment ago may not have been), and when
+ * it cannot be read the answer is no: an unknown flag is never taken to be off.
+ */
+export async function sendCheck(docId: string): Promise<SendCheck> {
+  if (ignores.neverSend(docId)) return 'never';
+  const known = await ignores.ensure(docId, pathFor(docId));
+  if (ignores.neverSend(docId)) return 'never';
+  return known ? 'ok' : 'unreadable';
+}
+
 /** Turn "Never send to AI" on or off for the document on screen. */
 export async function setNeverSend(on: boolean): Promise<void> {
   const doc = documents.active;
@@ -83,9 +98,11 @@ export async function setNeverSend(on: boolean): Promise<void> {
 // ---- Ghost text ---------------------------------------------------------------------------------------------
 
 /** Every setting-side condition of ghost text (A7 and R110); the profile to use, or null when it must stay silent. */
-export function ghostReady(docId: string): { profileId: string } | null {
+export function ghostReady(docId: string): { profileId: string; origin: string } | null {
   if (!suggestionEnabled('ai')) return null;
   const p = profileFor('quick');
-  if (!p || !isAcknowledged(originOf(p)) || ignores.neverSend(docId)) return null;
-  return { profileId: p.id };
+  if (!p) return null;
+  const origin = originOf(p);
+  if (!isAcknowledged(origin) || ignores.neverSend(docId) || !ignores.isReady(docId, pathFor(docId))) return null;
+  return { profileId: p.id, origin };
 }

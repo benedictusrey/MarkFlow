@@ -16,7 +16,9 @@ let runs: Fake[];
 let host: HTMLElement;
 let ed: EditorHandle;
 let env: GhostEnv;
-let ready: { profileId: string } | null;
+let ready: { profileId: string; origin: string } | null;
+let listeners: Set<() => void>;
+let guards: unknown[];
 let editable: boolean;
 
 beforeEach(() => {
@@ -24,13 +26,21 @@ beforeEach(() => {
   Object.assign(settings, defaultSettings());
   settings.suggestions.intensity = 'helpful';
   runs = [];
-  ready = { profileId: 'q' };
+  ready = { profileId: 'q', origin: 'https://api.anthropic.com' };
+  listeners = new Set();
+  guards = [];
   editable = true;
   env = {
     ready: () => ready,
     fresh: async () => {},
     editable: () => editable,
-    run: (profileId, action, payload, h) => {
+    docPath: () => 'C:/docs/g.md',
+    subscribe: (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    run: (profileId, action, payload, h, guard) => {
+      guards.push(guard);
       const r = { h, payload, active: true, cancel: vi.fn() } as unknown as Fake;
       runs.push(r);
       expect(profileId).toBe('q');
@@ -371,5 +381,76 @@ describe('the surface', () => {
     type(view, 'x');
     stop();
     expect(seen).toEqual(['ghost', undefined]);
+  });
+});
+
+describe('never send and the settings change under it', () => {
+  const settle = async () => void (await vi.advanceTimersByTimeAsync(0));
+
+  it('a pending timer does not ask once the gate says no (never send turned on during the pause)', async () => {
+    const view = open(PROSE.slice(0, -1));
+    type(view, '.');
+    await pause(GHOST_PAUSE_MS - 300);
+    ready = null;
+    listeners.forEach((cb) => cb());
+    await pause(1000);
+    expect(runs).toHaveLength(0);
+  });
+
+  it('a request being made while the profiles are read does not go out once the gate says no', async () => {
+    let release: () => void = () => {};
+    env.fresh = () => new Promise<void>((r) => (release = r));
+    const view = open(PROSE.slice(0, -1));
+    type(view, '.');
+    await pause();
+    ready = null;
+    listeners.forEach((cb) => cb());
+    release();
+    await settle();
+    expect(runs).toHaveLength(0);
+  });
+
+  it('a run in progress is cancelled and the ghost never shows', async () => {
+    const view = open(PROSE.slice(0, -1));
+    type(view, '.');
+    await pause();
+    expect(runs).toHaveLength(1);
+    ready = null;
+    listeners.forEach((cb) => cb());
+    expect(runs[0]!.cancel).toHaveBeenCalled();
+    runs[0]!.h.onText('Gulls circled over ');
+    await settle();
+    expect(ghostShown()).toBeNull();
+  });
+
+  it('a visible ghost goes when the gate says no', async () => {
+    const view = open(PROSE.slice(0, -1));
+    type(view, '.');
+    await pause();
+    runs[0]!.h.onText('Gulls circled over ');
+    await settle();
+    expect(ghostShown()).not.toBeNull();
+    ready = null;
+    listeners.forEach((cb) => cb());
+    expect(ghostShown()).toBeNull();
+    expect(visibleSurface()).toBeNull();
+  });
+
+  it('the request carries the document path and the origin the gate named', async () => {
+    const view = open(PROSE.slice(0, -1));
+    type(view, '.');
+    await pause();
+    expect(guards[0]).toEqual({ docPath: 'C:/docs/g.md', origin: 'https://api.anthropic.com' });
+  });
+
+  it('Tab does nothing when the editor became read-only while a ghost was showing', async () => {
+    const view = open(PROSE.slice(0, -1));
+    type(view, '.');
+    await pause();
+    runs[0]!.h.onText('Gulls circled over ');
+    await settle();
+    editable = false;
+    expect(acceptGhost(view)).toBe(false);
+    expect(ed.getText()).toBe(PROSE);
   });
 });

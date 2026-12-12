@@ -5,13 +5,13 @@
 //
 // Nothing runs on the keystroke path beyond cancelling and re-arming one timer. Whether the settings allow it at all
 // (Helpful, AI kind on, a profile with a key, an acknowledged origin, never-send off) is asked only when the timer fires.
-import { ensureSyntaxTree } from '@codemirror/language';
+import { syntaxTree } from '@codemirror/language';
 import { Annotation, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { ghostReady, profilesFresh } from '../ai/gate';
+import { ghostReady, pathFor, profilesFresh } from '../ai/gate';
 import { continueTarget, paragraphAt, payloadOf } from '../ai/payload';
 import { startRun, type AiRun } from '../ai/run';
-import { suggestionEnabled } from '../suggest/engine.svelte';
+import { ignores, suggestionEnabled } from '../suggest/engine.svelte';
 import { createPolicy } from '../suggest/policy';
 import { hideSurface, showSurface, visibleSurface, type Surface } from '../suggest/surfaces';
 import { editorEditable } from './active';
@@ -24,16 +24,30 @@ const MIN_WORDS = 3;
 
 /** What ghost text needs from the rest of the app; the editor is given the real one, the tests their own. */
 export interface GhostEnv {
-  /** The Quick profile to ask, or null when any condition of the settings is not met. */
-  ready(docId: string): { profileId: string } | null;
-  /** Let the list of profiles be read again if it is old. */
-  fresh(): Promise<void>;
+  /** The Quick profile to ask and the origin it goes to, or null when any condition of the settings is not met. */
+  ready(docId: string): { profileId: string; origin: string } | null;
+  /** Read the profiles (and the document's sidecar) again before asking. */
+  fresh(docId: string): Promise<void>;
+  /** The file of the document, for the backend's own never-send check (null: untitled). */
+  docPath?(docId: string): string | null;
+  /** Called when "Never send" or anything else the gate reads may have changed. */
+  subscribe?(cb: () => void): () => void;
   /** The editor on screen can be edited (not locked, not in Preview). */
   editable(): boolean;
   run: typeof startRun;
 }
 
-export const defaultGhostEnv = (): GhostEnv => ({ ready: ghostReady, fresh: profilesFresh, editable: editorEditable, run: startRun });
+export const defaultGhostEnv = (): GhostEnv => ({
+  ready: ghostReady,
+  fresh: async (docId) => {
+    await profilesFresh();
+    await ignores.ensure(docId, pathFor(docId));
+  },
+  docPath: pathFor,
+  subscribe: (cb) => ignores.subscribe(cb),
+  editable: editorEditable,
+  run: startRun,
+});
 
 // ---- Where ghost text may ask ---------------------------------------------------------------------------------
 
@@ -51,17 +65,20 @@ export interface GhostContext {
 const BARE_MARKER = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s+\[[ xX]\])?\s*$/;
 const NOT_PROSE = /^(?:FencedCode|CodeBlock|InlineCode|Table|HTMLBlock|CommentBlock|ProcessingInstructionBlock|ATXHeading|SetextHeading|HorizontalRule|LinkReference)/;
 const SENTENCE_END = /[.!?…](?=["'”’)\]]*(?:\s|$))/g;
-const MATH_LOOKBACK = 4000;
 
 const sentenceEnds = (text: string): number => text.match(SENTENCE_END)?.length ?? 0;
 
-/** Display or inline math is open at `pos`. */
-function inMath(state: EditorState, pos: number): boolean {
+/** Inline math is open on this line (an odd number of unescaped dollar signs before the caret). */
+function inInlineMath(state: EditorState, pos: number): boolean {
   const line = state.doc.lineAt(pos);
   const before = state.sliceDoc(line.from, pos).replace(/\\\$/g, '');
-  const display = state.sliceDoc(Math.max(0, line.from - MATH_LOOKBACK), pos).replace(/\\\$/g, '').match(/\$\$/g)?.length ?? 0;
-  if (display % 2 === 1) return true;
   return (before.replace(/\$\$/g, '').match(/\$/g)?.length ?? 0) % 2 === 1;
+}
+
+/** Is a display math block (`$$ ... $$`) open at `pos`? Looks back only through this paragraph, never the whole document. */
+function inDisplayMath(state: EditorState, from: number, pos: number): boolean {
+  const text = state.sliceDoc(from, pos).replace(/\\\$/g, '');
+  return (text.match(/\$\$/g)?.length ?? 0) % 2 === 1;
 }
 
 /** The paragraph the caret ends, when ghost text may continue it; null in code, front matter, math, tables, headings and so on. */
@@ -76,14 +93,17 @@ export function ghostContext(state: EditorState): GhostContext | null {
   if (line.number < doc.lines && doc.line(line.number + 1).text.trim() !== '') return null;
   const fm = frontMatterRange(doc);
   if (fm && head <= fm.to) return null;
-  if (inMath(state, head)) return null;
-  const tree = ensureSyntaxTree(state, Math.min(doc.length, head + 1), 30);
-  if (!tree) return null;
+  if (inInlineMath(state, head)) return null;
+  // The tree as it stands: the parser has had its idle time while the writer paused. A tree that has not reached
+  // the caret yet is not forced here (that work would land on a keystroke); the next pause asks again.
+  const tree = syntaxTree(state);
+  if (tree.length < head) return null;
   for (let node: { name: string; parent: unknown } | null = tree.resolveInner(head, -1); node; node = node.parent as typeof node) {
     if (NOT_PROSE.test(node.name)) return null;
   }
   const p = paragraphAt(doc, head);
   if (!p) return null;
+  if (inDisplayMath(state, p.from, head)) return null;
   const text = doc.sliceString(p.from, head);
   if (text.trim().split(/\s+/).length < MIN_WORDS) return null;
   return { pos: head, from: p.from, text, ends: sentenceEnds(text) };
@@ -159,6 +179,7 @@ class GhostPlugin {
   /** The paragraph that was asked about, and how many sentence ends it had: it is not asked again until it has more. */
   private asked: { from: number; ends: number } | null = null;
   private readonly surface: Surface;
+  private readonly unsubscribe: (() => void) | undefined;
 
   constructor(
     readonly view: EditorView,
@@ -167,6 +188,11 @@ class GhostPlugin {
     this.env = opts.env ?? defaultGhostEnv();
     instances.set(view, this);
     this.surface = { kind: 'ghost', accept: () => this.accept(), acceptWord: () => this.acceptWord(), dismiss: () => this.dismiss() };
+    // "Never send" turned on (the ribbon, the dialog), or the gate shut for any other reason: whatever is pending, asking
+    // or showing goes, not only what is visible.
+    this.unsubscribe = this.env.subscribe?.(() => {
+      if (!this.destroyed && !this.env.ready(this.opts.docId)) this.hide();
+    });
   }
 
   update(u: ViewUpdate): void {
@@ -225,16 +251,17 @@ class GhostPlugin {
     this.policy.noteComposition(false);
     this.policy.setSurface(visibleSurface()?.kind ?? null);
     if (!this.policy.canShow('ghost')) return;
-    await this.env.fresh();
-    // Anything typed or moved while the profiles were read: not now.
-    if (this.destroyed || this.composing || view.state.doc !== state.doc || !view.state.selection.eq(state.selection)) return;
+    const token = this.token;
+    await this.env.fresh(this.opts.docId);
+    // Anything typed or moved (or the gate shut) while the profiles were read: not now.
+    if (this.destroyed || token !== this.token || this.composing || view.state.doc !== state.doc || !view.state.selection.eq(state.selection)) return;
     const ready = this.env.ready(this.opts.docId);
     if (!ready) return;
     this.asked = { from: ctx.from, ends: ctx.ends };
-    this.request(ready.profileId, state, ctx);
+    this.request(ready, state, ctx);
   }
 
-  private request(profileId: string, state: EditorState, ctx: GhostContext): void {
+  private request(ready: { profileId: string; origin: string }, state: EditorState, ctx: GhostContext): void {
     const target = continueTarget(state, ctx.pos);
     const token = ++this.token;
     const mine = () => token === this.token && !this.destroyed;
@@ -250,7 +277,7 @@ class GhostPlugin {
         showSurface(this.surface);
       }
     };
-    this.run = this.env.run(profileId, 'ghost', payloadOf({ text: target.text, before: target.before, headingPath: target.headingPath }), {
+    this.run = this.env.run(ready.profileId, 'ghost', payloadOf({ text: target.text, before: target.before, headingPath: target.headingPath }), {
       onText: (full) => {
         if (mine()) show(full, false);
       },
@@ -263,7 +290,7 @@ class GhostPlugin {
       onError: () => {
         if (mine()) this.hide();
       },
-    });
+    }, { docPath: this.env.docPath?.(this.opts.docId) ?? null, origin: ready.origin });
   }
 
   // -- Tab, Ctrl+Right, Esc --
@@ -271,7 +298,7 @@ class GhostPlugin {
   /** Put `text` into the document at the caret, as one step of its own. */
   private take(text: string, rest: string): boolean {
     const g = this.view.state.field(ghostField);
-    if (!g || !this.visible) return false;
+    if (!g || !this.visible || !this.env.editable()) return false;
     const to = g.pos + text.length;
     this.run?.cancel();
     this.run = null;
@@ -318,6 +345,7 @@ class GhostPlugin {
 
   destroy(): void {
     this.destroyed = true;
+    this.unsubscribe?.();
     if (instances.get(this.view) === this) instances.delete(this.view);
     this.stop();
   }

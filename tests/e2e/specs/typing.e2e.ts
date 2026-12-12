@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browser, $, expect } from '@wdio/globals';
 import { collect, format, installProbe, makeFixture } from '../../../scripts/bench-typing';
-import { docArea, wipeRecovery } from '../helpers';
+import { dataDir, docArea, wipeRecovery } from '../helpers';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const application = path.join(root, 'src-tauri', 'target', 'debug', 'markflow.exe');
@@ -69,5 +69,42 @@ describe('typing latency on a 100 KB document', () => {
     // Leave the sidebar shut for the specs after this one.
     await browser.keys(['Control', 'Shift', 'o']);
     await browser.releaseActions();
+  });
+
+  it(`keeps it within ${BUDGET_MS} ms at p95 in Helpful mode with a Quick profile and an agreed provider`, async () => {
+    // A local profile that needs no key, on a port nothing listens on: ghost text is armed after every keystroke and its
+    // request would fail at once. No real service is ever contacted.
+    const settingsFile = path.join(dataDir(), 'settings.json');
+    const before = fs.existsSync(settingsFile) ? fs.readFileSync(settingsFile) : null;
+    fs.mkdirSync(dataDir(), { recursive: true });
+    fs.writeFileSync(
+      settingsFile,
+      JSON.stringify({
+        suggestions: { intensity: 'helpful' },
+        ai: {
+          quickProfile: 'quick1',
+          acknowledged: ['http://127.0.0.1:9'],
+          profiles: [{ id: 'quick1', name: 'Quick', preset: 'custom', wire: 'openAiChat', baseUrl: 'http://127.0.0.1:9/v1', model: 'm', auth: { kind: 'none' }, extraHeaders: {}, fallbacks: false }],
+        },
+      }),
+    );
+    try {
+      const file = path.join(dir, 'big.md');
+      fs.writeFileSync(dialogFile, JSON.stringify([[file]]));
+      wipeRecovery();
+      await browser.reloadSession({ 'tauri:options': { application } } as WebdriverIO.Capabilities);
+      await docArea().waitForExist();
+      await browser.keys(['Control', 'o']);
+      await browser.releaseActions();
+      await expect($('[aria-label="Open documents"] [role="tab"][aria-selected="true"]')).toHaveText('big.md');
+      await docArea().click();
+      await browser.keys(['Control', 'Home']);
+      await browser.releaseActions();
+      await browser.pause(500);
+      await measure();
+    } finally {
+      if (before) fs.writeFileSync(settingsFile, before);
+      else fs.rmSync(settingsFile, { force: true });
+    }
   });
 });

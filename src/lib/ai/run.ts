@@ -18,12 +18,20 @@ export interface AiPayload {
   question: string;
 }
 
-export type FailureKind = 'unauthorized' | 'rateLimited' | 'timeout' | 'refused' | 'network' | 'other';
+export type FailureKind = 'unauthorized' | 'rateLimited' | 'timeout' | 'refused' | 'network' | 'neverSend' | 'changed' | 'empty' | 'ackFailed' | 'other';
 export interface AiFailure {
   kind: FailureKind;
   message: string;
   /** Seconds, for a provider that is limiting requests. */
   retryAfter?: number;
+}
+
+/** What the backend checks again before it sends: the document it is for and the provider origin agreed to. */
+export interface RunGuard {
+  /** The file of the document (null for an untitled one: the page's own check is then the only one). */
+  docPath: string | null;
+  /** `scheme://host[:port]` the user agreed to send text to. */
+  origin: string;
 }
 
 export interface RunHandlers {
@@ -49,6 +57,9 @@ const KINDS: Record<string, FailureKind> = {
   Network: 'network',
   Http: 'network',
   Malformed: 'network',
+  NeverSend: 'neverSend',
+  Unacknowledged: 'changed',
+  OriginChanged: 'changed',
 };
 
 /** A failure as the card says it. `Cancelled` is null: the user asked for that, it is not news. */
@@ -60,7 +71,7 @@ export function toFailure(e: unknown): AiFailure | null {
   return { kind: KINDS[kind] ?? 'other', message, retryAfter: typeof o.retryAfter === 'number' ? o.retryAfter : undefined };
 }
 
-export function startRun(profileId: string, action: AiAction, payload: AiPayload, handlers: RunHandlers): AiRun {
+export function startRun(profileId: string, action: AiAction, payload: AiPayload, handlers: RunHandlers, guard: RunGuard): AiRun {
   let alive = true;
   let cancelled = false;
   let requestId: string | null = null;
@@ -85,7 +96,7 @@ export function startRun(profileId: string, action: AiAction, payload: AiPayload
       if (failure) handlers.onError(failure);
     }
   };
-  invoke<string>('ai_run', { profileId, action, payload, channel })
+  invoke<string>('ai_run', { profileId, action, payload, docPath: guard.docPath, expectedOrigin: guard.origin, channel })
     .then((id) => {
       requestId = id;
       if (cancelled) stop();

@@ -114,6 +114,21 @@ describe('the result card', () => {
     expect(live.textContent).toBe('Result ready.');
   });
 
+  it('takes the focus when it first opens, but a re-mount does not take it back', async () => {
+    card.current = model();
+    const first = render(AiResultCard);
+    await settle();
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: 'AI result' }));
+    first.unmount();
+    const other = document.createElement('button');
+    document.body.append(other);
+    other.focus();
+    render(AiResultCard);
+    await settle();
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+
   it('Esc inside the card discards it', async () => {
     card.current = model();
     render(AiResultCard);
@@ -144,6 +159,25 @@ describe('the card in the editor', () => {
     setActiveEditor(null);
     ed.destroy();
     host.remove();
+  });
+
+  it('Enter on the card itself does not accept; only the Accept button does', async () => {
+    let h: import('../ai/run').RunHandlers | undefined;
+    vi.mocked(startRun).mockImplementation((_p, _a, _pl, handlers) => {
+      h = handlers;
+      return { active: true, cancel: vi.fn() };
+    });
+    ed.view.dispatch({ selection: { anchor: 0, head: 11 } });
+    await runAction({ titleKey: 'assist.improve', action: 'improve', mode: 'replace' });
+    h!.onDone('Alpha gamma.');
+    for (let i = 0; i < 20 && !host.querySelector('[aria-label="AI result"]'); i++) await new Promise((r) => setTimeout(r, 10));
+    const el = host.querySelector<HTMLElement>('[aria-label="AI result"]')!;
+    await settle();
+    await fireEvent.keyDown(el, { key: 'Enter' });
+    expect(ed.getText()).toBe('Alpha beta.\n\nGamma delta.');
+    expect(card.current?.status).toBe('done');
+    await fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    expect(ed.getText()).toBe('Alpha gamma.\n\nGamma delta.');
   });
 
   it('opens under the last line of the text, without changing the document, and takes the focus', async () => {

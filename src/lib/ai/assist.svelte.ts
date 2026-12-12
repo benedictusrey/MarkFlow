@@ -6,10 +6,11 @@ import { activeEditor, editorEditable } from '../editor/active';
 import { cardField, cardHooks, closeCardEffect, openCardEffect, restoreSelection } from '../editor/aiCard';
 import { t } from '../i18n/t';
 import { documents } from '../state/documents.svelte';
-import { acknowledge, hostOf, isAcknowledged, neverSendOn, originOf, profileFor, refreshProfiles } from './gate';
-import { continueTarget, docTarget, payloadOf, rewriteTarget, sendPreview } from './payload';
+import { acknowledge, hostOf, isAcknowledged, neverSendOn, originOf, pathFor, profileFor, refreshProfiles, sendCheck } from './gate';
+import { continueTarget, docTarget, headingPathAt, payloadOf, rewriteTarget, sendPreview } from './payload';
 import { stopAsk } from './ask.svelte';
-import { calm, showSetupCard } from './setupCard';
+import { ignores } from '../suggest/engine.svelte';
+import { blockedBar, calm, showSetupCard } from './setupCard';
 import { startRun, type AiAction, type AiFailure, type AiPayload, type AiRun } from './run';
 
 /** How the result goes into the document: over the text it came from, at the caret, or under the text. */
@@ -36,6 +37,8 @@ export interface CardModel {
   /** The reply so far; empty after a failure (a partial reply is never kept). */
   text: string;
   failure: AiFailure | null;
+  /** Focus went to the card once already: a card that is drawn again does not take it back. */
+  focused?: boolean;
 }
 
 export interface ActionDef {
@@ -80,6 +83,11 @@ function fitTo(original: string, reply: string): string {
 
 function start(m: CardModel): void {
   run?.cancel();
+  // The last look before anything leaves: the flag may have been turned on since the card opened.
+  if (neverSendOn(m.docId)) {
+    discardCard(false);
+    return blockedBar('never');
+  }
   const id = m.id;
   const token = ++runToken;
   const mine = () => token === runToken && card.current?.id === id;
@@ -95,7 +103,7 @@ function start(m: CardModel): void {
     onDone: (full) => {
       if (!mine()) return;
       if (full.trim() === '') {
-        m.failure = { kind: 'other', message: t('assist.empty') };
+        m.failure = { kind: 'empty', message: '' };
         m.status = 'error';
         return;
       }
@@ -109,18 +117,23 @@ function start(m: CardModel): void {
       m.failure = failure;
       m.status = 'error';
     },
-  });
+  }, { docPath: pathFor(m.docId), origin: m.origin });
 }
+
+/** Still the same document on screen, still editable, still allowed to send: what every wait must come back to. */
+const stillHere = (docId: string): boolean => activeEditor()?.docId === docId && editorEditable() && !neverSendOn(docId);
 
 /** Run an Assist action: open the card under the text, and ask (after the first-use preview, once per provider). */
 export async function runAction(def: ActionDef): Promise<void> {
-  const ed = activeEditor();
-  if (!ed || !editorEditable()) return;
-  if (neverSendOn(documents.active.id)) {
-    calm(t('assist.neverSendBar'), { label: t('assist.neverSendTurnOff'), command: 'assist.neverSend' });
-    return;
-  }
+  const first = activeEditor();
+  if (!first || !editorEditable()) return;
+  const docId = first.docId;
+  const check = await sendCheck(docId);
+  if (check !== 'ok') return blockedBar(check);
   await refreshProfiles();
+  // A tab switch, a lock or the flag turning on during the waits: quietly nothing.
+  if (!stillHere(docId)) return;
+  const ed = activeEditor()!;
   const profile = profileFor('quality');
   if (!profile) return showSetupCard();
   const state = ed.view.state;
@@ -142,7 +155,7 @@ export async function runAction(def: ActionDef): Promise<void> {
     payload = payloadOf({ text: c.text, before: c.before, headingPath: c.headingPath });
   } else {
     const d = docTarget(state);
-    if (d.capped) return void calm(t('assist.tooLong'));
+    if (d.capped) return void calm(t(sel.empty ? 'assist.tooLong' : 'assist.selectionTooLong'));
     if (d.text.trim() === '') return void calm(t('assist.nothingSelected'));
     from = sel.from;
     to = sel.to;
@@ -182,43 +195,46 @@ export async function sendCard(): Promise<void> {
   try {
     await acknowledge(m.origin);
   } catch {
-    m.failure = { kind: 'other', message: t('assist.ackFailed') };
+    m.failure = { kind: 'ackFailed', message: '' };
     m.status = 'error';
     return;
   }
-  if (card.current?.id === m.id) start(card.current);
+  // The dialog may have turned "Never send" on while the preview was open: it is asked again, not assumed.
+  const cur = card.current;
+  if (!cur || cur.id !== m.id || !stillHere(cur.docId)) return;
+  start(cur);
 }
 
 /** Ask again: the text is read again from where the card is, so a changed range is asked about as it now stands. */
 export async function retryCard(): Promise<void> {
   const m = card.current;
   if (!m) return;
-  if (neverSendOn(m.docId)) {
+  const docId = m.docId;
+  const check = await sendCheck(docId);
+  if (check !== 'ok') {
     discardCard();
-    calm(t('assist.neverSendBar'), { label: t('assist.neverSendTurnOff'), command: 'assist.neverSend' });
-    return;
+    return blockedBar(check);
   }
   await refreshProfiles();
+  if (card.current?.id !== m.id || !stillHere(docId)) return;
   const profile = profileFor('quality');
-  if (card.current?.id !== m.id) return;
   if (!profile) {
     discardCard();
     return showSetupCard();
   }
   const cur = card.current;
   cur.profileId = profile.id;
-  if (cur.mode === 'replace') {
-    const a = anchorOf(cur);
-    if (a) {
-      const now = a.v.state.doc.sliceString(a.f.from, a.f.to);
-      cur.original = now;
-      cur.payload = { ...cur.payload, text: now };
-      cur.preview = sendPreview(cur.action, cur.payload);
-    }
+  const a = anchorOf(cur);
+  if (cur.mode === 'replace' && a) {
+    const now = a.v.state.doc.sliceString(a.f.from, a.f.to);
+    cur.original = now;
+    // The text may now sit under another heading.
+    cur.payload = { ...cur.payload, text: now, headingPath: headingPathAt(a.v.state, a.f.from) };
+    cur.preview = sendPreview(cur.action, cur.payload);
   }
-  if (!isAcknowledged(originOf(profile))) {
-    cur.origin = originOf(profile);
-    cur.host = hostOf(cur.origin);
+  cur.origin = originOf(profile);
+  cur.host = hostOf(cur.origin);
+  if (!isAcknowledged(cur.origin)) {
     run?.cancel();
     cur.status = 'preview';
     return;
@@ -248,7 +264,11 @@ export function discardCard(restore = true): void {
 /** Take the result into the document: one transaction, so one undo step. False when it could not (the text changed). */
 export function acceptCard(): boolean {
   const m = card.current;
-  if (!m || m.status !== 'done' || !editorEditable()) return false;
+  if (!m || m.status !== 'done') return false;
+  if (!editorEditable()) {
+    calm(t('assist.card.readOnly'));
+    return false;
+  }
   const a = anchorOf(m);
   if (!a) return false;
   const { v, f } = a;
@@ -306,6 +326,13 @@ export function cancelForSwitch(): void {
   runToken++;
   card.current = null;
 }
+
+// "Never send" turned on, from the ribbon, the dialog or anywhere else: a card that is up for that document goes at once,
+// a request that is streaming is cancelled, and a first-use preview cannot be sent.
+ignores.subscribe(() => {
+  const m = card.current;
+  if (m && ignores.neverSend(m.docId)) discardCard(false);
+});
 
 cardHooks.live = (id) => card.current?.id === id;
 cardHooks.discard = () => discardCard();

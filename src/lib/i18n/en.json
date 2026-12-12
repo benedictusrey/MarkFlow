@@ -952,5 +952,9 @@
   "assist.ask.empty": "Ask a question about this document. The answer is not saved.",
   "assist.ask.working": "Writing the answer…",
   "assist.ask.ready": "Answer ready.",
-  "assist.ask.noQuestion": "Type a question first."
+  "assist.ask.noQuestion": "Type a question first.",
+  "assist.err.changed": "This provider's address changed. Check AI providers, then try again.",
+  "assist.neverSendUnreadable": "Could not check whether this document is set to never send text to AI, so nothing was sent. Try again.",
+  "assist.selectionTooLong": "The selection is too long to send. Select less and try again.",
+  "assist.card.readOnly": "The editor is read-only right now, so nothing was changed. Unlock it to put the result in."
 }

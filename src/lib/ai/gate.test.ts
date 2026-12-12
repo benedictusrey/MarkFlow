@@ -5,7 +5,7 @@ import { documents } from '../state/documents.svelte';
 import { defaultSettings, loadSettings, settings } from '../state/settings.svelte';
 import { ignores } from '../suggest/engine.svelte';
 import type { ProfileView } from './api';
-import { acknowledge, ghostReady, hostOf, isAcknowledged, originOf, profileFor, refreshProfiles, revoke, setNeverSend, neverSendOn } from './gate';
+import { acknowledge, ghostReady, hostOf, isAcknowledged, originOf, profileFor, profilesFresh, refreshProfiles, revoke, setNeverSend, neverSendOn } from './gate';
 
 const view = (over: Partial<ProfileView> = {}): ProfileView => ({
   id: 'q', name: 'Quick', preset: 'anthropic', wire: 'anthropicMessages', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-haiku-5-5',
@@ -85,7 +85,7 @@ describe('ghost text needs every condition', () => {
   });
 
   it('is ready with Helpful, AI on, a Quick profile with a key, an acknowledged origin and no never-send', () => {
-    expect(ghostReady(documents.active.id)).toEqual({ profileId: 'q' });
+    expect(ghostReady(documents.active.id)).toEqual({ profileId: 'q', origin: 'https://api.anthropic.com' });
   });
 
   it('never in Quiet or Off', () => {
@@ -107,5 +107,19 @@ describe('ghost text needs every condition', () => {
     await acknowledge('https://api.anthropic.com');
     await setNeverSend(true);
     expect(ghostReady(documents.active.id)).toBeNull();
+  });
+});
+
+describe('the origin is never older than the profile', () => {
+  it('after the base URL was edited, ghost text is silent until the new origin is agreed to', async () => {
+    await acknowledge('https://api.anthropic.com');
+    await setNeverSend(false);
+    expect(ghostReady(documents.active.id)).not.toBeNull();
+    list = [view({ baseUrl: 'https://proxy.example.net/v1' }), view({ id: 'w', name: 'Work' })];
+    // The ghost timer asks for fresh profiles first, whatever the age of the last read.
+    await profilesFresh();
+    expect(ghostReady(documents.active.id)).toBeNull();
+    await acknowledge('https://proxy.example.net');
+    expect(ghostReady(documents.active.id)).toEqual({ profileId: 'q', origin: 'https://proxy.example.net' });
   });
 });
