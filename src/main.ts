@@ -5,6 +5,7 @@ import './styles/base.css';
 import './styles/motion.css';
 import './styles/prose.css';
 import './styles/forced.css';
+import './styles/print.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { bootTheme } from './lib/theme/sync.svelte';

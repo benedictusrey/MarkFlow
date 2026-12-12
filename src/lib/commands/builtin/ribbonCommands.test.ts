@@ -180,8 +180,6 @@ describe('Zen', () => {
 
 describe('what belongs to later tasks', () => {
   const later = [
-    'edit.copyRich',
-    'file.print', 'export.html', 'export.pdf', 'export.docx',
     'help.checkUpdates', 'help.reportIssue',
     'review.readability', 'review.outlineCheck', 'review.linkChecker', 'review.compareSnapshot', 'review.compareSaved',
   ];
@@ -191,6 +189,21 @@ describe('what belongs to later tasks', () => {
     expect(enabled(id)).toBe(false);
     expect(cmd.disabledReason).toBe('Not available yet');
     expect(await execute(id)).toBe(false);
+  });
+});
+
+describe('export, print and copy (Task 23)', () => {
+  it.each(['edit.copyRich', 'file.print', 'export.html', 'export.pdf', 'export.docx'])('%s is live', (id) => {
+    mount('# Doc');
+    expect(get(id), id).toBeDefined();
+    expect(enabled(id), id).toBe(true);
+    expect(get(id)!.disabledReason).toBeUndefined();
+  });
+  it('Print opens the Print page of the backstage', async () => {
+    const { backstage } = await import('../../shell/backstage/backstageState.svelte');
+    expect(await execute('file.print')).toBe(true);
+    expect(backstage.open && backstage.page).toBe('print');
+    backstage.open = false;
   });
 });
 

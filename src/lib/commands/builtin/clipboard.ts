@@ -1,7 +1,7 @@
-// Home > Clipboard. Text goes through the clipboard plugin (reading it from script would ask the webview for
+// Home > Clipboard. Text and HTML go through the clipboard plugin (reading it from script would ask the webview for
 // permission, and the webview never answers). The shortcuts themselves are the editor's own paste, cut and copy
 // events; these commands are for the ribbon buttons and the palette.
-import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager';
+import { readText, writeHtml, writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { activeEditor, editorEditable, editorShown, runEditorCommand } from '../../editor/active';
 import { parseDelimited } from '../../editor/csv';
 import { cancelPlainPaste, handlePaste, insertPlainText } from '../../editor/paste';
@@ -9,7 +9,7 @@ import { insertTableRows } from '../../editor/tables';
 import { t } from '../../i18n/t';
 import { renderMarkdown } from '../../ipc/api';
 import type { Command } from '../registry';
-import { inOtherTextField, later, notify, registerAll } from './util';
+import { inOtherTextField, notify, registerAll } from './util';
 
 const free = () => editorEditable() && !inOtherTextField();
 const shown = () => editorShown() && !inOtherTextField();
@@ -70,7 +70,27 @@ export function clipboardCommands(): Command[] {
         activeEditor()?.focus();
       },
     },
-    later('edit.copyRich', t('edit.copyRich'), 'clipboard-type'),
+    {
+      id: 'edit.copyRich',
+      title: t('edit.copyRich'),
+      icon: 'clipboard-type',
+      enabled: shown,
+      // Formatted, for pasting into a word processor or a mail: the export's HTML (math as MathML, diagrams as SVG),
+      // with the words as plain text for programs that take no HTML. The selection, or the whole document.
+      run: async () => {
+        const ed = activeEditor();
+        if (!ed) return;
+        try {
+          const { buildExportBody } = await import('../../export/build');
+          const body = await buildExportBody(selectedText() || ed.getText(), 'clipboard');
+          await writeHtml(body.html, body.plain);
+          notify(t('clipboard.richCopied'));
+        } catch {
+          notify(t('clipboard.richFailed'), 'error');
+        }
+        ed.focus();
+      },
+    },
     {
       id: 'edit.copyHtml',
       title: t('edit.copyHtml'),

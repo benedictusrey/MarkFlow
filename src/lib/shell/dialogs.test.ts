@@ -49,9 +49,16 @@ describe('Keyboard shortcuts', () => {
     expect(screen.getAllByRole('row').length).toBe(2);
     expect(screen.getByRole('row', { name: /Footnote.*Ctrl\+Alt\+F/ })).toBeTruthy();
   });
-  it('Print is there but disabled until printing exists', () => {
-    render(ShortcutsDialog, { onclose: () => {} });
-    expect((screen.getByRole('button', { name: 'Print' }) as HTMLButtonElement).disabled).toBe(true);
+  it('Print closes the list and opens the Print page', async () => {
+    const { backstage } = await import('./backstage/backstageState.svelte');
+    const onclose = vi.fn();
+    render(ShortcutsDialog, { onclose });
+    const print = screen.getByRole('button', { name: 'Print' }) as HTMLButtonElement;
+    expect(print.disabled).toBe(false);
+    await fireEvent.click(print);
+    expect(onclose).toHaveBeenCalledOnce();
+    expect(backstage.open && backstage.page).toBe('print');
+    backstage.open = false;
   });
 });
 

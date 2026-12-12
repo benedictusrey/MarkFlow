@@ -20,7 +20,7 @@
     return q ? rows.filter((r) => r.title.toLowerCase().includes(q) || r.keys.toLowerCase().includes(q)) : rows;
   });
 
-  /** Print is a command like the others; it stays dimmed until printing exists. */
+  /** Print is a command like the others: the list steps aside for the Print page. */
   const print = $derived(all().find((c) => c.id === 'file.print'));
   const canPrint = $derived(print ? (print.enabled ? print.enabled(getContext()) : true) : false);
 </script>
@@ -41,7 +41,10 @@
   </div>
   <p class="note">{t('help.imeNote')}</p>
   <div class="buttons">
-    <button type="button" disabled={!canPrint} title={canPrint ? undefined : t('common.notAvailableYet')} onclick={() => void execute('file.print')}>{t('file.print')}</button>
+    <button type="button" disabled={!canPrint} title={canPrint ? undefined : t('common.notAvailableYet')} onclick={() => {
+        onclose();
+        void execute('file.print');
+      }}>{t('file.print')}</button>
     <button type="button" onclick={onclose}>{t('dialog.close')}</button>
   </div>
 </DialogShell>

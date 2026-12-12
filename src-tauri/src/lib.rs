@@ -25,14 +25,15 @@ pub fn run() {
         }));
     // Remembers the window's size and place in the real config folder; runs that isolate their data skip it.
     let builder = if window_state_enabled(test_base().is_some()) {
-        builder.plugin(tauri_plugin_window_state::Builder::default().build())
+        builder.plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[render::export_pdf::PDF_WINDOW]).build())
     } else {
         builder
     };
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        // Text only (the capability grants read-text and write-text): Paste as plain text, Table from clipboard, Copy as HTML.
+        // Text and HTML (the capability grants read-text, write-text and write-html): Paste as plain text, Table from
+        // clipboard, Copy as HTML, Copy as rich text.
         .plugin(tauri_plugin_clipboard_manager::init())
         // Only the Snap Layouts helper is used (the title bar and its buttons are drawn by the app).
         .plugin(tauri_plugin_decorum::init())
@@ -44,6 +45,7 @@ pub fn run() {
             app.manage(doc::image::KnownPaths::default());
             app.manage(workspace::Workspace::default());
             app.manage(ai::commands::AiState::new(std::sync::Arc::new(ai::keystore::OsKeyStore)));
+            app.manage(render::export_html::LastExport::default());
             app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()), generation: Default::default() });
 
             let data = data_dir(app.handle())?;
@@ -72,8 +74,9 @@ pub fn run() {
             Ok(())
         })
         .on_page_load(|webview, payload| {
-            // A page that is loading or reloading has lost its channels: nothing may keep running for it.
-            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+            // A page that is loading or reloading has lost its channels: nothing may keep running for it. Only the
+            // app's own window counts (the hidden PDF export window loads pages too).
+            if webview.label() == "main" && matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 use tauri::Manager;
                 if let Some(a) = webview.app_handle().try_state::<ai::commands::AiState>() {
                     a.cancel_all();
@@ -81,7 +84,7 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Destroyed = event {
+            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
                 use tauri::Manager;
                 if let Some(a) = window.app_handle().try_state::<ai::commands::AiState>() {
                     a.cancel_all();
@@ -160,6 +163,10 @@ pub fn run() {
             doc::image::local_open,
             render::html_to_md::html_to_markdown,
             render::markdown::render_markdown,
+            render::export_html::export_html,
+            render::export_html::export_reveal,
+            render::export_pdf::export_pdf,
+            render::export_docx::export_docx,
             commands::open_external,
             platform::session::session_ending,
             platform::chrome::windows_11_build,
@@ -207,6 +214,15 @@ fn data_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
         return Ok(base);
     }
     Ok(app.path().app_local_data_dir()?.join("MarkFlow"))
+}
+
+/// `<app cache>/MarkFlow`: temporary files (the page a PDF export prints).
+pub fn cache_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
+    use tauri::Manager;
+    if let Some(base) = test_base() {
+        return Ok(base.join("cache"));
+    }
+    Ok(app.path().app_cache_dir()?.join("MarkFlow"))
 }
 
 /// `<app config>/MarkFlow`: settings and recent files.

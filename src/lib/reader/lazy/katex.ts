@@ -6,3 +6,8 @@ import 'katex/dist/katex.min.css';
 export function renderMath(src: string, display: boolean): string {
   return katex.renderToString(src, { displayMode: display, throwOnError: false, trust: false, strict: 'ignore' });
 }
+
+/** For export: MathML only (no HTML layer, so no KaTeX style sheet or font is needed where it is pasted or opened). */
+export function renderMathML(src: string, display: boolean): string {
+  return katex.renderToString(src, { displayMode: display, output: 'mathml', throwOnError: false, trust: false, strict: 'ignore' });
+}

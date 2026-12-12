@@ -4,11 +4,11 @@ import { registerBackstageCommands } from './backstage';
 import { registerClipboardCommands } from './clipboard';
 import { registerContextualCommands } from './contextual';
 import { registerEditCommands } from './edit';
+import { registerExportCommands } from './export';
 import { registerFileCommands } from './file';
 import { registerFormatCommands } from './format';
 import { registerHelpCommands } from './help';
 import { registerInsertCommands } from './insert';
-import { registerLaterCommands } from './later';
 import { registerReviewCommands } from './review';
 import { registerStatusCommands } from './status';
 import { registerViewCommands } from './view';
@@ -28,7 +28,7 @@ export function registerAllBuiltins(): () => void {
     registerHelpCommands(),
     registerBackstageCommands(),
     registerContextualCommands(),
-    registerLaterCommands(),
+    registerExportCommands(),
     registerStatusCommands(),
     registerWorkspaceCommands(),
   ];

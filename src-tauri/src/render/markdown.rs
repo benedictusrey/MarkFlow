@@ -167,6 +167,11 @@ fn plain_text<'a>(node: &'a comrak::nodes::AstNode<'a>, out: &mut String) {
     }
 }
 
+/// The text of `node` without its marks (an image's alt text, a heading's words).
+pub fn plain_text_of<'a>(node: &'a comrak::nodes::AstNode<'a>, out: &mut String) {
+    plain_text(node, out);
+}
+
 /// Most block quotes and list levels one line may open. Deeper markers are escaped, so they show as text.
 const MAX_NESTING: usize = 100;
 /// Indentation kept in front of a container marker; the rest is dropped.

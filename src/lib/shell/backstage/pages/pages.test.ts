@@ -227,18 +227,46 @@ describe('Save page', () => {
 });
 
 describe('Export and Print pages', () => {
-  it('plain text is live; HTML, PDF, Word and rich text say they are not available yet; Print is dimmed', () => {
+  it('every export is live, with its options', () => {
     mockBackend();
     render(ExportPage);
-    expect((screen.getByRole('button', { name: /Plain text/ }) as HTMLButtonElement).disabled).toBe(false);
-    for (const name of [/^HTML/, /^PDF/, /^Word/, /Copy as rich text/]) {
+    for (const name of [/Plain text/, /^HTML/, /^PDF/, /^Word/, /Copy as rich text/]) {
       const b = screen.getByRole('button', { name }) as HTMLButtonElement;
-      expect(b.disabled, String(name)).toBe(true);
-      expect(b.title, String(name)).toBe('Not available yet');
+      expect(b.disabled, String(name)).toBe(false);
     }
-    cleanup();
+    expect(screen.getByRole('radio', { name: /Current theme/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Clean/ })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: /web images/i })).toBeTruthy();
+  });
+
+  it('Print shows the document on paper, puts its page size, margins and header in an @page rule, then prints', async () => {
+    mockBackend({ render_markdown: () => ({ html: '<h1>Paper</h1><p>Words</p>', headings: [], hasMath: false, hasMermaid: false, frontMatter: null }) });
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
     render(PrintPage);
-    for (const el of [...screen.getAllByRole('button'), ...screen.getAllByRole('combobox'), screen.getByRole('checkbox')]) expect((el as HTMLButtonElement).disabled).toBe(true);
+    await settle();
+    await settle();
+    const sheet = document.querySelector('.mf-print-sheet')!;
+    expect(sheet.textContent).toContain('Paper');
+    const rule = () => document.getElementById('mf-print-page')?.textContent ?? '';
+    expect(rule()).toMatch(/@page\s*\{[^}]*size:\s*(A4|letter)/);
+    await fireEvent.change(screen.getByRole('combobox', { name: /Page size/ }), { target: { value: 'A4' } });
+    await settle();
+    expect(rule()).toContain('size: A4');
+    await fireEvent.change(screen.getByRole('combobox', { name: /Page size/ }), { target: { value: 'Letter' } });
+    await fireEvent.change(screen.getByRole('combobox', { name: /Margins/ }), { target: { value: 'wide' } });
+    await settle();
+    expect(rule()).toContain('size: letter');
+    expect(rule().slice(rule().indexOf('@page'))).toContain('margin: 30mm');
+    expect(rule()).not.toContain('@top-center');
+    await fireEvent.click(screen.getByRole('checkbox', { name: /Header and footer/ }));
+    await settle();
+    expect(rule()).toContain('@top-center');
+    expect(rule()).toContain('counter(page)');
+    await fireEvent.click(screen.getByRole('button', { name: /^Print/ }));
+    expect(print).toHaveBeenCalledOnce();
+    print.mockRestore();
+    cleanup();
+    expect(document.getElementById('mf-print-page')).toBeNull();
   });
 });
 

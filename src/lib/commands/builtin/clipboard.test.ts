@@ -1,11 +1,14 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const clip = vi.hoisted(() => ({ text: '', readText: vi.fn(), writeText: vi.fn() }));
+// The clipboard is always mocked: a test must never overwrite the user's own clipboard.
+const clip = vi.hoisted(() => ({ text: '', readText: vi.fn(), writeText: vi.fn(), writeHtml: vi.fn(), body: vi.fn() }));
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
   readText: clip.readText,
   writeText: clip.writeText,
+  writeHtml: clip.writeHtml,
 }));
+vi.mock('../../export/build', () => ({ buildExportBody: clip.body }));
 
 import { setActiveEditor } from '../../editor/active';
 import { createEditor, type EditorHandle } from '../../editor/createEditor';
@@ -92,12 +95,26 @@ describe('clipboard commands (text through the plugin)', () => {
     expect(clip.text).toBe('<p># T\n\nbody</p>\n');
   });
 
-  it('Copy as rich text waits for the export task: registered, disabled, with its reason', async () => {
-    mount('x', 0);
+  it('Copy as rich text writes the enhanced HTML with a plain text fallback, of the selection or of the document', async () => {
+    clip.body.mockImplementation(async (md: string) => ({ html: `<p><strong>${md}</strong></p>`, plain: `${md}\n`, title: 'T', diagramCss: [] }));
+    mount('**hi** there', 0, 6);
     const cmd = get('edit.copyRich')!;
-    expect(cmd.enabled!({ platform: 'win' })).toBe(false);
-    expect(cmd.disabledReason).toBe('Not available yet');
-    expect(await execute('edit.copyRich')).toBe(false);
+    expect(cmd.enabled!({ platform: 'win' })).toBe(true);
+    expect(await execute('edit.copyRich')).toBe(true);
+    expect(clip.writeHtml).toHaveBeenCalledWith('<p><strong>**hi**</strong></p>', '**hi**\n');
+    ed!.view.dispatch({ selection: { anchor: 0 } });
+    await execute('edit.copyRich');
+    expect(clip.writeHtml).toHaveBeenLastCalledWith('<p><strong>**hi** there</strong></p>', '**hi** there\n');
+    expect(clip.writeText).not.toHaveBeenCalled();
+  });
+
+  it('Copy as rich text says so when the clipboard refuses', async () => {
+    clip.body.mockResolvedValue({ html: '<p>x</p>', plain: 'x', title: 'x', diagramCss: [] });
+    clip.writeHtml.mockRejectedValueOnce(new Error('busy'));
+    mount('x', 0);
+    await execute('edit.copyRich');
+    const { documents } = await import('../../state/documents.svelte');
+    expect(documents.bar?.tone).toBe('error');
   });
 
   it('a clipboard that cannot be read pastes nothing and does not throw', async () => {

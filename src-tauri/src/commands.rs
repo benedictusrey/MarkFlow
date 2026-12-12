@@ -102,6 +102,32 @@ pub async fn save_theme_file(app: &tauri::AppHandle, name: String) -> Option<Pat
         .flatten()
 }
 
+/// The native save dialog for an export (`ext` is `html`, `pdf` or `docx`), opened by the backend: the page never names
+/// the target. `name` is suggested, in `dir` when given. `None` when cancelled. The scripted answers of debug builds
+/// (`MARKFLOW_TEST_DIALOG`) stand in for it in end-to-end tests; release builds do not contain them.
+pub async fn save_export_file(app: &tauri::AppHandle, name: String, ext: &'static str, dir: Option<PathBuf>) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(scripted) = scripted::next() {
+        return scripted.and_then(|v| v.into_iter().next());
+    }
+    let label = match ext {
+        "html" => "Web page",
+        "pdf" => "PDF",
+        _ => "Word document",
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut b = app.dialog().file().add_filter(label, &[ext]).set_file_name(name);
+        if let Some(dir) = dir.filter(|d| d.is_dir()) {
+            b = b.set_directory(dir);
+        }
+        b.blocking_save_file().and_then(|p| p.into_path().ok())
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 #[tauri::command]
 pub async fn dialog_open(app: tauri::AppHandle, kind: PickKind, multiple: bool) -> Result<Vec<PathBuf>, String> {
     #[cfg(debug_assertions)]

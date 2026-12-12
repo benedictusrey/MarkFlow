@@ -1,0 +1,59 @@
+/* Printing (File > Print, R134). The Print page holds the document on a sheet (.mf-print-sheet); when it is printed,
+   every piece of chrome is hidden and the sheet alone goes to paper, at full size. The page size, margins and the
+   header and footer are an @page rule the Print page writes. Without a sheet on the page these rules do nothing. */
+
+@media print {
+  html:has(.mf-print-sheet),
+  html:has(.mf-print-sheet) body {
+    block-size: auto !important;
+    min-block-size: 0 !important;
+    overflow: visible !important;
+    background: none !important;
+  }
+
+  /* Everything that neither holds the sheet nor is in it. */
+  body:has(.mf-print-sheet) *:not(:has(.mf-print-sheet)):not(.mf-print-sheet):not(.mf-print-sheet *) {
+    display: none !important;
+  }
+
+  /* What holds the sheet steps out of the way: no box, no clipping, no offset. */
+  body:has(.mf-print-sheet) *:has(.mf-print-sheet) {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    inline-size: auto !important;
+    max-inline-size: none !important;
+    block-size: auto !important;
+    max-block-size: none !important;
+    min-block-size: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+    contain: none !important;
+    zoom: 1 !important;
+  }
+
+  .mf-print-sheet {
+    inline-size: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    zoom: 1 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .mf-print-sheet .mf-prose > * {
+    content-visibility: visible;
+  }
+  .mf-print-sheet :is(pre, table, img, svg, blockquote, figure) {
+    break-inside: avoid;
+  }
+  .mf-print-sheet :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+}

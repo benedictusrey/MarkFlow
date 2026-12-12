@@ -42,10 +42,18 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"
 tokio-util = "0.7"
 futures-util = "0.3"
 zeroize = "1"
+# Word export. No `image` feature: pictures are embedded as they are, sized from their own headers (exe size).
+docx-rs = { version = "0.4.22", default-features = false }
+
+[dev-dependencies]
+# Word export tests unzip the file they wrote (the version docx-rs already uses).
+zip = { version = "8.6", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }
+# PDF export: ICoreWebView2_7::PrintToPdf on a hidden webview. The version wry itself uses (see Cargo.lock).
+webview2-com = "0.39.1"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation", "Win32_System_Registry"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

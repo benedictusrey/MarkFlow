@@ -27,10 +27,17 @@ function themeVariables(): Record<string, string | boolean> {
   };
 }
 
+export interface MermaidOpts {
+  /** For an exported file: labels as SVG text, not HTML in a `foreignObject` (the export allow-list has none). */
+  export?: boolean;
+}
+
 /** The diagram as an SVG string. Rejects when the source does not parse. */
-export async function renderMermaid(id: string, src: string): Promise<string> {
+export async function renderMermaid(id: string, src: string, opts: MermaidOpts = {}): Promise<string> {
   // Initialised on every render so a theme change shows in the next diagram.
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: themeVariables() });
+  // Set either way: Mermaid's configuration is global, and an export must not leave the preview without HTML labels.
+  const labels = { htmlLabels: !opts.export, flowchart: { htmlLabels: !opts.export } };
+  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: themeVariables(), ...labels });
   try {
     try {
       return (await mermaid.render(id, src)).svg;
@@ -38,7 +45,7 @@ export async function renderMermaid(id: string, src: string): Promise<string> {
       // With forced colours the system's own palette is in use: if the diagram will not draw in it, draw it in Mermaid's
       // neutral theme rather than show an error for a source that is fine. A real parse error fails here again.
       if (!matchMedia('(forced-colors: active)').matches) throw e;
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral' });
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral', ...labels });
       return (await mermaid.render(`${id}-n`, src)).svg;
     }
   } catch (e) {

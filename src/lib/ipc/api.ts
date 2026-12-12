@@ -226,6 +226,33 @@ export interface RenderOut {
 
 /** Markdown to sanitised HTML in Rust. Omitted options keep their defaults (sourcepos and front matter on, the rest off). */
 export const renderMarkdown = (text: string, opts: Partial<RenderOpts> = {}) => invoke<RenderOut>('render_markdown', { text, opts });
+// ---- Export (R132/R133): the backend opens the save dialog and writes the file; only the document's own path is sent.
+
+export interface ExportInput {
+  /** The enhanced HTML of the document (the backend sanitises it again). */
+  html: string;
+  title: string;
+  docPath: string | null;
+  /** The theme the app shows (checked like a theme file). */
+  theme: unknown;
+  /** The diagrams' own style sheets (each is checked). */
+  diagramCss: string[];
+}
+export interface ExportOptions {
+  theme: 'current' | 'clean';
+  keepRemote: boolean;
+  pageSize: 'A4' | 'Letter';
+  margins: 'narrow' | 'normal' | 'wide';
+  headerFooter: boolean;
+}
+/** Saved (with the path written) or cancelled in the dialog. Rejects with a short code: `bad-extension`, `same-file`, `io`, `too-large`, `pdf-timeout`, `pdf-failed`. */
+export type ExportResult = { status: 'saved'; path: string } | { status: 'cancelled' };
+export const exportHtml = (input: ExportInput, opts: ExportOptions) => invoke<ExportResult>('export_html', { input, opts });
+export const exportPdf = (input: ExportInput, opts: ExportOptions) => invoke<ExportResult>('export_pdf', { input, opts });
+export const exportDocx = (text: string, title: string, docPath: string | null) => invoke<ExportResult>('export_docx', { text, title, docPath });
+/** Show the last exported file in Explorer (the backend remembers which). */
+export const exportReveal = () => invoke<void>('export_reveal');
+
 /** Open an http, https or mailto link in the default program. Rejects any other scheme. */
 export const openExternal = (url: string) => invoke<void>('open_external', { url });
 
