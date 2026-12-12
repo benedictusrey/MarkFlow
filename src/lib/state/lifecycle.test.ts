@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   drop: null as null | ((paths: string[], at?: { x: number; y: number }) => void),
   insertImageFiles: vi.fn(async () => {}),
+  task: null as null | ((task: 'new' | 'open') => void),
+  startupTask: null as 'new' | 'open' | null,
 }));
 
 vi.mock('../ipc/api', () => ({
@@ -14,6 +16,11 @@ vi.mock('../ipc/api', () => ({
   onDocChanged: async () => () => {},
   onCloseRequested: async () => () => {},
   startupPaths: async () => [],
+  startupTask: async () => h.startupTask,
+  onJumpTask: async (fn: typeof h.task) => {
+    h.task = fn;
+    return () => {};
+  },
   recoveryPush: async () => {},
   recoveryFlush: async () => {},
   sessionEnding: async () => false,
@@ -73,5 +80,24 @@ describe('files dropped on the window', () => {
     ui.split = true;
     h.drop!(['C:\\pics\\a.png']);
     await vi.waitFor(() => expect(h.insertImageFiles).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('Jump List tasks', () => {
+  it('a second launch from New document opens an untitled tab, from Open… the open dialog', async () => {
+    const fresh = vi.spyOn(documents, 'newUntitled').mockReturnValue(undefined as never);
+    h.task!('new');
+    expect(fresh).toHaveBeenCalledTimes(1);
+    h.task!('open');
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith());
+  });
+
+  it('a first launch from Open… shows the open dialog once the app is up', async () => {
+    stop();
+    open.mockClear();
+    h.startupTask = 'open';
+    stop = await startLifecycle();
+    h.startupTask = null;
+    expect(open).toHaveBeenCalledWith();
   });
 });

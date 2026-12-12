@@ -2,7 +2,9 @@
 // light or dark, and when the answer changes it writes the theme's variables. Nothing else in the app is touched.
 import { untrack } from 'svelte';
 import { settings, settingsLoad } from '../state/settings.svelte';
+import { setWindowBackdropDark } from '../ipc/api';
 import { applyTheme, themeCss } from './apply';
+import { luminance, parseColor } from './contrast';
 import { builtinTheme, DEFAULT_DARK } from './builtin';
 import { isThemeDef, type ThemeDef } from './schema';
 import { effectiveThemeId, themeDefById } from './select';
@@ -45,8 +47,20 @@ export function showTheme(id: string, from: number = performance.now()): void {
   put(id, def, from);
 }
 
+/**
+ * Whether the window's backdrop (Mica, the title bar and frame) should be dark: the theme's own kind, so a light theme on
+ * a dark system gets a light Mica. A high contrast theme goes by its chrome colour.
+ */
+export function backdropIsDark(def: ThemeDef): boolean {
+  if (def.kind !== 'hc') return def.kind === 'dark';
+  const chrome = parseColor(def.colors['--bg-chrome']);
+  return chrome ? luminance(chrome) < 0.5 : true;
+}
+
 function put(id: string, def: ThemeDef, from: number): void {
   applyTheme(def);
+  // Only the native window's backdrop: the page's prefers-color-scheme stays the system's (R119).
+  void setWindowBackdropDark(backdropIsDark(def));
   if (id.startsWith('user:')) lastDefs.set(id, def);
   applied = id;
   appliedCss = themeCss(def);

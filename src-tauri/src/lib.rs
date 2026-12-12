@@ -17,9 +17,14 @@ pub fn run() {
         // Registered first: a second launch hands its file arguments to the running window and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             use tauri::{Emitter, Manager};
+            let argv_copy = argv.clone();
             let paths = commands::paths_from_args(argv.into_iter().skip(1), Some(std::path::Path::new(&cwd)));
             // A second launch is a Rust-side origin: what it names is granted before the page hears of it (R131).
             grants::grant_paths(app, &paths);
+            // A Jump List task (New document, Open…) started a second launch.
+            if let Some(task) = platform::jumplist::task_from_args(argv_tasks(&argv_copy)) {
+                let _ = app.emit(platform::jumplist::TASK_EVENT, task);
+            }
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
@@ -45,6 +50,8 @@ pub fn run() {
             use tauri::Emitter;
             let dir = config_dir(app.handle())?;
             app.manage(doc::recent::RecentState { dir: dir.clone(), lock: std::sync::Mutex::new(()) });
+            app.manage(platform::webview_mem::MemState::default());
+            platform::jumplist::refresh(dir.clone());
             app.manage(doc::image::KnownPaths::default());
             app.manage(grants::Grants::default());
             app.manage(workspace::Workspace::default());
@@ -92,6 +99,7 @@ pub fn run() {
             }
         })
         .on_window_event(|window, event| {
+            platform::webview_mem::on_window_event(window, event);
             if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
                 use tauri::Manager;
                 if let Some(a) = window.app_handle().try_state::<ai::commands::AiState>() {
@@ -147,6 +155,7 @@ pub fn run() {
             commands::dialog_open,
             commands::dialog_save,
             commands::startup_paths,
+            platform::jumplist::startup_task,
             doc::watch::watch_set,
             workspace::index::workspace_open,
             workspace::index::workspace_close,
@@ -181,7 +190,8 @@ pub fn run() {
             platform::session::session_ending,
             platform::chrome::windows_11_build,
             platform::chrome::snap_flyout_enabled,
-            platform::chrome::window_mica
+            platform::chrome::window_mica,
+            platform::chrome::window_backdrop_dark
         ])
         .build(tauri::generate_context!())
         .expect("error while building MarkFlow")
@@ -194,6 +204,11 @@ pub fn run() {
                 }
             }
         });
+}
+
+/// The arguments of a second launch after the program name.
+fn argv_tasks(argv: &[String]) -> Vec<String> {
+    argv.iter().skip(1).cloned().collect()
 }
 
 /// Where debug builds keep everything when `MARKFLOW_DATA_DIR` is set (tests never touch real data); release builds ignore it.

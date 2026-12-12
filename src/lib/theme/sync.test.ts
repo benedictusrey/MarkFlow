@@ -3,7 +3,7 @@ import { flushSync } from 'svelte';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { settings, defaultSettings, loadSettings, markSettingsLoaded, resetSettingsLoaded, settingsLoad } from '../state/settings.svelte';
 import { builtinTheme } from './builtin';
-import { bootTheme, showTheme, startThemeSync, themeState } from './sync.svelte';
+import { backdropIsDark, bootTheme, showTheme, startThemeSync, themeState } from './sync.svelte';
 import { generateTheme } from './factory';
 import { userThemes } from './userThemes.svelte';
 
@@ -276,5 +276,32 @@ describe('theme sync', () => {
       bootTheme();
       expect(themeState.id).toBe('dusk');
     });
+  });
+});
+
+describe('window backdrop (Mica tint, R119)', () => {
+  it('follows the kind of the theme, and high contrast by its chrome colour', () => {
+    expect(backdropIsDark(builtinTheme('graphite')!)).toBe(true);
+    expect(backdropIsDark(builtinTheme('linen')!)).toBe(false);
+    expect(backdropIsDark(builtinTheme('hc-dark')!)).toBe(true);
+    expect(backdropIsDark(builtinTheme('hc-light')!)).toBe(false);
+  });
+
+  it('tells the window the app theme kind on every switch, not the system one, and never calls set_theme', async () => {
+    const calls: Array<[string, unknown]> = [];
+    mockIPC((cmd, args) => {
+      calls.push([cmd, args]);
+      return null;
+    });
+    // Start from another theme, then a light theme picked while the system is dark (the matchMedia stub says dark).
+    showTheme('hc-dark');
+    calls.length = 0;
+    showTheme('linen');
+    await vi.waitFor(() => expect(calls).toContainEqual(['window_backdrop_dark', { dark: false }]));
+    calls.length = 0;
+    showTheme('graphite');
+    await vi.waitFor(() => expect(calls).toContainEqual(['window_backdrop_dark', { dark: true }]));
+    expect(calls.some(([c]) => String(c).includes('set_theme'))).toBe(false);
+    clearMocks();
   });
 });

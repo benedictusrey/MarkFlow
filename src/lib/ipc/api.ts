@@ -78,6 +78,14 @@ export const dialogSave = (defaultName: string, defaultDir: string | null) =>
 
 export const startupPaths = () => invoke<string[]>('startup_paths');
 
+/** A Jump List task: New document or Open…. */
+export type JumpTask = 'new' | 'open';
+/** The task this launch was started with, if any. */
+export const startupTask = () => invoke<JumpTask | null>('startup_task');
+export const JUMP_TASK_EVENT = 'app://jump-task';
+/** A second launch from a Jump List task. */
+export const onJumpTask = (fn: (task: JumpTask) => void) => listen<JumpTask>(JUMP_TASK_EVENT, (e) => fn(e.payload));
+
 export const OPEN_PATHS_EVENT = 'app://open-paths';
 export const onOpenPaths = (fn: (paths: string[]) => void) => listen<string[]>(OPEN_PATHS_EVENT, (e) => fn(e.payload));
 
@@ -147,6 +155,8 @@ export async function onWindowResized(fn: () => void): Promise<() => void> {
 /** The Windows 11 build number, 0 on anything older or elsewhere. */
 export const windows11Build = () => invoke<number>('windows_11_build').catch(() => 0);
 /** Turn the Mica backdrop on or off; resolves to whether it is showing. */
+/** Dark or light window backdrop (Mica tint, frame) for the app theme; the webview's colour scheme is not touched. */
+export const setWindowBackdropDark = (dark: boolean) => invoke<boolean>('window_backdrop_dark', { dark }).catch(() => false);
 export const setWindowMica = (enabled: boolean) => invoke<boolean>('window_mica', { enabled }).catch(() => false);
 /** Whether Windows 11 wants the Snap Layouts flyout on the maximise button (its own setting for it is on). */
 export const snapFlyoutEnabled = () => invoke<boolean>('snap_flyout_enabled').catch(() => false);

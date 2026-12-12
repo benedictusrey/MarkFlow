@@ -98,7 +98,12 @@ async fn open_hidden(app: &tauri::AppHandle, page: &Path) -> Result<tauri::Webvi
     let url = url::Url::from_file_path(page).map_err(|_| "io".to_string())?;
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     let tx = std::sync::Mutex::new(Some(tx));
-    let window = WebviewWindowBuilder::new(app, PDF_WINDOW, WebviewUrl::External(url))
+    let mut builder = WebviewWindowBuilder::new(app, PDF_WINDOW, WebviewUrl::External(url));
+    // Webviews sharing a data folder must share their browser arguments, or WebView2 refuses the second one.
+    if let Some(args) = crate::platform::webview_mem::main_browser_args(&app.config().app.windows) {
+        builder = builder.additional_browser_args(args);
+    }
+    let window = builder
         .visible(false)
         .focused(false)
         .skip_taskbar(true)

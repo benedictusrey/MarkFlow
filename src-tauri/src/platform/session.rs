@@ -23,7 +23,7 @@ mod win {
     use std::sync::OnceLock;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{WM_ENDSESSION, WM_QUERYENDSESSION};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WM_ENDSESSION, WM_QUERYENDSESSION, WM_SETTINGCHANGE};
 
     static RECOVERY: OnceLock<Recovery> = OnceLock::new();
 
@@ -46,6 +46,13 @@ mod win {
                     }
                 }
                 return 0;
+            }
+            WM_SETTINGCHANGE => {
+                // tao answers by setting the window back to the system's light or dark; the app theme's kind wins.
+                // SAFETY: as below, then the attribute is set on the same live window.
+                let r = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+                crate::platform::chrome::reapply_backdrop(hwnd);
+                return r;
             }
             _ => {}
         }

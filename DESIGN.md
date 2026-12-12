@@ -113,3 +113,49 @@ WebView2 158.0.4370.61, Windows 11, process tree of `markflow.exe` plus six `mse
 | Total private working set (`WorkingSetPrivate`, the gated figure, per A2) | 70.5 MB (82.1 MB in an earlier run) |
 | Total private memory (committed, `PrivateMemorySize64`, reference only) | 153.3 MB (176.5 to 205 MB in earlier runs) |
 | Budget | 120 MB on private working set: passes |
+
+### 2026-12-13: WebView2 memory tuning (Task 24b)
+
+Release builds, `scripts/measure-ram.ps1` (private working set of `markflow.exe` and its `msedgewebview2.exe`
+children), WebView2 158.0.4370.61, Windows 11. Fixtures: a 50 KB document (`makeFixture(50_000)` from
+`scripts/bench-typing.ts`) and a 1 MB one with 12 Mermaid diagrams and 24 KaTeX formulas, each opened from the
+command line (`-Open`). Preview is reached with Ctrl+E (`-Preview`); the minimised scenario minimises the window
+with Win32 `ShowWindow(SW_MINIMIZE)` 10 s after launch and measures 30 s later (`-Minimize`). Three runs each;
+run-to-run noise is about ±3 MB.
+
+| Scenario | Budget (A2) | Before (HEAD 1c2c337) | After (MemoryUsageTargetLevel) |
+|---|---|---|---|
+| Idle, 50 KB document, Markdown | ≤ 120 MB | 121.8 / 122.4 / 122.5 MB | 123.7 / 123.7 / 126.2 MB (unchanged: the level is Normal while shown) |
+| 1 MB document in Preview, Mermaid and KaTeX | ≤ 180 MB | 319.3 / 319.4 / 341.3 MB | 321.4 / 327.6 / 336.8 MB |
+| Minimised 30 s | ≤ 60 MB | 114.1 / 114.5 / 119.5 MB | 24.1 / 24.2 / 24.3 MB |
+
+**MemoryUsageTargetLevel.** `ICoreWebView2_19::put_MemoryUsageTargetLevel(LOW)` when the main window is minimised
+or hidden, NORMAL when it is shown again (`src-tauri/src/platform/webview_mem.rs`). Minimised drops from about
+115 MB to 24 MB: kept.
+
+**Browser arguments.** Tried through `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` on the same exe, every variant with
+wry's own defaults (`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`,
+`--autoplay-policy=no-user-gesture-required`), idle scenario:
+
+| Variant (added to the defaults) | Idle, mean of runs | Kept? |
+|---|---|---|
+| none (wry defaults) | 124.8 MB (16 runs over four batches) | — |
+| `Translate,msEdgeTranslate` disabled | 123.7 MB (3) | no: within noise |
+| `--disable-background-networking` | 123.2 MB (3) | no: within noise |
+| `SpareRendererForSitePerProcess` disabled | 123.9 MB (3) | no |
+| `AutofillServerCommunication,OptimizationHints,MediaRouter,msEdgeShoppingAssistant,msEdgeCollections` disabled | 125.4 MB (3) | no |
+| `--no-pings` | 124.8 MB (3) | no |
+| `--disable-component-update` | 122.5 MB (3) | no: it also stops security components (CRLSet revocation lists) from updating |
+| the five features, `--no-pings` and `--disable-component-update` | 120.8 MB (11) | no: the saving is `--disable-component-update`'s |
+| the same plus `Translate` and `--disable-background-networking` | 119.5 MB (5) | no: as above |
+| the same without `--disable-component-update` | 124.2 MB (5) vs 124.4 MB for the defaults in that batch | no saving |
+| `--disable-gpu` | 114.1 MB (3) | no: software compositing for the whole UI trades GPU memory for CPU per frame, a risk to the A15 typing and switch budgets |
+
+No argument is added: `additionalBrowserArgs` stays unset, so wry's defaults apply. If one is added later it must
+repeat wry's defaults (setting it replaces them), and the hidden PDF export window repeats it
+(`webview_mem::main_browser_args`); a Rust test checks both and refuses security-weakening flags.
+
+**Open against the budgets.** Idle is 2 to 6 MB over 120 MB with a 50 KB document (the 70.5 MB of 2026-12-11 was the
+empty Task 1 shell), and the 1 MB Preview is about 140 MB over 180 MB: the renderer holds about 240 MB for that
+page (the DOM of 1 MB of Markdown plus Mermaid and KaTeX). Neither moves with WebView2 settings; both are for the
+release gates (Task 24c).

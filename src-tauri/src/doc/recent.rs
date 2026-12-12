@@ -165,19 +165,25 @@ pub fn recent_list(state: tauri::State<'_, RecentState>, grants: tauri::State<'_
 #[tauri::command]
 pub fn recent_add(state: tauri::State<'_, RecentState>, grants: tauri::State<'_, Grants>, path: PathBuf, kind: Kind) -> Result<(), SettingsError> {
     let _g = state.lock.lock().unwrap_or_else(|e| e.into_inner());
-    add_granted(&state.dir, &grants, &path, kind, now_ms())
+    let r = add_granted(&state.dir, &grants, &path, kind, now_ms());
+    crate::platform::jumplist::refresh(state.dir.clone());
+    r
 }
 
 #[tauri::command]
 pub fn recent_pin(state: tauri::State<'_, RecentState>, path: PathBuf, pinned: bool) -> Result<(), SettingsError> {
     let _g = state.lock.lock().unwrap_or_else(|e| e.into_inner());
-    pin(&state.dir, &path, pinned)
+    let r = pin(&state.dir, &path, pinned);
+    crate::platform::jumplist::refresh(state.dir.clone());
+    r
 }
 
 #[tauri::command]
 pub fn recent_remove(state: tauri::State<'_, RecentState>, path: PathBuf) -> Result<(), SettingsError> {
     let _g = state.lock.lock().unwrap_or_else(|e| e.into_inner());
-    remove(&state.dir, &path)
+    let r = remove(&state.dir, &path);
+    crate::platform::jumplist::refresh(state.dir.clone());
+    r
 }
 
 #[cfg(test)]

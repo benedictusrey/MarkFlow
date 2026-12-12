@@ -2,11 +2,19 @@
 .SYNOPSIS
   Launches an exe, waits, and reports the summed private working set of its whole process tree
   (including WebView2 children). Exits 1 if above -BudgetMb.
+.PARAMETER Open      A document to open (passed on the command line, as Explorer would).
+.PARAMETER Preview   Switch the document to Preview (Ctrl+E sent to the window) once it has loaded.
+.PARAMETER Minimize  Minimise the main window (Win32 ShowWindow SW_MINIMIZE) after -Seconds, then wait
+                     -MinimizedSeconds (default 30, the A2 scenario) before measuring.
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
   [int]$Seconds = 10,
-  [int]$BudgetMb = 0
+  [int]$BudgetMb = 0,
+  [string]$Open = '',
+  [switch]$Preview,
+  [switch]$Minimize,
+  [int]$MinimizedSeconds = 30
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,12 +39,49 @@ function Get-Descendants([int]$RootPid) {
   return $ids
 }
 
-$proc = Start-Process -FilePath $resolved -PassThru
+Add-Type -Namespace MarkFlowRam -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hWnd, int nCmdShow);
+[DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr hWnd);
+'@
+
+function Get-MainWindow($Process) {
+  for ($i = 0; $i -lt 50; $i++) {
+    $Process.Refresh()
+    if ($Process.MainWindowHandle -ne [System.IntPtr]::Zero) { return $Process.MainWindowHandle }
+    Start-Sleep -Milliseconds 200
+  }
+  throw 'The main window did not appear'
+}
+
+$startArgs = @{ FilePath = $resolved; PassThru = $true }
+if ($Open) { $startArgs.ArgumentList = @('"' + (Resolve-Path -LiteralPath $Open).Path + '"') }
+$proc = Start-Process @startArgs
 try {
+  if ($Preview) {
+    # Long enough for the document to load; then Ctrl+E (the Markdown | Preview shortcut) to the app's window.
+    Start-Sleep -Seconds 5
+    $shell = New-Object -ComObject WScript.Shell
+    if (-not $shell.AppActivate($proc.Id)) { throw 'Could not bring the window to the front for Ctrl+E' }
+    Start-Sleep -Milliseconds 500
+    $shell.SendKeys('^e')
+    Write-Host 'Sent Ctrl+E (Preview)'
+  }
   Start-Sleep -Seconds $Seconds
   if ($proc.HasExited) { throw "Process exited early with code $($proc.ExitCode)" }
+  if ($Minimize) {
+    $hwnd = Get-MainWindow $proc
+    [void][MarkFlowRam.Win]::ShowWindow($hwnd, 6) # SW_MINIMIZE
+    Start-Sleep -Milliseconds 500
+    if (-not [MarkFlowRam.Win]::IsIconic($hwnd)) { throw 'The window did not minimise' }
+    Write-Host "Minimised; waiting $MinimizedSeconds s"
+    Start-Sleep -Seconds $MinimizedSeconds
+  }
 
   $ids = Get-Descendants $proc.Id
+  if ($ids.Count -lt 2) {
+    # WebView2 reuses a browser process that is still closing from an earlier run; it is then not in this tree.
+    throw 'No WebView2 process in the tree (an earlier run''s browser process was reused); wait for it to exit and run again'
+  }
   $perfById = @{}
   foreach ($row in Get-CimInstance Win32_PerfRawData_PerfProc_Process) { $perfById[[int]$row.IDProcess] = $row }
   $infoById = @{}

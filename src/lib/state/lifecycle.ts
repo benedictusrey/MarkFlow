@@ -4,11 +4,14 @@ import {
   onCloseRequested,
   onDocChanged,
   onFilesDropped,
+  onJumpTask,
   onOpenPaths,
   recoveryFlush,
   recoveryPush,
   sessionEnding,
   startupPaths,
+  startupTask,
+  type JumpTask,
 } from '../ipc/api';
 import { activeEditor, editorEditable } from '../editor/active';
 import { insertImageFiles, isImagePath } from '../editor/paste';
@@ -17,6 +20,12 @@ import { startPersistence } from './persist.svelte';
 
 async function openAll(paths: string[]): Promise<void> {
   for (const p of paths) await documents.open(p);
+}
+
+/** A Jump List task: a new untitled tab, or the open dialog. */
+function runTask(task: JumpTask | null): void {
+  if (task === 'new') documents.newUntitled();
+  else if (task === 'open') void documents.open();
 }
 
 /** Image files go into the document (copied beside it); anything else opens as a tab, as before. */
@@ -60,6 +69,7 @@ export async function startLifecycle(): Promise<() => void> {
     }
   };
   await listen(() => onOpenPaths((paths) => void openAll(paths)));
+  await listen(() => onJumpTask(runTask));
   await listen(() => onFilesDropped((paths, at) => void filesDropped(paths, at)));
   await listen(() => onDocChanged((c) => void documents.handleExternal(c.path, c.kind)));
   await listen(() => onCloseRequested(closeRequested));
@@ -70,6 +80,11 @@ export async function startLifecycle(): Promise<() => void> {
     await openAll(await startupPaths());
   } catch {
     // No launch arguments available.
+  }
+  try {
+    runTask(await startupTask());
+  } catch {
+    // Not running inside the Tauri shell.
   }
   return () => stops.forEach((stop) => stop());
 }

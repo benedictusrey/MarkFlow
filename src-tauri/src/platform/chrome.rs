@@ -78,9 +78,68 @@ pub fn window_mica(window: tauri::WebviewWindow, enabled: bool) -> bool {
     window.set_effects(EffectsBuilder::new().effect(Effect::Mica).build()).is_ok()
 }
 
+/// The app theme's kind for the window backdrop: 0 not set yet (the system's), 1 light, 2 dark.
+static BACKDROP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn remember_backdrop(dark: bool) {
+    BACKDROP.store(if dark { 2 } else { 1 }, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// What the window's backdrop should be, if the app has said.
+pub fn wanted_backdrop_dark() -> Option<bool> {
+    match BACKDROP.load(std::sync::atomic::Ordering::SeqCst) {
+        1 => Some(false),
+        2 => Some(true),
+        _ => None,
+    }
+}
+
+/// Mica, the frame and the title bar area follow the app theme's kind through DWM's immersive dark mode attribute
+/// on the window itself. Unlike `window.set_theme`, this leaves the webview's `prefers-color-scheme` on the system's
+/// value, so "follow the system" keeps working (R119).
+#[cfg(windows)]
+pub fn apply_backdrop_dark(hwnd: *mut std::ffi::c_void, dark: bool) -> bool {
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+    let value: i32 = dark.into();
+    // SAFETY: a live top-level window and a 4-byte BOOL, as the attribute requires.
+    let hr = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE as u32, &value as *const i32 as *const _, std::mem::size_of::<i32>() as u32) };
+    hr >= 0
+}
+
+/// Windows changed a setting (the system light or dark among them) and tao has put the window back on the system's
+/// kind: put the app theme's kind back.
+#[cfg(windows)]
+pub fn reapply_backdrop(hwnd: *mut std::ffi::c_void) {
+    if let Some(dark) = wanted_backdrop_dark() {
+        apply_backdrop_dark(hwnd, dark);
+    }
+}
+
+/// The app theme is dark (true) or light: the window backdrop follows it. Returns whether it was applied.
+#[tauri::command]
+pub fn window_backdrop_dark(window: tauri::WebviewWindow, dark: bool) -> bool {
+    remember_backdrop(dark);
+    #[cfg(windows)]
+    {
+        if let Ok(h) = window.hwnd() {
+            return apply_backdrop_dark(h.0 as *mut std::ffi::c_void, dark);
+        }
+    }
+    let _ = window;
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_backdrop_remembers_the_app_theme_kind_for_settings_changes() {
+        remember_backdrop(false);
+        assert_eq!(wanted_backdrop_dark(), Some(false));
+        remember_backdrop(true);
+        assert_eq!(wanted_backdrop_dark(), Some(true));
+    }
 
     #[test]
     fn a_build_number_is_reported_on_windows_and_zero_elsewhere() {
