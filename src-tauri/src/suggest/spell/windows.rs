@@ -21,14 +21,20 @@ enum Request {
 /// How long a caller waits for the checker.
 const WAIT: Duration = Duration::from_secs(20);
 
+/// The worker's channel and which worker it is (a count, so a late timeout cannot drop a newer worker).
+struct Slot {
+    generation: u64,
+    tx: Option<Sender<Request>>,
+}
+
 pub struct WindowsSpell {
     /// The channel to the worker thread; None until first use, and again after the worker was lost.
-    worker: Mutex<Option<Sender<Request>>>,
+    worker: Mutex<Slot>,
 }
 
 impl WindowsSpell {
     pub fn new() -> Self {
-        WindowsSpell { worker: Mutex::new(None) }
+        WindowsSpell { worker: Mutex::new(Slot { generation: 0, tx: None }) }
     }
 
     /// Send a request to the worker, starting it when there is none (or when its channel has closed). A worker that
@@ -37,27 +43,38 @@ impl WindowsSpell {
     fn ask<T>(&self, make: impl Fn(Sender<T>, Instant) -> Request) -> Result<T, String> {
         let (tx, rx) = channel();
         let deadline = Instant::now() + WAIT;
+        let used;
         {
             let mut slot = self.worker.lock().map_err(|_| "The spell check thread stopped.".to_string())?;
             let mut req = make(tx, deadline);
+            let mut sent = false;
             for _ in 0..2 {
-                if slot.is_none() {
-                    *slot = Some(start()?);
+                if slot.tx.is_none() {
+                    slot.tx = Some(start()?);
+                    slot.generation += 1;
                 }
-                match slot.as_ref().expect("started above").send(req) {
-                    Ok(()) => break,
+                match slot.tx.as_ref().expect("started above").send(req) {
+                    Ok(()) => {
+                        sent = true;
+                        break;
+                    }
                     Err(back) => {
-                        *slot = None;
+                        slot.tx = None;
                         req = back.0;
                     }
                 }
             }
-            if slot.is_none() {
+            if !sent {
                 return Err("The spell check thread stopped.".into());
             }
+            used = slot.generation;
         }
         rx.recv_timeout(WAIT).map_err(|_| {
-            *self.worker.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            // Only the worker that was asked is dropped; one started since (by another caller) stays.
+            let mut slot = self.worker.lock().unwrap_or_else(|p| p.into_inner());
+            if slot.generation == used {
+                slot.tx = None;
+            }
             "The spell checker did not answer.".to_string()
         })
     }

@@ -51,7 +51,17 @@ export interface CheckRequest {
   families: { lint: boolean; spelling: boolean; style: boolean };
 }
 
-export const suggestCheck = (req: CheckRequest) => invoke<NativeBlockDiags[] | null>('suggest_check', { ...req });
+/** The spell checker an answer was made with: its generation, and whether it was there. */
+export interface SpellState {
+  generation: number;
+  available: boolean;
+}
+export interface CheckResponse {
+  blocks: NativeBlockDiags[];
+  spell: SpellState;
+}
+
+export const suggestCheck = (req: CheckRequest) => invoke<CheckResponse | null>('suggest_check', { ...req });
 
 export interface SpellLanguage {
   tag: string;

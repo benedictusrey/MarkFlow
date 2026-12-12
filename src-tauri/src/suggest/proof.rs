@@ -44,15 +44,13 @@ pub fn check(text: &str, masked: &str, lang: Option<(&SpellService, &str)>) -> V
         }
     }
     let fix_word = |s: &str| s.replace('\u{2019}', "'");
+    // A group is looked up whole when every part is a word to look up; a part with digits leaves the whole alone,
+    // and the parts that can be checked still are.
+    let whole_of = |g: &[Token]| (g.len() > 1 && g.iter().all(|t| checkable(masked, *t))).then(|| fix_word(&masked[g[0].start..g[g.len() - 1].end]));
     let mut unique: Vec<String> = Vec::new();
     for g in &groups {
-        if !g.iter().all(|t| checkable(masked, *t)) {
-            continue;
-        }
-        if g.len() > 1 {
-            unique.push(fix_word(&masked[g[0].start..g[g.len() - 1].end]));
-        }
-        unique.extend(g.iter().map(|t| fix_word(&masked[t.start..t.end])));
+        unique.extend(whole_of(g));
+        unique.extend(g.iter().filter(|t| checkable(masked, **t)).map(|t| fix_word(&masked[t.start..t.end])));
     }
     unique.sort();
     unique.dedup();
@@ -61,13 +59,12 @@ pub fn check(text: &str, masked: &str, lang: Option<(&SpellService, &str)>) -> V
     }
     let answers: HashMap<&String, Option<Vec<String>>> = unique.iter().zip(svc.check(language, &unique)).collect();
     for g in &groups {
-        if !g.iter().all(|t| checkable(masked, *t)) {
-            continue;
+        if let Some(whole) = whole_of(g) {
+            if !matches!(answers.get(&whole), Some(Some(_))) {
+                continue;
+            }
         }
-        if g.len() > 1 && !matches!(answers.get(&fix_word(&masked[g[0].start..g[g.len() - 1].end])), Some(Some(_))) {
-            continue;
-        }
-        for t in g {
+        for t in g.iter().filter(|t| checkable(masked, **t)) {
             let Some(Some(suggestions)) = answers.get(&fix_word(&masked[t.start..t.end])) else { continue };
             let fixes = suggestions
                 .iter()

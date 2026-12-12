@@ -88,6 +88,20 @@ pub struct Diag {
     pub fixes: Vec<DiagFix>,
 }
 
+/// What the spell checker was when an answer was made: the generation of its answers (it moves when a word is added
+/// or the checker went away or came back), and whether it was there. An answer made without it is not to be kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SpellState {
+    pub generation: u64,
+    pub available: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckResponse {
+    pub blocks: Vec<BlockDiags>,
+    pub spell: SpellState,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BlockDiags {
     pub id: u32,
@@ -186,6 +200,16 @@ impl Checker {
     /// How many blocks were answered from the cache and how many were checked, since the start.
     pub fn stats(&self) -> CacheStats {
         CacheStats { hits: self.0.hits.load(Ordering::Relaxed), misses: self.0.misses.load(Ordering::Relaxed) }
+    }
+
+    /// `check`, with the state of the spell checker that the answer was made with.
+    pub fn respond(&self, req: &Request) -> CheckResponse {
+        let blocks = self.check(req);
+        let spell = &self.0.spell;
+        let wanted = req.level != Intensity::Off && req.families.spelling;
+        // Asked after the check, so a failure during it is in the state; the generation after the availability.
+        let available = !wanted || spell.available();
+        CheckResponse { blocks, spell: SpellState { generation: spell.generation(), available } }
     }
 
     /// The diagnostics of each block, in the order the blocks came. A panic in a check is caught, logged and answered
@@ -303,11 +327,11 @@ pub async fn suggest_check(
     families: Families,
     checker: tauri::State<'_, Checker>,
     ws: tauri::State<'_, Workspace>,
-) -> Result<Vec<BlockDiags>, String> {
+) -> Result<CheckResponse, String> {
     let root = ws.root().ok();
     let c = checker.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        c.check(&Request { blocks: &blocks, outline: &outline, anchors: &anchors, outline_complete, level, families, doc_path: doc_path.as_deref(), root: root.as_deref(), language: &language })
+        c.respond(&Request { blocks: &blocks, outline: &outline, anchors: &anchors, outline_complete, level, families, doc_path: doc_path.as_deref(), root: root.as_deref(), language: &language })
     })
     .await
     .map_err(|e| e.to_string())
@@ -381,6 +405,9 @@ mod tests {
         }
         fn go_uncaught(&self, c: &Checker) -> Vec<BlockDiags> {
             c.check_blocks(&Request { blocks: &self.blocks, outline: &self.outline, anchors: &self.anchors, outline_complete: self.complete, level: self.level, families: self.families, doc_path: self.doc, root: self.root, language: self.language })
+        }
+        fn respond(&self, c: &Checker) -> CheckResponse {
+            c.respond(&Request { blocks: &self.blocks, outline: &self.outline, anchors: &self.anchors, outline_complete: self.complete, level: self.level, families: self.families, doc_path: self.doc, root: self.root, language: self.language })
         }
         fn rules(&self, c: &Checker) -> Vec<Vec<String>> {
             self.go(c).into_iter().map(|d| d.diags.into_iter().map(|d| d.rule).collect()).collect()
@@ -847,5 +874,32 @@ mod tests {
                 assert!(out.is_ok(), "round {round}, {kind}: {text:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_answer_says_which_spell_state_it_used_and_whether_the_checker_was_there() {
+        let flaky = spell::fake::Flaky::new();
+        let c = Checker::new(SpellService::new(Arc::new(flaky.clone()), None).with_cooldown(std::time::Duration::from_millis(60)));
+        let r = run(vec![b(0, "Paragraph", "say teh thing")]);
+        let down = r.respond(&c);
+        assert!(!down.spell.available);
+        flaky.broken.store(false, Ordering::Relaxed);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let up = r.respond(&c);
+        assert!(up.spell.available);
+        assert!(up.spell.generation > down.spell.generation, "{} !> {}", up.spell.generation, down.spell.generation);
+        assert!(up.blocks[0].diags.iter().any(|d| d.rule == "spelling.misspelled"));
+        // Without the spelling family there is nothing to be unavailable.
+        let mut r = run(vec![b(0, "Paragraph", "say teh thing")]);
+        r.families = Families { lint: true, spelling: false, style: false };
+        assert!(r.respond(&c).spell.available);
+    }
+
+    #[test]
+    fn the_parts_of_a_hyphenated_word_are_checked_when_another_part_has_digits() {
+        let (c, _) = checker(None);
+        let r = run(vec![b(0, "Paragraph", "A teh-2fa case and teh-foo.")]);
+        let words: Vec<_> = only_rule(&c, &r, "spelling.misspelled").iter().map(|d| (d.from, d.to)).collect();
+        assert_eq!(words, vec![(2, 5), (19, 22)]);
     }
 }

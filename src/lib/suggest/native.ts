@@ -4,9 +4,11 @@
 import { t } from '../i18n/t';
 import { suggestCheck, type NativeDiag } from '../ipc/suggest';
 import { settings } from '../state/settings.svelte';
-import { scanDocument, type Block } from './blocks';
+import { forgetAnchors, scanDocument, type Block } from './blocks';
 import { docPath, suggestionEnabled } from './engine.svelte';
-import { registerDiagnosticSource } from './sources';
+import { documents } from '../state/documents.svelte';
+import { watcherEvents } from '../state/workspace.svelte';
+import { notifySourcesChanged, registerDiagnosticSource } from './sources';
 import type { DiagKind, Diagnostic, DiagnosticSource, Fix, SourceContext, TextRange } from './types';
 
 /** The wording of a finding: the rule's string with its parameters. */
@@ -24,24 +26,56 @@ function toDiagnostic(d: NativeDiag, block: Block): Diagnostic | null {
   return { from: block.from + d.from, to: block.from + d.to, kind: d.kind, rule: d.rule, message: messageOf(d), fixes };
 }
 
+/** What was found for one block that was sent. */
+interface Found {
+  diags: NativeDiag[];
+  /** The answer depends on what is on the disk (a link or a reference): it is not trusted for long. */
+  disk: boolean;
+  at: number;
+}
 /** What was found for each block that was sent, per document: the same block is not sent twice. */
 interface Checked {
   /** Everything but the text that the answers depend on; when it changes, nothing here holds. */
   key: string;
-  found: Map<string, NativeDiag[]>;
+  /** The generation of the spell checker the entries were made with. */
+  spell: number | null;
+  found: Map<string, Found>;
+  /** The characters in the keys of `found`. */
+  chars: number;
 }
 const checked = new Map<string, Checked>();
 /** Bumped when something Rust knows changes without the editor noticing (a word added to the dictionary). */
 let epoch = 0;
 /** Blocks remembered per document before the memory is dropped. */
 const REMEMBER_MAX = 4000;
+/** Characters of the keys remembered per document (about 2 MB) before the memory is dropped. */
+const REMEMBER_CHARS = 2_000_000;
+/** How long what depends on the disk is trusted. */
+const DISK_TTL_MS = 30_000;
 
 /** Forget what was found, for one document or all: the next scan sends every block again. */
 export function forgetChecked(docId?: string): void {
   if (docId === undefined) {
     checked.clear();
     epoch++;
-  } else checked.delete(docId);
+    forgetAnchors();
+  } else {
+    checked.delete(docId);
+    forgetAnchors(docId);
+  }
+}
+
+/** Forget what depends on the disk, in every document, and have the editors look at their documents again. */
+export function refreshDiskChecks(): void {
+  for (const m of checked.values()) {
+    for (const [k, f] of m.found) {
+      if (f.disk) {
+        m.found.delete(k);
+        m.chars -= k.length;
+      }
+    }
+  }
+  notifySourcesChanged();
 }
 
 function hashOf(s: string): string {
@@ -52,12 +86,14 @@ function hashOf(s: string): string {
 
 /** Does what Rust says about this block depend on the rest of the document (its outline and anchors)? */
 const usesOutline = (b: Block) => /Heading$|^LinkReference$/.test(b.kind) || b.text.includes('(#') || b.text.includes('(<#');
+/** Does it depend on the disk (a file that may come or go)? */
+const usesDisk = (b: Block) => b.kind === 'LinkReference' || b.text.includes('](');
 
 async function ask(doc: unknown, changed: TextRange[], ctx: SourceContext): Promise<Diagnostic[]> {
   void doc;
   const families = { lint: suggestionEnabled('hygiene'), spelling: suggestionEnabled('spelling'), style: suggestionEnabled('style') };
   if (!families.lint && !families.spelling && !families.style) return [];
-  const scan = scanDocument(ctx.state, changed, ctx.visible);
+  const scan = scanDocument(ctx.state, ctx.docId, changed, ctx.visible);
   const blocks = scan.blocks;
   if (blocks.length === 0) return [];
   const s = settings.suggestions;
@@ -65,14 +101,20 @@ async function ask(doc: unknown, changed: TextRange[], ctx: SourceContext): Prom
   const key = [s.intensity, s.spellingLanguage, families.lint, families.spelling, families.style, path, epoch].join('|');
   let memory = checked.get(ctx.docId);
   if (!memory || memory.key !== key) {
-    memory = { key, found: new Map() };
+    memory = { key, spell: null, found: new Map(), chars: 0 };
     checked.set(ctx.docId, memory);
   }
   const outlineKey = hashOf(scan.outline.map((h) => `${h.level}\u0001${h.slug}\u0001${h.text}`).join('\u0002') + '\u0003' + scan.anchors.join('\u0002'));
   const ordinal = new Map(scan.outline.map((h, i) => [h.block, i]));
   const keyOf = (b: Block) => `${b.kind}\u0000${b.text}${usesOutline(b) ? `\u0000${outlineKey}\u0000${ordinal.get(b.id) ?? -1}` : ''}`;
   const keys = new Map(blocks.map((b) => [b.id, keyOf(b)]));
-  const fresh = blocks.filter((b) => !memory.found.has(keys.get(b.id)!));
+  const now = Date.now();
+  const known = (b: Block): Found | undefined => {
+    const f = memory.found.get(keys.get(b.id)!);
+    if (f && f.disk && now - f.at > DISK_TTL_MS) return undefined;
+    return f;
+  };
+  const fresh = blocks.filter((b) => !known(b));
   const got = new Map<number, NativeDiag[]>();
   if (fresh.length > 0) {
     const answer = await suggestCheck({
@@ -86,23 +128,34 @@ async function ask(doc: unknown, changed: TextRange[], ctx: SourceContext): Prom
       language: s.spellingLanguage,
       families,
     });
-    if (Array.isArray(answer)) {
+    if (answer && Array.isArray(answer.blocks)) {
+      // The spell checker moved on (a word was added, it went away or came back): what was found before is stale.
+      if (memory.spell !== null && memory.spell !== answer.spell.generation) {
+        memory.found.clear();
+        memory.chars = 0;
+      }
+      memory.spell = answer.spell.generation;
+      // An answer made without the checker, or against an outline that was not whole, is used once and not kept.
+      const keepSpelling = !families.spelling || answer.spell.available;
       const sent = new Set(fresh.map((b) => b.id));
-      for (const r of answer) {
+      for (const r of answer.blocks) {
         if (!sent.has(r.id)) continue;
         got.set(r.id, r.diags);
-        // What was judged against an outline that was not whole is not kept.
         const b = blocks.find((x) => x.id === r.id)!;
-        if (scan.complete || !usesOutline(b)) {
-          if (memory.found.size >= REMEMBER_MAX) memory.found.clear();
-          memory.found.set(keys.get(r.id)!, r.diags);
+        if (!keepSpelling || (!scan.complete && usesOutline(b))) continue;
+        const k = keys.get(r.id)!;
+        if (memory.found.size >= REMEMBER_MAX || memory.chars + k.length > REMEMBER_CHARS) {
+          memory.found.clear();
+          memory.chars = 0;
         }
+        if (!memory.found.has(k)) memory.chars += k.length;
+        memory.found.set(k, { diags: r.diags, disk: usesDisk(b), at: now });
       }
     }
   }
   const out: Diagnostic[] = [];
   for (const block of blocks) {
-    for (const d of got.get(block.id) ?? memory.found.get(keys.get(block.id)!) ?? []) {
+    for (const d of got.get(block.id) ?? known(block)?.diags ?? []) {
       const diag = toDiagnostic(d, block);
       if (diag) out.push(diag);
     }
@@ -139,5 +192,15 @@ export const styleSource = source('style', 'style');
 /** Put the three sources to work; the returned function takes them away again. */
 export function registerNativeSources(): () => void {
   const offs = [registerDiagnosticSource(lintSource), registerDiagnosticSource(spellingSource), registerDiagnosticSource(styleSource)];
-  return () => offs.forEach((off) => off());
+  // What looked at the disk is looked at again when the window comes back, a document was saved, or the files under
+  // the folder (or the folder itself) changed.
+  window.addEventListener('focus', refreshDiskChecks);
+  documents.savedListeners.add(refreshDiskChecks);
+  watcherEvents.add(refreshDiskChecks);
+  return () => {
+    offs.forEach((off) => off());
+    window.removeEventListener('focus', refreshDiskChecks);
+    documents.savedListeners.delete(refreshDiskChecks);
+    watcherEvents.delete(refreshDiskChecks);
+  };
 }

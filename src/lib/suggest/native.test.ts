@@ -15,7 +15,9 @@ import { ui } from '../state/ui.svelte';
 import { ignores, setDocPathProvider } from './engine.svelte';
 import { registerBuiltinSources } from './hygiene';
 import { collectBlocks } from './blocks';
-import { forgetChecked, lintSource, spellingSource, styleSource } from './native';
+import { documents } from '../state/documents.svelte';
+import { watcherEvents } from '../state/workspace.svelte';
+import { forgetChecked, lintSource, registerNativeSources, spellingSource, styleSource } from './native';
 import { diagnosticSources } from './sources';
 import type { Diagnostic, SourceContext, TextRange } from './types';
 
@@ -43,6 +45,8 @@ interface CheckArgs {
 let calls: Array<[string, Record<string, unknown>]>;
 /** What suggest_check answers: per block id, the diagnostics (positions from the start of the block). */
 let answer: (args: CheckArgs) => Array<{ id: number; diags: unknown[] }>;
+/** The spell checker as the answer reports it. */
+let spellState: { generation: number; available: boolean };
 let host: HTMLElement;
 let ed: EditorHandle | undefined;
 let offs: Array<() => void>;
@@ -64,12 +68,13 @@ const spellDiag = (from: number, to: number, word = 'teh') => ({
 beforeEach(() => {
   vi.useFakeTimers();
   calls = [];
+  spellState = { generation: 1, available: true };
   answer = (a) => a.blocks.map((b) => ({ id: b.id, diags: [] }));
   Object.assign(settings, defaultSettings());
   setDocPathProvider((id) => (id === 'd1' ? 'C:\\notes\\main.md' : null));
   mockIPC((cmd, args) => {
     calls.push([cmd, (args ?? {}) as Record<string, unknown>]);
-    if (cmd === 'suggest_check') return answer(args as unknown as CheckArgs);
+    if (cmd === 'suggest_check') return { blocks: answer(args as unknown as CheckArgs), spell: { ...spellState } };
     return null;
   });
   host = document.createElement('div');
@@ -357,5 +362,138 @@ describe('a view that cannot be seen', () => {
     ed.view.dispatch({ changes: { from: 0, insert: 'oh ' } });
     await ms(900);
     expect(checks().length).toBeGreaterThan(0);
+  });
+});
+
+describe('what is remembered goes stale', () => {
+  it('does not keep an answer made without the spell checker, and sends the block again after it came back', async () => {
+    const state = stateOf('say teh thing');
+    const run = () => spellingSource.run(state.doc, [...whole(state)], ctxOf(state));
+    spellState = { generation: 2, available: false };
+    await run();
+    await run();
+    expect(checks()).toHaveLength(2);
+    spellState = { generation: 3, available: true };
+    await run();
+    expect(checks()).toHaveLength(3);
+    await run();
+    expect(checks()).toHaveLength(3);
+  });
+
+  it('drops what was remembered when the generation of the spell checker moves', async () => {
+    const a = stateOf('first paragraph');
+    const b = stateOf('second paragraph');
+    await spellingSource.run(a.doc, whole(a), ctxOf(a));
+    await spellingSource.run(a.doc, [...whole(a)], ctxOf(a));
+    expect(checks()).toHaveLength(1);
+    spellState = { generation: 2, available: true };
+    await spellingSource.run(b.doc, whole(b), ctxOf(b));
+    expect(checks()).toHaveLength(2);
+    await spellingSource.run(a.doc, [...whole(a)], ctxOf(a));
+    expect(checks()).toHaveLength(3);
+  });
+
+  it('asks again for blocks with links after a focus, a watcher event, a save, or 30 seconds, and not for others', async () => {
+    const off = registerNativeSources();
+    offs.push(off);
+    const state = stateOf('[a](x.md)\n\nplain text\n\n[ref]: y.md\n');
+    const run = () => lintSource.run(state.doc, [...whole(state)], ctxOf(state));
+    await run();
+    await run();
+    expect(checks()).toHaveLength(1);
+    const sentAfter = async (fire: () => void) => {
+      const n = checks().length;
+      fire();
+      await run();
+      expect(checks()).toHaveLength(n + 1);
+      return checks().at(-1)!.blocks.map((x) => x.text);
+    };
+    expect(await sentAfter(() => window.dispatchEvent(new Event('focus')))).toEqual(['[a](x.md)', '[ref]: y.md']);
+    await sentAfter(() => watcherEvents.forEach((f) => f()));
+    await sentAfter(() => documents.savedListeners.forEach((f) => f()));
+    await run();
+    const n = checks().length;
+    await vi.advanceTimersByTimeAsync(31_000);
+    await run();
+    expect(checks()).toHaveLength(n + 1);
+  });
+
+  it('clears a broken-link mark when the file is created and the window gets focus, and flags it again when it is deleted', async () => {
+    offs.push(registerBuiltinSources());
+    let exists = false;
+    answer = (a) => a.blocks.map((b) => ({ id: b.id, diags: b.text.startsWith('[a](') && !exists ? [{ from: 4, to: 8, kind: 'hygiene', rule: 'hygiene.broken-link', params: { target: 'x.md' }, fixes: [] }] : [] }));
+    ed = createEditor(host, '[a](x.md)\n', { docId: 'd1' });
+    setActiveEditor(ed);
+    await ms(700);
+    expect(host.querySelectorAll('.mf-diag').length).toBe(1);
+    exists = true;
+    window.dispatchEvent(new Event('focus'));
+    await ms(700);
+    expect(host.querySelectorAll('.mf-diag').length).toBe(0);
+    exists = false;
+    watcherEvents.forEach((f) => f());
+    await ms(700);
+    expect(host.querySelectorAll('.mf-diag').length).toBe(1);
+  });
+
+  it('keeps the memory of a document to a bounded number of characters', async () => {
+    const para = (i: number) => `${i} ${'word '.repeat(30_000)}`;
+    const text = Array.from({ length: 15 }, (_, i) => para(i)).join('\n\n');
+    const state = stateOf(text);
+    await lintSource.run(state.doc, whole(state), ctxOf(state));
+    const first = checks()[0]!.blocks.length;
+    await lintSource.run(state.doc, [...whole(state)], ctxOf(state));
+    expect(first).toBe(15);
+    expect(checks().length).toBeGreaterThan(1);
+  });
+
+  it('reads the anchors of the document again only when a changed block could have changed them', async () => {
+    const state = stateOf('# T\n\nplain one\n\nplain two\n\n<a id="x"></a>\n');
+    const spy = vi.spyOn(state.doc, 'toString');
+    await lintSource.run(state.doc, whole(state), ctxOf(state));
+    const first = spy.mock.calls.length;
+    expect(first).toBeGreaterThan(0);
+    const two = state.doc.toString().indexOf('plain two');
+    spy.mockClear();
+    await lintSource.run(state.doc, [{ from: two, to: two + 9 }], ctxOf(state));
+    expect(spy).not.toHaveBeenCalled();
+    const a = state.doc.toString().indexOf('<a id');
+    spy.mockClear();
+    await lintSource.run(state.doc, [{ from: a, to: a + 14 }], ctxOf(state));
+    expect(spy).toHaveBeenCalled();
+  });
+});
+
+describe('a view that is shown again', () => {
+  it('scans when the pane loses its inert mark, without any editor update', async () => {
+    offs.push(registerBuiltinSources());
+    const pane = document.createElement('div');
+    pane.setAttribute('inert', '');
+    host.append(pane);
+    ed = createEditor(pane, 'say teh thing\n', { docId: 'd1' });
+    setActiveEditor(ed);
+    await ms(1500);
+    expect(checks()).toHaveLength(0);
+    pane.removeAttribute('inert');
+    await ms(900);
+    expect(checks().length).toBeGreaterThan(0);
+  });
+
+  it('shows what a setting changed while the editor was hidden once it is back', async () => {
+    offs.push(registerBuiltinSources());
+    const pane = document.createElement('div');
+    host.append(pane);
+    answer = (a) => a.blocks.map((b) => ({ id: b.id, diags: a.level === 'helpful' && b.text.includes('thing') ? [{ from: 8, to: 13, kind: 'style', rule: 'style.filler', params: { word: 'thing' }, fixes: [] }] : [] }));
+    ed = createEditor(pane, 'say teh thing\n', { docId: 'd1' });
+    setActiveEditor(ed);
+    await ms(1000);
+    expect(pane.querySelector('.mf-diag-style')).toBeNull();
+    pane.setAttribute('inert', '');
+    settings.suggestions.intensity = 'helpful';
+    await ms(1500);
+    expect(pane.querySelector('.mf-diag-style')).toBeNull();
+    pane.removeAttribute('inert');
+    await ms(1500);
+    expect(pane.querySelector('.mf-diag-style')?.textContent).toBe('thing');
   });
 });

@@ -488,6 +488,10 @@ class Scanner implements PluginValue {
       ignores.subscribe(() => this.refilter()),
       subscribeSurface(() => this.surfaceChanged()),
     );
+    if (typeof MutationObserver !== 'undefined') {
+      this.shown = new MutationObserver(() => this.resume());
+      this.shown.observe(view.dom.ownerDocument.documentElement, { attributes: true, subtree: true, attributeFilter: ['inert', 'hidden'] });
+    }
     view.dom.ownerDocument.addEventListener('mouseup', this.onUp, true);
     view.dom.ownerDocument.addEventListener('dragend', this.onUp, true);
     scanners.set(view, this);
@@ -562,7 +566,10 @@ class Scanner implements PluginValue {
         this.deferred = true;
         return;
       }
-      this.deferred = false;
+      if (this.deferred) {
+        this.resume();
+        return;
+      }
       this.dirty.push({ from: u.view.viewport.from, to: u.view.viewport.to });
     } else if (!u.selectionSet && !u.transactions.some((tr) => tr.effects.some((e) => e.is(removeDiagnostics) || e.is(ignoreOnceMark)))) return;
     this.schedule();
@@ -611,6 +618,16 @@ class Scanner implements PluginValue {
   private hidden(): boolean {
     const dom = this.view.dom;
     return !dom.isConnected || dom.closest('[inert], [hidden]') !== null;
+  }
+
+  /** Looks for the view being shown again: a pane that loses its `inert` or `hidden` mark. */
+  private shown?: MutationObserver;
+
+  /** The view is back in sight after a scan was put off: look at everything again (settings may have changed). */
+  private resume(): void {
+    if (this.destroyed || !this.deferred || this.hidden()) return;
+    this.deferred = false;
+    this.rescanAll();
   }
 
   /** A scan was due while the view was hidden; the next update that finds it shown looks at what is on screen. */
@@ -863,6 +880,7 @@ class Scanner implements PluginValue {
 
   destroy(): void {
     this.destroyed = true;
+    this.shown?.disconnect();
     clearTimeout(this.timer);
     clearTimeout(this.poll);
     this.keep();

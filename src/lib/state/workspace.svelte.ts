@@ -63,6 +63,8 @@ export const sortEntries = (entries: TreeEntry[]): TreeEntry[] =>
 
 /** What else has to start from nothing when another folder is opened or this one is closed (the search, for one). */
 export const folderChanged: Array<() => void> = [];
+/** Called when the files under the folder may have changed (a watcher event, or another folder): checks that look at the disk look again. */
+export const watcherEvents = new Set<() => void>();
 
 async function listInto(dir: string): Promise<void> {
   try {
@@ -88,6 +90,7 @@ function watchRoot(): void {
   if (stopListening) return;
   let off = false;
   void onWorkspaceChanged((paths) => {
+    watcherEvents.forEach((f) => f());
     paths.forEach((p) => stale.add(p));
     clearTimeout(refreshTimer);
     // The backend already waited 200 ms; this only joins bursts that arrive close together.
@@ -118,6 +121,7 @@ export async function openFolderAt(dir: string): Promise<boolean> {
     workspace.name = tree.name;
     workspace.nodes = { [tree.root]: sortEntries(tree.entries) };
     for (const f of folderChanged) f();
+    watcherEvents.forEach((f) => f());
     workspace.expanded = {};
     workspace.selected = null;
     workspace.error = null;
@@ -142,6 +146,7 @@ export async function closeFolder(): Promise<void> {
   workspace.index = null;
   documents.folder = null;
   for (const f of folderChanged) f();
+  watcherEvents.forEach((f) => f());
   await workspaceClose().catch(() => {});
 }
 

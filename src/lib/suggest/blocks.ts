@@ -59,37 +59,52 @@ export function collectBlocks(state: EditorState, changed: TextRange[], visible:
 /** Every heading of the document, in order: its level, slug and words, and the block it is (its start). */
 export const outlineOf = (state: EditorState, parsed?: Tree | null): OutlineOut[] => headingsOfState(state, parsed).map((h) => ({ block: h.from, level: h.level, slug: h.slug, text: h.text }));
 
-const anchorCache = new WeakMap<Text, string[]>();
+/** Longest a changed range may be to be looked at for what could change the anchors; a longer one is read again. */
+const ANCHOR_SAMPLE = 50_000;
+/** The anchors are read again after this long whatever changed (a safety net for a removal that left no trace). */
+const ANCHOR_TTL_MS = 30_000;
+const ANCHOR_HINT = /id\s*=|name\s*=|\[\^/i;
+const anchorCache = new Map<string, { anchors: string[]; at: number }>();
 
-/**
- * The anchors of a document besides its headings, in the forms the preview renders them: the `id` and `name` values
- * of its HTML and the targets of its footnotes, each also with the preview's `user-content-` prefix. Rust reads the
- * same from other documents (`scan::extra_anchors`).
- */
-export function extraAnchors(doc: Text): string[] {
-  const known = anchorCache.get(doc);
-  if (known) return known;
+export function forgetAnchors(docId?: string): void {
+  if (docId === undefined) anchorCache.clear();
+  else anchorCache.delete(docId);
+}
+
+/** Read the anchors out of the text: ids, names and footnote definitions. */
+function readAnchors(doc: Text): string[] {
   const text = doc.toString();
   const out = new Set<string>();
   const add = (name: string) => {
     out.add(name);
     out.add(`user-content-${name}`);
   };
-  if (text.includes('id') || text.includes('name') || text.includes('ID') || text.includes('NAME')) {
-    for (const m of text.matchAll(/<[a-z][^<>]*?\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
-      const v = m[1] ?? m[2] ?? m[3];
-      if (v) add(v);
-    }
+  for (const m of text.matchAll(/<[a-z][^<>]*?\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
+    const v = m[1] ?? m[2] ?? m[3];
+    if (v) add(v);
   }
-  if (text.includes('[^')) {
-    for (const m of text.matchAll(/^ {0,3}\[\^([^\]\s]+)\]:/gm)) {
-      add(`fn-${m[1]}`);
-      add(`fnref-${m[1]}`);
-    }
+  for (const m of text.matchAll(/^ {0,3}\[\^([^\]\s]+)\]:/gm)) {
+    add(`fn-${m[1]}`);
+    add(`fnref-${m[1]}`);
   }
-  const list = [...out];
-  anchorCache.set(doc, list);
-  return list;
+  return [...out];
+}
+
+/**
+ * The anchors of a document besides its headings, in the forms the preview renders them: the `id` and `name` values
+ * of its HTML and the targets of its footnotes, each also with the preview's `user-content-` prefix. Rust reads the
+ * same from other documents (`scan::extra_anchors`). They are read from the whole text the first time, and again
+ * only when a changed range could have changed them (it mentions `id=`, `name=` or `[^`), is large, or when the
+ * last reading is old.
+ */
+export function extraAnchors(docId: string, doc: Text, changed: TextRange[]): string[] {
+  const known = anchorCache.get(docId);
+  const now = Date.now();
+  const stale = !known || now - known.at > ANCHOR_TTL_MS || changed.some((r) => r.to - r.from > ANCHOR_SAMPLE || ANCHOR_HINT.test(doc.sliceString(r.from, Math.min(r.to, doc.length))));
+  if (known && !stale) return known.anchors;
+  const anchors = readAnchors(doc);
+  anchorCache.set(docId, { anchors, at: now });
+  return anchors;
 }
 
 export interface DocumentScan {
@@ -101,12 +116,12 @@ export interface DocumentScan {
 }
 
 /** What one scan sends: the blocks to look at and what they are judged against, with a single parse of the document. */
-export function scanDocument(state: EditorState, changed: TextRange[], visible: TextRange): DocumentScan {
+export function scanDocument(state: EditorState, docId: string, changed: TextRange[], visible: TextRange): DocumentScan {
   const tree = ensureSyntaxTree(state, state.doc.length, PARSE_MS);
   return {
     blocks: collectBlocks(state, changed, visible, tree),
     outline: tree ? outlineOf(state, tree) : [],
-    anchors: extraAnchors(state.doc),
+    anchors: extraAnchors(docId, state.doc, changed),
     complete: tree !== null,
   };
 }
