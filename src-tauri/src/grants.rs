@@ -63,26 +63,44 @@ pub struct Grants(Mutex<Inner>);
 /// existing parent's canonical form plus its name. `None` for a relative path, a name of `.` or `..`, or a
 /// missing path whose parent does not exist either.
 pub fn resolve(path: &Path) -> Option<PathBuf> {
-    resolve_with(path, &|p| std::fs::canonicalize(p))
+    resolve_with(path, &RealFs)
 }
 
-/// The file system's canonicaliser, or a stand-in in tests.
-pub type Canon<'a> = &'a dyn Fn(&Path) -> std::io::Result<PathBuf>;
+/// What the grants ask of the file system: the real one, or a stand-in in tests (mapped drives, no access at all).
+pub trait Fs {
+    fn canonicalize(&self, p: &Path) -> std::io::Result<PathBuf>;
+    fn is_dir(&self, p: &Path) -> bool;
+    fn is_file(&self, p: &Path) -> bool;
+}
 
-/// `resolve` with the canonicaliser given.
-pub fn resolve_with(path: &Path, canon: Canon<'_>) -> Option<PathBuf> {
+pub struct RealFs;
+
+impl Fs for RealFs {
+    fn canonicalize(&self, p: &Path) -> std::io::Result<PathBuf> {
+        std::fs::canonicalize(p)
+    }
+    fn is_dir(&self, p: &Path) -> bool {
+        p.is_dir()
+    }
+    fn is_file(&self, p: &Path) -> bool {
+        p.is_file()
+    }
+}
+
+/// `resolve` through the file system given.
+pub fn resolve_with(path: &Path, fs: &dyn Fs) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
     }
-    if let Ok(c) = canon(path) {
+    if let Ok(c) = fs.canonicalize(path) {
         return Some(simplify(&c));
     }
     if path.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
         return None;
     }
     let name = path.file_name()?;
-    let parent = canon(path.parent()?).ok()?;
-    if !parent.is_dir() {
+    let parent = fs.canonicalize(path.parent()?).ok()?;
+    if !fs.is_dir(&parent) {
         return None;
     }
     Some(simplify(&parent).join(name))
@@ -150,26 +168,37 @@ impl Grants {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn add_prefix(g: &mut Inner, c: &Path) {
-        if let Some(p) = lexical_prefix(c) {
+    /// Record the lexical prefixes of a grant: of the canonical path, and of the path as the origin gave it, which
+    /// the page keeps using. They differ on a mapped network drive (`z:` vs `\\server\share`) and on a SUBST drive
+    /// (`s:` vs `c:`); both must pass the lexical filter (N1).
+    fn add_prefixes(g: &mut Inner, given: &Path, c: &Path) {
+        for p in [lexical_prefix(given), lexical_prefix(c)].into_iter().flatten() {
             g.prefixes.insert(p);
         }
     }
 
     /// Grant one file (it need not exist yet: a Save as target). Paths given here come from Rust-side origins.
     pub fn grant_file(&self, path: &Path) {
-        if let Some(c) = resolve(path) {
+        self.grant_file_with(path, &RealFs);
+    }
+
+    pub fn grant_file_with(&self, path: &Path, fs: &dyn Fs) {
+        if let Some(c) = resolve_with(path, fs) {
             let mut g = self.lock();
-            Self::add_prefix(&mut g, &c);
+            Self::add_prefixes(&mut g, path, &c);
             g.files.insert(key(&c));
         }
     }
 
     /// Grant an existing folder and everything below it.
     pub fn grant_root(&self, dir: &Path) {
-        let Some(c) = resolve(dir).filter(|c| c.is_dir()) else { return };
+        self.grant_root_with(dir, &RealFs);
+    }
+
+    pub fn grant_root_with(&self, dir: &Path, fs: &dyn Fs) {
+        let Some(c) = resolve_with(dir, fs).filter(|c| fs.is_dir(c)) else { return };
         let mut g = self.lock();
-        Self::add_prefix(&mut g, &c);
+        Self::add_prefixes(&mut g, dir, &c);
         if !g.roots.iter().any(|r| same(r, &c)) {
             g.roots.push(c);
         }
@@ -207,11 +236,11 @@ impl Grants {
     }
 
     /// The canonical form of an untrusted `path`, after the lexical filter.
-    fn resolve_untrusted(&self, path: &Path, canon: Canon<'_>) -> Result<PathBuf, PathNotGranted> {
+    fn resolve_untrusted(&self, path: &Path, fs: &dyn Fs) -> Result<PathBuf, PathNotGranted> {
         if !self.plausible(path) {
             return Err(PathNotGranted);
         }
-        resolve_with(path, canon).ok_or(PathNotGranted)
+        resolve_with(path, fs).ok_or(PathNotGranted)
     }
 
     fn granted(g: &Inner, c: &Path) -> bool {
@@ -220,11 +249,11 @@ impl Grants {
 
     /// The canonical form of `path` when it is granted: a granted file, or anything below a granted root.
     pub fn check(&self, path: &Path) -> Result<PathBuf, PathNotGranted> {
-        self.check_with(path, &|p| std::fs::canonicalize(p))
+        self.check_with(path, &RealFs)
     }
 
-    pub fn check_with(&self, path: &Path, canon: Canon<'_>) -> Result<PathBuf, PathNotGranted> {
-        let c = self.resolve_untrusted(path, canon)?;
+    pub fn check_with(&self, path: &Path, fs: &dyn Fs) -> Result<PathBuf, PathNotGranted> {
+        let c = self.resolve_untrusted(path, fs)?;
         if Self::granted(&self.lock(), &c) {
             Ok(c)
         } else {
@@ -235,16 +264,16 @@ impl Grants {
     /// For opening a document: granted, or an existing Markdown file below the folder of an open document, which
     /// may only be read (`Access::LinkRead`) and is never added to the grants.
     pub fn check_doc_read(&self, path: &Path) -> Result<(PathBuf, Access), PathNotGranted> {
-        self.check_doc_read_with(path, &|p| std::fs::canonicalize(p))
+        self.check_doc_read_with(path, &RealFs)
     }
 
-    pub fn check_doc_read_with(&self, path: &Path, canon: Canon<'_>) -> Result<(PathBuf, Access), PathNotGranted> {
-        let c = self.resolve_untrusted(path, canon)?;
+    pub fn check_doc_read_with(&self, path: &Path, fs: &dyn Fs) -> Result<(PathBuf, Access), PathNotGranted> {
+        let c = self.resolve_untrusted(path, fs)?;
         let g = self.lock();
         if Self::granted(&g, &c) {
             return Ok((c, Access::Granted));
         }
-        if is_markdown(&c) && g.doc_dirs.iter().any(|d| inside(d, &c)) && c.is_file() {
+        if is_markdown(&c) && g.doc_dirs.iter().any(|d| inside(d, &c)) && fs.is_file(&c) {
             Ok((c, Access::LinkRead))
         } else {
             Err(PathNotGranted)
@@ -273,8 +302,75 @@ pub fn grant_paths<R: tauri::Runtime, P: AsRef<Path>>(app: &tauri::AppHandle<R>,
     }
 }
 
+/// Stand-in file systems for tests (here and in the workspace module).
+#[cfg(test)]
+pub mod testfs {
+    use super::Fs;
+    use std::path::{Path, PathBuf};
+
+    /// A file system that must not be touched.
+    pub struct NoFs;
+
+    impl Fs for NoFs {
+        fn canonicalize(&self, p: &Path) -> std::io::Result<PathBuf> {
+            panic!("the file system was touched for {}", p.display())
+        }
+        fn is_dir(&self, p: &Path) -> bool {
+            panic!("the file system was touched for {}", p.display())
+        }
+        fn is_file(&self, p: &Path) -> bool {
+            panic!("the file system was touched for {}", p.display())
+        }
+    }
+
+    /// Drives as Windows maps them: `Z:` a network drive on `\\server\share`, `S:` a SUBST drive on `C:\real`. Both
+    /// lead to the real temp folder `real`; any other path panics, so a refused path is shown to be refused unread.
+    pub struct MapFs {
+        pub real: PathBuf,
+    }
+
+    impl MapFs {
+        /// The real path behind `p` (`Z:\x`, `\\?\UNC\server\share\x`, `S:\x`, `C:\real\x`), with the form it canonicalises to.
+        fn map(&self, p: &Path) -> (PathBuf, PathBuf) {
+            let s = p.to_string_lossy().to_string();
+            let lower = s.to_lowercase();
+            let rest = |n: usize| s[n..].trim_start_matches('\\').to_string();
+            let (rest, unc) = if lower.starts_with("z:") {
+                (rest(2), true)
+            } else if lower.starts_with(r"\\?\unc\server\share") {
+                (rest(r"\\?\unc\server\share".len()), true)
+            } else if lower.starts_with(r"\\server\share") {
+                (rest(r"\\server\share".len()), true)
+            } else if lower.starts_with("s:") {
+                (rest(2), false)
+            } else if lower.starts_with(r"c:\real") {
+                (rest(r"c:\real".len()), false)
+            } else {
+                panic!("the file system was touched for {s}")
+            };
+            let real = if rest.is_empty() { self.real.clone() } else { self.real.join(&rest) };
+            let shown = if unc { PathBuf::from(r"\\?\UNC\server\share") } else { PathBuf::from(r"\\?\C:\real") };
+            (real, if rest.is_empty() { shown } else { shown.join(rest) })
+        }
+    }
+
+    impl Fs for MapFs {
+        fn canonicalize(&self, p: &Path) -> std::io::Result<PathBuf> {
+            let (real, shown) = self.map(p);
+            std::fs::metadata(&real).map(|_| shown)
+        }
+        fn is_dir(&self, p: &Path) -> bool {
+            self.map(p).0.is_dir()
+        }
+        fn is_file(&self, p: &Path) -> bool {
+            self.map(p).0.is_file()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::testfs::{MapFs, NoFs};
     use super::*;
 
     /// A canonical temp folder with `doc.md` and `sibling.md` in it.
@@ -445,8 +541,55 @@ mod tests {
         assert_eq!(g.check_read(&notes.join("passwords.txt")), Err(PathNotGranted));
     }
 
-    fn no_fs(p: &Path) -> std::io::Result<PathBuf> {
-        panic!("the file system was touched for {}", p.display())
+    #[cfg(windows)]
+    #[test]
+    fn a_file_picked_on_a_mapped_network_drive_opens_by_the_path_the_page_holds() {
+        let (_d, r) = folder();
+        let fs = MapFs { real: r.clone() };
+        let g = Grants::default();
+        // The dialog (or the recent list after a restart) hands over `Z:\\doc.md`; the page sends that back.
+        g.grant_file_with(Path::new(r"Z:\doc.md"), &fs);
+        assert_eq!(g.check_doc_read_with(Path::new(r"Z:\doc.md"), &fs), Ok((PathBuf::from(r"\\server\share\doc.md"), Access::Granted)));
+        assert!(g.check_with(Path::new(r"z:\DOC.md"), &fs).is_ok());
+        assert_eq!(g.check_with(Path::new(r"Z:\sibling.md"), &fs), Err(PathNotGranted), "only what was picked");
+        // Save as to a new name on the drive, picked in the dialog.
+        g.grant_file_with(Path::new(r"Z:\new.md"), &fs);
+        assert!(g.check_with(Path::new(r"Z:\new.md"), &fs).is_ok());
+        // Another drive is refused before anything is read (MapFs panics on it).
+        assert_eq!(g.check_with(Path::new(r"Y:\doc.md"), &fs), Err(PathNotGranted));
+        assert!(!g.plausible(Path::new(r"Y:\doc.md")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_root_on_a_mapped_or_subst_drive_accepts_its_children() {
+        let (_d, r) = folder();
+        std::fs::create_dir(r.join("proj")).unwrap();
+        std::fs::write(r.join("proj").join("a.md"), "a").unwrap();
+        let fs = MapFs { real: r.clone() };
+        for (root, child) in [(r"Z:\proj", r"Z:\proj\a.md"), (r"S:\proj", r"S:\proj\a.md")] {
+            let g = Grants::default();
+            g.grant_root_with(Path::new(root), &fs);
+            assert!(g.check_with(Path::new(child), &fs).is_ok(), "{child}");
+            assert!(g.check_with(Path::new(root), &fs).is_ok(), "{root}");
+            assert_eq!(g.check_with(Path::new(r"Y:\proj\a.md"), &fs), Err(PathNotGranted));
+        }
+        // The canonical form the tree lists works too.
+        let g = Grants::default();
+        g.grant_root_with(Path::new(r"Z:\proj"), &fs);
+        assert!(g.check_with(Path::new(r"\\server\share\proj\a.md"), &fs).is_ok());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_subst_drive_file_is_granted_by_both_names() {
+        let (_d, r) = folder();
+        let fs = MapFs { real: r.clone() };
+        let g = Grants::default();
+        g.grant_file_with(Path::new(r"S:\doc.md"), &fs);
+        assert!(g.check_with(Path::new(r"S:\doc.md"), &fs).is_ok());
+        assert!(g.check_with(Path::new(r"C:\real\doc.md"), &fs).is_ok());
+        assert_eq!(g.check_with(Path::new(r"Y:\doc.md"), &fs), Err(PathNotGranted));
     }
 
     #[cfg(windows)]
@@ -469,8 +612,8 @@ mod tests {
             "relative.md".to_string(),
         ] {
             let p = PathBuf::from(&bad);
-            assert_eq!(g.check_with(&p, &no_fs), Err(PathNotGranted), "{bad}");
-            assert_eq!(g.check_doc_read_with(&p, &no_fs), Err(PathNotGranted), "{bad}");
+            assert_eq!(g.check_with(&p, &NoFs), Err(PathNotGranted), "{bad}");
+            assert_eq!(g.check_doc_read_with(&p, &NoFs), Err(PathNotGranted), "{bad}");
             assert!(!g.plausible(&p), "{bad}");
         }
         // A path on a granted drive passes the filter (and only then is canonicalised).
@@ -484,7 +627,7 @@ mod tests {
         let (_d, r) = folder();
         let g = Grants::default();
         assert!(!g.plausible(&r.join("doc.md")));
-        assert_eq!(g.check_with(&r.join("doc.md"), &no_fs), Err(PathNotGranted));
+        assert_eq!(g.check_with(&r.join("doc.md"), &NoFs), Err(PathNotGranted));
     }
 
     #[test]

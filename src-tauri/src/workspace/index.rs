@@ -136,6 +136,7 @@ pub async fn workspace_close(ws: tauri::State<'_, Workspace>) -> Result<(), WsEr
 #[tauri::command]
 pub async fn workspace_list(dir: std::path::PathBuf, ws: tauri::State<'_, Workspace>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<Vec<Entry>, WsError> {
     let root = ws.granted_root(&grants)?;
+    let dir = super::from_page(&grants, dir)?;
     tauri::async_runtime::spawn_blocking(move || list_dir(&root, &dir)).await.map_err(|e| WsError::Io(e.to_string()))?
 }
 
@@ -152,6 +153,7 @@ pub async fn workspace_headings(
     grants: tauri::State<'_, crate::grants::Grants>,
 ) -> Result<Vec<crate::render::markdown::Heading>, WsError> {
     let root = ws.granted_root(&grants)?;
+    let path = super::from_page(&grants, path)?;
     tauri::async_runtime::spawn_blocking(move || {
         let p = existing_inside(&root, &path)?;
         let doc = crate::doc::io::open(&p).map_err(|e| WsError::Io(e.to_string()))?;

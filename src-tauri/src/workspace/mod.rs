@@ -96,3 +96,62 @@ impl Workspace {
         Ok(root)
     }
 }
+
+/// A path the page names for a workspace command, made comparable with the canonical root. A relative path is kept
+/// (it is joined to the root). An absolute one must first pass the lexical filter (a granted drive or share; nothing
+/// is read before that), then is canonicalised, so `Z:\proj\a.md` on a mapped or SUBST drive meets the root as
+/// `\\server\share\proj\a.md` (N1). Confinement to the root is still checked by `confine::existing_inside`.
+pub fn from_page(grants: &crate::grants::Grants, path: PathBuf) -> Result<PathBuf, WsError> {
+    from_page_with(grants, path, &crate::grants::RealFs)
+}
+
+pub fn from_page_with(grants: &crate::grants::Grants, path: PathBuf, fs: &dyn crate::grants::Fs) -> Result<PathBuf, WsError> {
+    if !path.is_absolute() {
+        return Ok(path);
+    }
+    if !grants.plausible(&path) {
+        return Err(WsError::Outside);
+    }
+    crate::grants::resolve_with(&path, fs).ok_or(WsError::NotFound)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grants::testfs::NoFs;
+    use crate::grants::Grants;
+
+    #[test]
+    fn a_page_path_is_filtered_before_it_is_read() {
+        let d = tempfile::tempdir().unwrap();
+        let r = confine::simplify(&d.path().canonicalize().unwrap());
+        let g = Grants::default();
+        g.grant_root(&r);
+        assert_eq!(from_page_with(&g, PathBuf::from("sub/a.md"), &NoFs), Ok(PathBuf::from("sub/a.md")));
+        #[cfg(windows)]
+        for bad in [r"\\attacker.example\s\a.md", r"\\.\pipe\x", r"Y:\a.md"] {
+            assert_eq!(from_page_with(&g, PathBuf::from(bad), &NoFs), Err(WsError::Outside), "{bad}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_mapped_drive_path_meets_the_canonical_root() {
+        use crate::grants::testfs::MapFs;
+        use crate::grants::{lexical_prefix, Fs};
+        use std::path::Path;
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().canonicalize().unwrap();
+        std::fs::create_dir(real.join("proj")).unwrap();
+        std::fs::write(real.join("proj").join("a.md"), "a").unwrap();
+        let fs = MapFs { real };
+        let g = Grants::default();
+        g.grant_root_with(Path::new(r"Z:\proj"), &fs);
+        // The root the workspace keeps is canonical; the page names files by the drive letter.
+        let root = fs.canonicalize(Path::new(r"Z:\proj")).unwrap();
+        let p = from_page_with(&g, PathBuf::from(r"Z:\proj\a.md"), &fs).unwrap();
+        assert_eq!(p, PathBuf::from(r"\\server\share\proj\a.md"));
+        assert_eq!(lexical_prefix(&p), lexical_prefix(&root));
+        assert!(confine::inside(&confine::simplify(&root), &p));
+    }
+}

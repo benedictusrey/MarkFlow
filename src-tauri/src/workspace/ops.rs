@@ -81,6 +81,7 @@ pub fn delete_with(root: &Path, path: &Path, trash: &dyn Fn(&Path) -> Result<(),
 pub async fn workspace_create(parent: PathBuf, name: String, kind: NewKind, ws: tauri::State<'_, Workspace>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<String, WsError> {
     // What is made lies inside the root, so it is granted through the root's grant.
     let root = ws.granted_root(&grants)?;
+    let parent = super::from_page(&grants, parent)?;
     tauri::async_runtime::spawn_blocking(move || create(&root, &parent, &name, kind)).await.map_err(|e| WsError::Io(e.to_string()))?
 }
 
@@ -95,6 +96,7 @@ pub async fn workspace_rename(
     grants: tauri::State<'_, crate::grants::Grants>,
 ) -> Result<String, WsError> {
     let root = ws.granted_root(&grants)?;
+    let path = super::from_page(&grants, path)?;
     let (from, to) = tauri::async_runtime::spawn_blocking(move || rename(&root, &path, &new_name)).await.map_err(|e| WsError::Io(e.to_string()))??;
     // A rename keeps the grant (R131).
     grants.rename(&from, &to);
@@ -158,6 +160,7 @@ pub fn files_moved(from: &Path, to: &Path) -> Vec<(PathBuf, PathBuf)> {
 #[tauri::command]
 pub async fn workspace_delete(path: PathBuf, ws: tauri::State<'_, Workspace>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<(), WsError> {
     let root = ws.granted_root(&grants)?;
+    let path = super::from_page(&grants, path)?;
     tauri::async_runtime::spawn_blocking(move || delete_with(&root, &path, &|p| trash::delete(p).map_err(|e| e.to_string()).map(|_| ())).map(|_| ()))
         .await
         .map_err(|e| WsError::Io(e.to_string()))?
