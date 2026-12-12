@@ -32,6 +32,8 @@ export interface Settings {
     disabledRules: string[];
     /** Each kind of suggestion on or off; the intensity decides which may run at all. */
     kinds: { spelling: boolean; style: boolean; hygiene: boolean; completions: boolean; ai: boolean };
+    /** The language spelling is checked in: a tag such as `en-US`, or `auto` (the language of the account when the system can check it). */
+    spellingLanguage: string;
   };
   preview: { font: PreviewFont; /** Load http and https images in the preview and the editor. */ remoteImages: boolean };
   appearance: { /** Mica backdrop behind the title bar on Windows 11. */ mica: boolean; /** Show the Snap Layouts flyout when resting on the maximise button. */ snapHover: boolean };
@@ -47,7 +49,7 @@ export function defaultSettings(): Settings {
     theme: { id: 'dusk', followSystem: true },
     editor: { fontSize: 16, lineHeight: 1.65, readableWidth: true, wordWrap: true, lineNumbers: false, syntaxMarks: false, focusMode: false, typewriter: false },
     ui: { ribbonMode: 'classic', qat: ['file.save', 'edit.undo', 'edit.redo'], hintsSeen: [], sidebar: { open: false, panel: 'explorer' }, recentCommands: [] },
-    suggestions: { intensity: 'quiet', spelling: true, disabledRules: [], kinds: { spelling: true, style: true, hygiene: true, completions: true, ai: true } },
+    suggestions: { intensity: 'quiet', spelling: true, disabledRules: [], kinds: { spelling: true, style: true, hygiene: true, completions: true, ai: true }, spellingLanguage: 'auto' },
     preview: { font: 'sans', remoteImages: true },
     appearance: { mica: true, snapHover: true },
     keys: { overrides: {} },

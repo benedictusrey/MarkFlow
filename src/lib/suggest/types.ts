@@ -1,5 +1,5 @@
 // The shapes the suggestion pipeline shares: what a source reports, and what a fix changes.
-import type { Text } from '@codemirror/state';
+import type { EditorState, Text } from '@codemirror/state';
 
 /** The kinds that show as underlines and fill the Review pane. */
 export type DiagKind = 'spelling' | 'style' | 'hygiene';
@@ -37,6 +37,14 @@ export interface Diagnostic {
   fixes: Fix[];
 }
 
+/** What a source may know about where it is asked: the editor state (its syntax tree), the document and what is on screen. */
+export interface SourceContext {
+  state: EditorState;
+  docId: string;
+  /** What is on screen (the viewport); spelling and style look only at changed blocks inside it. */
+  visible: TextRange;
+}
+
 /**
  * Something that looks at a document and reports diagnostics. `changed` are the blocks to look at (whole
  * paragraphs, widened by the engine from what changed); a source may report only inside them. It runs after the
@@ -45,5 +53,5 @@ export interface Diagnostic {
 export interface DiagnosticSource {
   id: string;
   kind: DiagKind;
-  run(doc: Text, changed: TextRange[]): Promise<Diagnostic[]> | Diagnostic[];
+  run(doc: Text, changed: TextRange[], ctx?: SourceContext): Promise<Diagnostic[]> | Diagnostic[];
 }

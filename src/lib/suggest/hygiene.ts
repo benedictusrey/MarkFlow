@@ -2,6 +2,7 @@
 // is checked without a parse; code, HTML blocks and front matter are skipped.
 import type { Text } from '@codemirror/state';
 import { t } from '../i18n/t';
+import { registerNativeSources } from './native';
 import { registerDiagnosticSource } from './sources';
 import type { Diagnostic, DiagnosticSource, TextRange } from './types';
 
@@ -230,5 +231,8 @@ export const hygieneSource: DiagnosticSource = {
   run: (doc, changed) => checkHygiene(doc, changed),
 };
 
-/** Put the built-in hygiene source to work; the returned function takes it away again. */
-export const registerBuiltinSources = (): (() => void) => registerDiagnosticSource(hygieneSource);
+/** Put the built-in sources to work (the editor's own hygiene rules and the checks that run in Rust); the returned function takes them away again. */
+export function registerBuiltinSources(): () => void {
+  const offs = [registerDiagnosticSource(hygieneSource), registerNativeSources()];
+  return () => offs.forEach((off) => off());
+}

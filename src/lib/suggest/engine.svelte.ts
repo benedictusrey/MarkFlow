@@ -43,7 +43,7 @@ export const docPath = (docId: string): string | null => pathOf(docId);
 const settingListeners = new Set<() => void>();
 let stopWatching: (() => void) | null = null;
 
-/** Called when the level, a kind or a turned-off rule changes. */
+/** Called when the level, a kind, the spelling language or a turned-off rule changes. */
 export function onSuggestionSettings(cb: () => void): () => void {
   settingListeners.add(cb);
   if (!stopWatching) {
@@ -51,7 +51,7 @@ export function onSuggestionSettings(cb: () => void): () => void {
       let first = true;
       $effect(() => {
         const s = settings.suggestions;
-        void [s.intensity, s.spelling, s.kinds.spelling, s.kinds.style, s.kinds.hygiene, s.kinds.completions, s.kinds.ai, s.disabledRules.join('\n')];
+        void [s.intensity, s.spellingLanguage, s.spelling, s.kinds.spelling, s.kinds.style, s.kinds.hygiene, s.kinds.completions, s.kinds.ai, s.disabledRules.join('\n')];
         if (first) {
           first = false;
           return;

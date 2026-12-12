@@ -7,7 +7,7 @@
   import { fixableCount, findDiagnostic, type DiagItem } from '../editor/diagnostics';
   import { t } from '../i18n/t';
   import Popover from '../shell/Popover.svelte';
-  import { fix, fixAllOfKind, ignoreRuleInDocument, ignoreThisOnce, setKindEnabled, turnOffRule } from './actions';
+  import { addWordToDictionary, fix, fixAllOfKind, ignoreRuleInDocument, ignoreThisOnce, setKindEnabled, turnOffRule } from './actions';
   import { hideSurface, showSurface, type Surface } from './surfaces';
 
   interface Props {
@@ -27,6 +27,7 @@
   const same = diag && view ? fixableCount(view.state, diag.kind) : 0;
   const kindName = diag ? t(`suggest.kindLower.${diag.kind}`) : '';
   const docId = activeEditor()?.docId ?? '';
+  const word = diag && view && diag.rule === 'spelling.misspelled' ? view.state.doc.sliceString(diag.from, diag.to) : '';
 
   // Another surface taking over (a completion popover) closes the menu at once.
   const surface: Surface = { kind: 'quickfix', dismiss: () => onclose() };
@@ -50,6 +51,9 @@
       {#each diag.fixes as f, i (f.label + i)}
         <button type="button" role="menuitem" class="entry" onclick={run(() => fix(diagId, i), close)}>{f.label}</button>
       {/each}
+      {#if word}
+        <button type="button" role="menuitem" class="entry" onclick={run(() => addWordToDictionary(word), close)}>{t('suggest.menu.addWord')}</button>
+      {/if}
       {#if same > 1}
         <button type="button" role="menuitem" class="entry" onclick={run(() => fixAllOfKind(diag.kind), close)}>{t('suggest.menu.fixAll', { kind: kindName, count: same })}</button>
       {/if}

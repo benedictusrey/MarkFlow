@@ -170,7 +170,7 @@ describe('what belongs to later tasks', () => {
     'view.themes', 'view.themeStudio', 'edit.copyRich',
     'file.print', 'export.html', 'export.pdf', 'export.docx',
     'help.checkUpdates', 'help.reportIssue',
-    'review.readability', 'review.outlineCheck', 'review.linkChecker', 'review.compareSnapshot', 'review.language', 'review.addToDictionary', 'review.compareSaved',
+    'review.readability', 'review.outlineCheck', 'review.linkChecker', 'review.compareSnapshot', 'review.compareSaved',
   ];
   it.each(later)('%s is registered, disabled, and says why', async (id) => {
     const cmd = get(id)!;

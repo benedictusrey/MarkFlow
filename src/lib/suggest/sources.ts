@@ -29,3 +29,8 @@ export function subscribeSources(cb: () => void): () => void {
   listeners.add(cb);
   return () => listeners.delete(cb);
 }
+
+/** Tell the editors that what a source says may be different now (a word was added to the dictionary): they look again. */
+export function notifySourcesChanged(): void {
+  listeners.forEach((cb) => cb());
+}

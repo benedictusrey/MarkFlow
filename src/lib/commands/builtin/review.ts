@@ -6,7 +6,8 @@ import { ui } from '../../state/ui.svelte';
 import { activeEditor, editorEditable, editorShown } from '../../editor/active';
 import { requestCompletions } from '../../editor/completions';
 import { canOpenQuickFix, diagnosticAt, walkDiagnostics } from '../../editor/diagnostics';
-import { fixAllOfKind, setKindEnabled } from '../../suggest/actions';
+import { addWordToDictionary, fixAllOfKind, setKindEnabled } from '../../suggest/actions';
+import { wordAt } from '../../suggest/policy';
 import { openQuickFixAt } from '../../suggest/quickfix.svelte';
 import { togglePanel } from '../../state/sidebar.svelte';
 import type { Command } from '../registry';
@@ -37,6 +38,24 @@ function openQuickFix(): void {
   else notify(t('suggest.menu.none'));
 }
 
+/** The word the caret is in (or the misspelling it is on) goes into MarkFlow's own dictionary. */
+async function addCaretWord(): Promise<void> {
+  const ed = activeEditor();
+  if (!ed) return;
+  const { state } = ed.view;
+  const head = state.selection.main.head;
+  const d = diagnosticAt(state, head);
+  const line = state.doc.lineAt(head);
+  const at = wordAt(line.text, head - line.from);
+  const word = d && d.rule === 'spelling.misspelled' ? state.doc.sliceString(d.from, d.to) : at ? line.text.slice(at.from, at.to) : '';
+  if (!word) {
+    notify(t('review.addToDictionary.none'));
+    return;
+  }
+  await addWordToDictionary(word);
+  notify(t('review.addToDictionary.done', { word }));
+}
+
 export function reviewCommands(): Command[] {
   return [
     {
@@ -46,8 +65,23 @@ export function reviewCommands(): Command[] {
       checked: () => settings.suggestions.spelling && settings.suggestions.kinds.spelling,
       run: () => setKindEnabled('spelling', !(settings.suggestions.spelling && settings.suggestions.kinds.spelling)),
     },
-    later('review.language', t('review.language'), 'languages'),
-    later('review.addToDictionary', t('review.addToDictionary'), 'book-plus'),
+    {
+      id: 'review.language',
+      title: t('review.language'),
+      icon: 'languages',
+      checked: () => ui.statusMenu === 'language',
+      // The list of languages the system can check opens from the status bar's suggestions item.
+      run: () => {
+        ui.statusMenu = ui.statusMenu === 'language' ? null : 'language';
+      },
+    },
+    {
+      id: 'review.addToDictionary',
+      title: t('review.addToDictionary'),
+      icon: 'book-plus',
+      enabled: editorShown,
+      run: addCaretWord,
+    },
     {
       id: 'review.pane',
       title: t('review.pane'),

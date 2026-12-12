@@ -25,7 +25,7 @@ export interface InputBarSpec {
   submit: (values: Record<string, string>) => void | Promise<void>;
 }
 export type DialogKind = 'guide' | 'shortcuts' | 'whatsnew' | 'privacy';
-export type StatusMenu = 'stats' | 'encoding' | 'eol';
+export type StatusMenu = 'stats' | 'encoding' | 'eol' | 'language';
 /** What made the change: the shortcut (no slide, focus follows), a click or command (focus follows), or the arrow keys on the switch (focus stays on it). */
 export type Source = 'shortcut' | 'pointer' | 'keyboard-radio';
 

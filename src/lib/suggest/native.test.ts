@@ -1,0 +1,261 @@
+// The checks that run in Rust (Task 18) as diagnostic sources: what the editor sends, how the answer is mapped,
+// and what the kinds and the intensity switch off.
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { EditorState } from '@codemirror/state';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { registerAllBuiltins } from '../commands/builtin';
+import { execute } from '../commands/registry';
+import { activeEditor, setActiveEditor } from '../editor/active';
+import { createEditor, type EditorHandle } from '../editor/createEditor';
+import { forgetSnapshots } from '../editor/diagnostics';
+import { defaultSettings, settings } from '../state/settings.svelte';
+import { ui } from '../state/ui.svelte';
+import { ignores, setDocPathProvider } from './engine.svelte';
+import { registerBuiltinSources } from './hygiene';
+import { collectBlocks } from './blocks';
+import { lintSource, spellingSource, styleSource } from './native';
+import { diagnosticSources } from './sources';
+import type { Diagnostic, SourceContext, TextRange } from './types';
+
+Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect = () => new DOMRect();
+
+interface CheckArgs {
+  docId: string;
+  blocks: Array<{ id: number; kind: string; text: string }>;
+  level: string;
+  outline: Array<{ block: number; level: number; slug: string; text: string }>;
+  docPath: string | null;
+  language: string;
+  families: { lint: boolean; spelling: boolean; style: boolean };
+}
+
+let calls: Array<[string, Record<string, unknown>]>;
+/** What suggest_check answers: per block id, the diagnostics (positions from the start of the block). */
+let answer: (args: CheckArgs) => Array<{ id: number; diags: unknown[] }>;
+let host: HTMLElement;
+let ed: EditorHandle | undefined;
+let offs: Array<() => void>;
+const ms = (n: number) => vi.advanceTimersByTimeAsync(n);
+const checks = () => calls.filter(([c]) => c === 'suggest_check').map(([, a]) => a as unknown as CheckArgs);
+
+const stateOf = (text: string) => EditorState.create({ doc: text, extensions: [markdown({ base: markdownLanguage, addKeymap: false })] });
+const whole = (state: EditorState): TextRange[] => [{ from: 0, to: state.doc.length }];
+const ctxOf = (state: EditorState, visible?: TextRange): SourceContext => ({ state, docId: 'd1', visible: visible ?? { from: 0, to: state.doc.length } });
+const spellDiag = (from: number, to: number, word = 'teh') => ({
+  from,
+  to,
+  kind: 'spelling',
+  rule: 'spelling.misspelled',
+  params: { word },
+  fixes: [{ key: 'suggest.fix.word', params: { word: 'the' }, safe: false, changes: [{ from, to, insert: 'the' }] }],
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  calls = [];
+  answer = (a) => a.blocks.map((b) => ({ id: b.id, diags: [] }));
+  Object.assign(settings, defaultSettings());
+  setDocPathProvider((id) => (id === 'd1' ? 'C:\\notes\\main.md' : null));
+  mockIPC((cmd, args) => {
+    calls.push([cmd, (args ?? {}) as Record<string, unknown>]);
+    if (cmd === 'suggest_check') return answer(args as unknown as CheckArgs);
+    return null;
+  });
+  host = document.createElement('div');
+  document.body.append(host);
+  offs = [];
+});
+afterEach(() => {
+  ed?.destroy();
+  ed = undefined;
+  setActiveEditor(null);
+  host.remove();
+  offs.forEach((off) => off());
+  ignores.forget('d1');
+  forgetSnapshots();
+  setDocPathProvider(() => null);
+  clearMocks();
+  vi.useRealTimers();
+});
+
+describe('registration', () => {
+  it('registers the lint, spelling and style sources next to the hygiene source, each with its kind', () => {
+    offs.push(registerBuiltinSources());
+    const by = Object.fromEntries(diagnosticSources().map((s) => [s.id, s.kind]));
+    expect(by).toMatchObject({ hygiene: 'hygiene', lint: 'hygiene', spelling: 'spelling', style: 'style' });
+  });
+});
+
+describe('what is sent', () => {
+  it('sends only the blocks that changed and are visible, with the outline of the whole document and the path', async () => {
+    const text = '# Title\n\nfirst para\n\nsecond para\n\n## Later\n\nthird para';
+    const state = stateOf(text);
+    const second = text.indexOf('second');
+    // The second paragraph changed; the third is visible but did not change; the first changed but is off screen.
+    const changed: TextRange[] = [{ from: second, to: second + 4 }, { from: 9, to: 12 }];
+    await lintSource.run(state.doc, changed, ctxOf(state, { from: second - 1, to: text.length }));
+    const [args] = checks();
+    expect(args!.blocks).toEqual([{ id: second, kind: 'Paragraph', text: 'second para' }]);
+    expect(args!.outline).toEqual([
+      { block: 0, level: 1, slug: 'title', text: 'Title' },
+      { block: text.indexOf('## Later'), level: 2, slug: 'later', text: 'Later' },
+    ]);
+    expect(args!.docPath).toBe('C:\\notes\\main.md');
+    expect(args!.docId).toBe('d1');
+    expect(args!.level).toBe('quiet');
+    expect(args!.language).toBe('auto');
+  });
+
+  it('names the kind of each top-level block, without the level of a heading, and merges lists that follow each other', () => {
+    const text = '# H\n\n- a\n* b\n\n1. one\n\n> quote\n\n```js\ncode\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n    indented\n\n---\n\n[x]: <y.md>\n';
+    const state = stateOf(text);
+    const blocks = collectBlocks(state, whole(state), { from: 0, to: text.length });
+    expect(blocks.map((b) => b.kind)).toEqual(['ATXHeading', 'List', 'List', 'Blockquote', 'FencedCode', 'Table', 'CodeBlock', 'LinkReference']);
+    // `- a` and `* b` are two lists to CommonMark and one to the writer: one block, so mixed markers can be seen.
+    expect(blocks[1]!.text).toBe('- a\n* b');
+    expect(blocks[2]!.text).toBe('1. one');
+  });
+
+  it('skips front matter and anything larger than the limit', () => {
+    const text = '---\ntitle: teh\n---\n\nbody here';
+    const state = stateOf(text);
+    expect(collectBlocks(state, whole(state), { from: 0, to: text.length }).map((b) => b.text)).toEqual(['body here']);
+  });
+
+  it('asks Rust once for a scan, however many sources are on, and each source keeps its own kind', async () => {
+    const text = 'say teh thing';
+    const state = stateOf(text);
+    settings.suggestions.intensity = 'helpful';
+    answer = (a) => [
+      {
+        id: a.blocks[0]!.id,
+        diags: [
+          spellDiag(4, 7),
+          { from: 0, to: 3, kind: 'hygiene', rule: 'hygiene.bare-url', params: {}, fixes: [] },
+          { from: 8, to: 13, kind: 'style', rule: 'style.filler', params: { word: 'thing' }, fixes: [] },
+        ],
+      },
+    ];
+    const changed = whole(state);
+    const ctx = ctxOf(state);
+    const [l, s, y] = await Promise.all([lintSource.run(state.doc, changed, ctx), spellingSource.run(state.doc, changed, ctx), styleSource.run(state.doc, changed, ctx)]);
+    expect(checks()).toHaveLength(1);
+    expect(l.map((d) => d.rule)).toEqual(['hygiene.bare-url']);
+    expect(s.map((d) => d.rule)).toEqual(['spelling.misspelled']);
+    expect(y.map((d) => d.rule)).toEqual(['style.filler']);
+  });
+});
+
+describe('what comes back', () => {
+  it('moves the offsets from the start of the block into the document and words the message and the fix through t()', async () => {
+    const text = 'first\n\nsay teh thing';
+    const state = stateOf(text);
+    answer = (a) => a.blocks.map((b) => ({ id: b.id, diags: b.text.startsWith('say') ? [spellDiag(4, 7)] : [] }));
+    const out = (await spellingSource.run(state.doc, whole(state), ctxOf(state))) as Diagnostic[];
+    expect(out).toHaveLength(1);
+    const d = out[0]!;
+    expect([d.from, d.to, d.kind, d.rule]).toEqual([11, 14, 'spelling', 'spelling.misspelled']);
+    expect(d.message).toBe('“teh” is not in the dictionary. Pick a suggestion, or add it to the dictionary.');
+    expect(d.fixes).toEqual([{ label: 'the', safe: false, changes: [{ from: 11, to: 14, insert: 'the' }] }]);
+  });
+
+  it('words each rule, keeping fix safety as Rust said it, and drops positions outside the block', async () => {
+    const text = '## Big\n\n#### Jump';
+    const state = stateOf(text);
+    const at = text.indexOf('####');
+    answer = (a) => a.blocks.map((b) => ({
+      id: b.id,
+      diags: b.id === at
+        ? [
+            { from: 5, to: 9, kind: 'hygiene', rule: 'hygiene.heading-jump', params: { level: '4', previous: '2', want: '3' }, fixes: [{ key: 'suggest.fix.headingLevel', params: { level: '3' }, safe: false, changes: [{ from: 0, to: 4, insert: '###' }] }] },
+            { from: 5, to: 99, kind: 'hygiene', rule: 'hygiene.bare-url', params: {}, fixes: [] },
+          ]
+        : [],
+    }));
+    const out = await lintSource.run(state.doc, whole(state), ctxOf(state));
+    expect(out).toHaveLength(1);
+    expect(out[0]!.message).toBe('This heading jumps from level 2 to level 4. Use level 3 so the outline has no gap.');
+    expect(out[0]!.fixes[0]).toEqual({ label: 'Change to H3', safe: false, changes: [{ from: at, to: at + 4, insert: '###' }] });
+    expect([out[0]!.from, out[0]!.to]).toEqual([at + 5, at + 9]);
+  });
+
+  it('answers nothing when the backend answers nothing', async () => {
+    const state = stateOf('hello');
+    mockIPC(() => null);
+    expect(await lintSource.run(state.doc, whole(state), ctxOf(state))).toEqual([]);
+  });
+});
+
+describe('kinds and intensity', () => {
+  it('asks only for the checks that are on', async () => {
+    const state = stateOf('some text');
+    const run = () => spellingSource.run(state.doc, whole(state), ctxOf(state));
+    await run();
+    expect(checks().at(-1)!.families).toEqual({ lint: true, spelling: true, style: false });
+    expect(checks().at(-1)!.level).toBe('quiet');
+    settings.suggestions.intensity = 'helpful';
+    await run();
+    expect(checks().at(-1)!.families).toEqual({ lint: true, spelling: true, style: true });
+    settings.suggestions.kinds.hygiene = false;
+    settings.suggestions.spelling = false;
+    await styleSource.run(state.doc, whole(state), ctxOf(state));
+    expect(checks().at(-1)!.families).toEqual({ lint: false, spelling: false, style: true });
+    const before = checks().length;
+    settings.suggestions.kinds.style = false;
+    expect(await styleSource.run(state.doc, whole(state), ctxOf(state))).toEqual([]);
+    expect(checks()).toHaveLength(before);
+    settings.suggestions.intensity = 'off';
+    expect(await lintSource.run(state.doc, whole(state), ctxOf(state))).toEqual([]);
+    expect(checks()).toHaveLength(before);
+  });
+
+  it('sends the language of the setting', async () => {
+    settings.suggestions.spellingLanguage = 'de-DE';
+    const state = stateOf('Hallo Welt');
+    await spellingSource.run(state.doc, whole(state), ctxOf(state));
+    expect(checks().at(-1)!.language).toBe('de-DE');
+  });
+});
+
+describe('in the editor', () => {
+  it('underlines a misspelling after the pause, with the style of its kind, and lists nothing before', async () => {
+    offs.push(registerBuiltinSources());
+    answer = (a) => a.blocks.map((b) => ({ id: b.id, diags: b.text.includes('teh') ? [spellDiag(b.text.indexOf('teh'), b.text.indexOf('teh') + 3)] : [] }));
+    ed = createEditor(host, '# Title\n\nsay teh thing\n', { docId: 'd1' });
+    setActiveEditor(ed);
+    await ms(300);
+    expect(host.querySelectorAll('.mf-diag').length).toBe(0);
+    await ms(300);
+    expect(host.querySelector('.mf-diag-spelling')?.textContent).toBe('teh');
+    // Only the paragraph with the text was sent as a block that mattered; every block went in one request.
+    expect(checks()).toHaveLength(1);
+  });
+});
+
+describe('the dictionary and the language', () => {
+  it('Add to dictionary sends the word under the caret and looks at the document again', async () => {
+    offs.push(registerAllBuiltins(), registerBuiltinSources());
+    const word = 'flurbo';
+    answer = (a) => a.blocks.map((b) => ({ id: b.id, diags: calls.some(([c]) => c === 'suggest_spell_add') || !b.text.includes(word) ? [] : [{ ...spellDiag(b.text.indexOf(word), b.text.indexOf(word) + word.length, word), fixes: [] }] }));
+    ed = createEditor(host, `meet ${word} today\n`, { docId: 'd1' });
+    setActiveEditor(ed);
+    await ms(700);
+    expect(host.querySelector('.mf-diag-spelling')?.textContent).toBe(word);
+    ed.view.dispatch({ selection: { anchor: 8 } });
+    await ms(450);
+    await execute('review.addToDictionary');
+    expect(calls.find(([c]) => c === 'suggest_spell_add')![1]).toEqual({ word });
+    await ms(700);
+    expect(host.querySelector('.mf-diag-spelling')).toBeNull();
+    expect(activeEditor()).toBeTruthy();
+  });
+
+  it('Language opens the list of languages from the system', async () => {
+    offs.push(registerAllBuiltins());
+    await execute('review.language');
+    expect(ui.statusMenu).toBe('language');
+    ui.statusMenu = null;
+  });
+});

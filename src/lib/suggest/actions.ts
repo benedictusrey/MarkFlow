@@ -2,8 +2,10 @@
 // the text act on the editor in one transaction; the ones that remember something write the settings or the sidecar.
 import { activeEditor } from '../editor/active';
 import { applyAll, applyFix, findDiagnostic, ignoreOnce } from '../editor/diagnostics';
+import { spellAdd } from '../ipc/suggest';
 import { settings, update } from '../state/settings.svelte';
 import { docPath, ignores } from './engine.svelte';
+import { notifySourcesChanged } from './sources';
 import type { DiagKind, SuggestionKind } from './types';
 
 /** Switch a kind on or off. Spelling has two switches (the Review tab's and the kind's); they move together. */
@@ -47,3 +49,12 @@ export function ruleOf(id: number): string | null {
   const ed = activeEditor();
   return ed ? (findDiagnostic(ed.view.state, id)?.rule ?? null) : null;
 }
+
+/** Add a word to MarkFlow's own dictionary (not the system's), then look at the document again so its underlines go. */
+export async function addWordToDictionary(word: string): Promise<void> {
+  await spellAdd(word);
+  notifySourcesChanged();
+}
+
+/** Choose the language spelling is checked in (a tag, or `auto`). */
+export const setSpellingLanguage = (tag: string): Promise<void> => update({ suggestions: { spellingLanguage: tag } });

@@ -554,7 +554,8 @@ class Scanner implements PluginValue {
         this.policy.noteKeystroke();
         this.editAt = u.state.selection.main.head;
       } else if (this.editAt !== null) this.editAt = u.changes.mapPos(this.editAt, -1);
-    } else if (u.viewportChanged && u.state.doc.length > WHOLE_DOC_MAX) {
+    } else if (u.viewportChanged) {
+      // Whatever scrolls into view is looked at (the checks that run in Rust cover only the blocks on screen).
       this.dirty.push({ from: u.view.viewport.from, to: u.view.viewport.to });
     } else if (!u.selectionSet && !u.transactions.some((tr) => tr.effects.some((e) => e.is(removeDiagnostics) || e.is(ignoreOnceMark)))) return;
     this.schedule();
@@ -707,12 +708,13 @@ class Scanner implements PluginValue {
     const sources = diagnosticSources().filter((s) => suggestionEnabled(s.kind));
     if (sources.length === 0) return;
     const doc = this.view.state.doc;
+    const ctx = { state: this.view.state, docId: this.docId, visible: { from: this.view.viewport.from, to: this.view.viewport.to } };
     this.scanning = true;
     this.sinceScan = null;
     const done = await Promise.all(
       sources.map(async (s) => {
         try {
-          return { source: s.id, diags: await s.run(doc, ranges) };
+          return { source: s.id, diags: await s.run(doc, ranges, ctx) };
         } catch {
           return null;
         }

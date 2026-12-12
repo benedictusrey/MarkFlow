@@ -6,6 +6,9 @@
   import { execute, get, getContext, subscribe } from '../commands/registry';
   import { t } from '../i18n/t';
   import { documents } from '../state/documents.svelte';
+  import { spellLanguages, type SpellLanguages } from '../ipc/suggest';
+  import { setSpellingLanguage } from '../suggest/actions';
+  import { settings } from '../state/settings.svelte';
   import { review, startReview, suggestionsOff } from '../suggest/review.svelte';
   import { ui, type StatusMenu } from '../state/ui.svelte';
   import type { Eol } from '../ipc/api';
@@ -77,6 +80,17 @@
     { eol: 'lf', hint: 'eol.lfHint' },
     { eol: 'crlf', hint: 'eol.crlfHint' },
   ];
+
+  // ---- The spelling language: the languages the system can check, loaded when the menu opens -------------
+
+  let langs = $state<SpellLanguages | null>(null);
+  $effect(() => {
+    if (ui.statusMenu !== 'language') return;
+    void spellLanguages(settings.suggestions.spellingLanguage).then(
+      (l) => (langs = l),
+      () => (langs = { languages: [], current: '', available: false }),
+    );
+  });
 
   let encView = $state<'root' | 'reopen' | 'save'>('root');
   let buttons: Partial<Record<StatusMenu, HTMLButtonElement>> = $state({});
@@ -160,7 +174,7 @@
 
   <span class="plain" aria-label={t('status.flavourLabel')}>{t('status.flavour')}</span>
 
-  <button type="button" class="item" aria-label={t('suggest.status.label', { summary: suggestionText })} onclick={() => void execute('review.pane')}>
+  <button type="button" class="item" aria-label={t('suggest.status.label', { summary: suggestionText })} bind:this={buttons.language} onclick={() => void execute('review.pane')}>
     {suggestionText}
   </button>
 
@@ -186,6 +200,34 @@
           <dt>{t('stats.reading')}</dt>
           <dd>{reading}</dd>
         </dl>
+      {/snippet}
+    </Popover>
+  {/if}
+
+  {#if ui.statusMenu === 'language' && buttons.language}
+    <Popover anchor={buttons.language} role="menu" label={t('review.language.menu')} onclose={() => closeMenu('language')}>
+      {#snippet children(close)}
+        {#if langs && !langs.available}
+          <p class="note">{t('review.language.unavailable')}</p>
+        {:else if langs}
+          {@const chosen = settings.suggestions.spellingLanguage}
+          {#each [{ tag: 'auto', name: t('review.language.auto') }, ...langs.languages] as l (l.tag)}
+            <button
+              type="button"
+              role="menuitemradio"
+              class="entry"
+              aria-checked={chosen.toLowerCase() === l.tag.toLowerCase()}
+              onclick={() => {
+                void setSpellingLanguage(l.tag);
+                close();
+              }}
+            >
+              <span class="tick" aria-hidden="true">{#if chosen.toLowerCase() === l.tag.toLowerCase()}<svg viewBox="0 0 24 24" width="14" height="14"><path d="M20 6 9 17l-5-5" /></svg>{/if}</span>
+              <span>{l.name}</span>
+              {#if l.tag === 'auto'}<span class="hint">{langs.current}</span>{/if}
+            </button>
+          {/each}
+        {/if}
       {/snippet}
     </Popover>
   {/if}
@@ -369,6 +411,13 @@
     stroke-width: 2.2;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  .note {
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    white-space: nowrap;
   }
   .hint {
     color: var(--text-muted);
