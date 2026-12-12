@@ -30,7 +30,7 @@
   import { enhance, redrawDiagrams } from './enhance';
   import { routeLink } from './links';
   import { patchPreview } from './patch';
-  import { loadedImage, prepareHtml, remoteImageFor } from './prepare';
+  import { loadedImage, prepareFragment, remoteImageFor } from './prepare';
 
   /** A pause this long after the last change triggers a render (architecture A3). */
   const RENDER_DELAY_MS = 150;
@@ -75,13 +75,18 @@
       // Nothing changed since it was last drawn: no round trip, so the first patch lands in this very task.
       out = own.out;
     } else {
-      // A fresh page of a document drawn before: show what it looked like at once, the new render follows.
+      // A fresh page of a document drawn before: show what it looked like at once, the new render follows. It
+      // follows after that page has been painted, even when Rust answers sooner: morphing a whole document first
+      // would hold back the switch's first frame.
+      let painted: Promise<void> | null = null;
       if (own && !body.firstChild) {
-        patchPreview(body, prepareHtml(own.out, dirOf(docPath), imageOpts()));
+        patchPreview(body, prepareFragment(own.out, dirOf(docPath), imageOpts()));
         announce(false);
+        painted = afterPaint();
       }
       try {
         out = await renderMarkdown(markdown);
+        if (painted) await painted;
       } catch {
         return; // keep what is on screen
       }
@@ -89,11 +94,24 @@
       if (mine !== seq || !alive || forDoc !== sourceId) return;
       last = { docId: forDoc, md: markdown, out };
     }
-    patchPreview(body, prepareHtml(out, dirOf(docPath), imageOpts()));
+    patchPreview(body, prepareFragment(out, dirOf(docPath), imageOpts()));
     announce(false);
     const current = () => mine === seq && alive && forDoc === sourceId;
+    // The page is painted first; math, diagrams and highlighted code follow in the next frames. Drawn before the
+    // first frame, they held back a switch to Preview by the time they take (architecture A15).
+    await afterPaint();
+    if (!current()) return;
     await enhance(body, out, current);
     if (current()) announce(true);
+  }
+
+  /** Resolves once the frame after now has been painted (a frame callback, then a task); a task where nothing paints. */
+  function afterPaint(): Promise<void> {
+    return new Promise((done) => {
+      const task = () => setTimeout(done, 0);
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(task);
+      else task();
+    });
   }
 
   /** Tell the shell the page changed: `enhanced` once math, diagrams and code have been drawn as well. */

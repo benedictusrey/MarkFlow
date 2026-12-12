@@ -86,9 +86,10 @@ export function loadedImage(src: string, alt: string): HTMLImageElement {
 
 /**
  * Work on the parsed HTML, not the live DOM: an <img> inside a template never loads, so the
- * rewritten address is the only one the webview ever requests.
+ * rewritten address is the only one the webview ever requests. The nodes are returned as they are, ready to go
+ * into the page: parsing a large document's HTML a second time would cost as much again (Markdown | Preview switch).
  */
-export function prepareHtml(out: RenderOut, baseDir: string | null, opts: PrepareOpts = {}): string {
+export function prepareFragment(out: RenderOut, baseDir: string | null, opts: PrepareOpts = {}): DocumentFragment {
   const tpl = document.createElement('template');
   tpl.innerHTML = out.html;
   for (const img of tpl.content.querySelectorAll('img')) {
@@ -109,5 +110,12 @@ export function prepareHtml(out: RenderOut, baseDir: string | null, opts: Prepar
     img.setAttribute('decoding', 'async');
   }
   if (out.frontMatter) tpl.content.prepend(frontMatterCard(out.frontMatter));
+  return tpl.content;
+}
+
+/** `prepareFragment` as HTML. */
+export function prepareHtml(out: RenderOut, baseDir: string | null, opts: PrepareOpts = {}): string {
+  const tpl = document.createElement('template');
+  tpl.content.append(prepareFragment(out, baseDir, opts));
   return tpl.innerHTML;
 }

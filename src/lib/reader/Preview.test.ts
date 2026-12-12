@@ -325,6 +325,23 @@ describe('Preview', () => {
     expect(h.render).toHaveBeenCalledTimes(1);
   });
 
+  it('paints the page before drawing math, diagrams and code: they wait for the frame after the first patch', async () => {
+    h.render.mockResolvedValue(out('<p><span data-math-style="inline">a</span></p>', { hasMath: true }));
+    const first = render(Preview, { text: 'math', path: null, docId: 'paint' });
+    await vi.waitFor(() => expect(body().querySelector('.katex')).not.toBeNull());
+    first.unmount();
+    h.renderMath.mockClear();
+
+    // Switching back: the kept render goes in at once, the math only after a paint.
+    render(Preview, { text: 'math', path: null, docId: 'paint' });
+    await tick();
+    await settle();
+    expect(body().textContent).toBe('a');
+    expect(h.renderMath).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(body().querySelector('.katex')).not.toBeNull());
+    expect(h.renderMath).toHaveBeenCalledTimes(1);
+  });
+
   it('announces every patch so the shell can restore the reading position', async () => {
     h.render.mockResolvedValue(out('<p>x</p>'));
     const seen = vi.fn();
@@ -348,6 +365,20 @@ describe('Preview', () => {
     // The stale page is there before Rust has answered.
     expect(body().textContent).toBe('old');
     answer(out('<p>new</p>'));
+    await vi.waitFor(() => expect(body().textContent).toBe('new'));
+  });
+
+  it('a new render that comes back before the stand-in was painted waits for that paint', async () => {
+    h.render.mockResolvedValueOnce(out('<p>old</p>'));
+    const first = render(Preview, { text: 'one', path: null, docId: 'race' });
+    await vi.waitFor(() => expect(body().textContent).toBe('old'));
+    first.unmount();
+    h.render.mockResolvedValueOnce(out('<p>new</p>'));
+    render(Preview, { text: 'one, edited', path: null, docId: 'race' });
+    await tick();
+    await settle();
+    // Rust has answered, but the frame showing the stand-in comes first.
+    expect(body().textContent).toBe('old');
     await vi.waitFor(() => expect(body().textContent).toBe('new'));
   });
 

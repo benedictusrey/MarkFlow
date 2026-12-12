@@ -33,14 +33,15 @@ export function contentKey(el: Element): string | null {
   return null;
 }
 
-/** Morph the children of `container` into `html`. */
-export function patchPreview(container: HTMLElement, html: string): void {
-  // Nothing to preserve in an empty page (a fresh switch to Preview): the browser's own parser is the fastest way in.
+/** Morph the children of `container` into `content` (HTML, or nodes already parsed: then they are not parsed again). */
+export function patchPreview(container: HTMLElement, content: string | DocumentFragment): void {
+  // Nothing to preserve in an empty page (a fresh switch to Preview): the nodes go in as they are.
   if (!container.firstChild) {
-    container.innerHTML = html;
+    if (typeof content === 'string') container.innerHTML = content;
+    else container.replaceChildren(content);
     return;
   }
-  Idiomorph.morph(container, html, {
+  Idiomorph.morph(container, content, {
     morphStyle: 'innerHTML',
     callbacks: {
       // Whether a <details> is open is the reader's choice, not the document's.

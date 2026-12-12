@@ -8,7 +8,30 @@ function box(html: string): HTMLElement {
   return el;
 }
 
+const frag = (html: string): DocumentFragment => {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  return t.content;
+};
+
 describe('patchPreview', () => {
+  it('puts prepared nodes into a fresh page as they are, without parsing the HTML a second time', () => {
+    const el = box('');
+    const f = frag('<h2>Title</h2><p>body</p>');
+    const h2 = f.firstElementChild;
+    patchPreview(el, f);
+    expect(el.firstElementChild).toBe(h2);
+    expect(el.innerHTML).toBe('<h2>Title</h2><p>body</p>');
+  });
+
+  it('morphs from prepared nodes as it does from HTML, keeping what did not change', () => {
+    const el = box('<p id="a">one</p><p>two</p>');
+    const first = el.firstElementChild;
+    patchPreview(el, frag('<p id="a">one</p><p>three</p>'));
+    expect(el.firstElementChild).toBe(first);
+    expect(el.lastElementChild!.textContent).toBe('three');
+  });
+
   it('keeps an expanded <details> open when the HTML is patched', () => {
     const el = box('<details><summary>More</summary><p>a</p></details><p>tail</p>');
     const details = el.querySelector('details')!;

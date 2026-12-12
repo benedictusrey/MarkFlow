@@ -5,7 +5,7 @@ vi.mock('@tauri-apps/api/core', async (orig) => ({
   convertFileSrc: (p: string) => `asset://${p.replace(/\\/g, '/')}`,
 }));
 
-import { prepareHtml, remoteImageFor } from './prepare';
+import { prepareFragment, prepareHtml, remoteImageFor } from './prepare';
 import type { RenderOut } from '../ipc/api';
 
 const out = (html: string): RenderOut => ({ html, headings: [], hasMath: false, hasMermaid: false, frontMatter: null });
@@ -36,5 +36,17 @@ describe('prepareHtml remote images', () => {
     tpl.innerHTML = prepareHtml(out(html), 'C:\\docs', { remoteImages: false, loaded: new Set(['https://example.com/a.png']) });
     expect(tpl.content.querySelector('.mf-remote-image')).toBeNull();
     expect(tpl.content.querySelector('img[alt="A diagram"]')).not.toBeNull();
+  });
+});
+
+describe('prepareFragment', () => {
+  it('gives the same page as prepareHtml, as nodes ready to insert', () => {
+    const html = '<h1>T</h1><p><img src="local.png" alt="L"> <img src="https://example.com/a.png" alt="R"></p>';
+    const opts = { remoteImages: false };
+    const f = prepareFragment({ ...out(html), frontMatter: { kind: 'yaml', entries: [['title', 'x']], raw: 'title: x' } }, 'C:\\docs', opts);
+    expect(f).toBeInstanceOf(DocumentFragment);
+    const t = document.createElement('template');
+    t.content.append(f);
+    expect(t.innerHTML).toBe(prepareHtml({ ...out(html), frontMatter: { kind: 'yaml', entries: [['title', 'x']], raw: 'title: x' } }, 'C:\\docs', opts));
   });
 });
