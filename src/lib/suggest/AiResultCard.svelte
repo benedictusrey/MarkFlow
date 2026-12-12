@@ -6,7 +6,7 @@
   import { execute } from '../commands/registry';
   import { acceptCard, card, copyCard, discardCard, retryCard, sendCard } from '../ai/assist.svelte';
   import { wordDiff, type WordDiff } from '../ai/diff';
-  import type { AiFailure } from '../ai/run';
+  import { failureText } from '../ai/failure';
   import { t } from '../i18n/t';
 
   /** The card this widget belongs to: a widget that outlived its card (another tab was open) shows nothing. */
@@ -46,23 +46,6 @@
     root?.focus();
     return () => clearTimeout(timer);
   });
-
-  function failureText(f: AiFailure): string {
-    switch (f.kind) {
-      case 'unauthorized':
-        return t('assist.err.unauthorized');
-      case 'rateLimited':
-        return f.retryAfter !== undefined ? t('assist.err.rateLimitedIn', { seconds: String(f.retryAfter) }) : t('assist.err.rateLimited');
-      case 'timeout':
-        return t('assist.err.timeout');
-      case 'refused':
-        return t('assist.err.refused');
-      case 'network':
-        return t('assist.err.network');
-      default:
-        return f.message || t('assist.err.other');
-    }
-  }
 
   /** What a screen reader hears: the stage, never the tokens. */
   const status = $derived.by(() => {

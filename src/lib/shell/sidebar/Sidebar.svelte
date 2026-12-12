@@ -12,6 +12,7 @@
     { id: 'outline', label: 'view.outline', icon: 'list-tree' },
     { id: 'search', label: 'search.folder', icon: 'search' },
     { id: 'review', label: 'review.panel', icon: 'lightbulb' },
+    { id: 'assist', label: 'assist.panel', icon: 'message-circle-question' },
   ];
   const panel = $derived(settings.ui.sidebar.panel);
 
@@ -58,6 +59,8 @@
       {#await import('./Outline.svelte') then m}<m.default />{/await}
     {:else if panel === 'review'}
       {#await import('./ReviewPanel.svelte') then m}<m.default />{/await}
+    {:else if panel === 'assist'}
+      {#await import('./AskPanel.svelte') then m}<m.default />{/await}
     {:else}
       {#await import('./SearchPanel.svelte') then m}<m.default />{/await}
     {/if}

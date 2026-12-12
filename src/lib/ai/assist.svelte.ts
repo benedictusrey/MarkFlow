@@ -8,6 +8,8 @@ import { t } from '../i18n/t';
 import { documents } from '../state/documents.svelte';
 import { acknowledge, hostOf, isAcknowledged, neverSendOn, originOf, profileFor, refreshProfiles } from './gate';
 import { continueTarget, docTarget, payloadOf, rewriteTarget, sendPreview } from './payload';
+import { stopAsk } from './ask.svelte';
+import { calm, showSetupCard } from './setupCard';
 import { startRun, type AiAction, type AiFailure, type AiPayload, type AiRun } from './run';
 
 /** How the result goes into the document: over the text it came from, at the caret, or under the text. */
@@ -45,20 +47,13 @@ export interface ActionDef {
   language?: string;
 }
 
+export { showSetupCard };
+
 export const card = $state<{ current: CardModel | null }>({ current: null });
 
 let nextId = 1;
 let run: AiRun | null = null;
 let runToken = 0;
-
-// ---- Calm bars ----------------------------------------------------------------------------------------------
-
-/** The setup card: calm, with one way forward (Preferences). */
-export function showSetupCard(): void {
-  documents.bar = { tone: 'info', message: t('assist.setup'), action: { label: t('assist.openSettings'), command: 'assist.manageProviders' } };
-}
-
-const calm = (message: string, action?: { label: string; command: string }) => (documents.bar = { tone: 'info', message, action });
 
 // ---- Where the card is ----------------------------------------------------------------------------------------
 
@@ -326,7 +321,10 @@ export function startAssist(): () => void {
         first = false;
         return;
       }
-      untrack(cancelForSwitch);
+      untrack(() => {
+        cancelForSwitch();
+        stopAsk();
+      });
     });
   });
 }

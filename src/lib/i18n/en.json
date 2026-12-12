@@ -942,5 +942,15 @@
   "assist.privacy.none": "None yet. You are asked the first time you use a provider.",
   "assist.privacy.revoke": "Revoke",
   "assist.privacy.revokeLabel": "Revoke {host}",
-  "ribbon.group.provider": "Provider"
+  "ribbon.group.provider": "Provider",
+  "assist.panel": "Ask about this document",
+  "assist.ask.question": "Question",
+  "assist.ask.placeholder": "What would you like to know?",
+  "assist.ask.submit": "Ask",
+  "assist.ask.stop": "Stop",
+  "assist.ask.clear": "Clear",
+  "assist.ask.empty": "Ask a question about this document. The answer is not saved.",
+  "assist.ask.working": "Writing the answer…",
+  "assist.ask.ready": "Answer ready.",
+  "assist.ask.noQuestion": "Type a question first."
 }
