@@ -86,6 +86,32 @@ fn into_paths(v: Vec<FilePath>) -> Vec<PathBuf> {
     v.into_iter().filter_map(|p| p.into_path().ok()).collect()
 }
 
+/// The native open dialog for a theme file, opened by the backend itself: the page never names a path. `None` when cancelled.
+pub async fn pick_theme_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(scripted) = scripted::next() {
+        return scripted.and_then(|v| v.into_iter().next());
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || add_theme_filters(app.dialog().file()).blocking_pick_file().and_then(|p| p.into_path().ok()))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// The native save dialog for an exported theme, with `name` suggested. `None` when cancelled.
+pub async fn save_theme_file(app: &tauri::AppHandle, name: String) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(scripted) = scripted::next() {
+        return scripted.and_then(|v| v.into_iter().next());
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || add_theme_filters(app.dialog().file()).set_file_name(name).blocking_save_file().and_then(|p| p.into_path().ok()))
+        .await
+        .ok()
+        .flatten()
+}
+
 #[tauri::command]
 pub async fn dialog_open(app: tauri::AppHandle, kind: PickKind, multiple: bool) -> Result<Vec<PathBuf>, String> {
     #[cfg(debug_assertions)]
