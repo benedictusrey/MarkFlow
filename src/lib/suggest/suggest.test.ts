@@ -1,11 +1,14 @@
 // The suggestion pipeline end to end in jsdom: the commands, the quick-fix menu, the Review pane, the status bar's
 // count, Tab and Esc, the Preferences section, and what must never be written (the Markdown file).
+import { completionStatus, currentCompletions } from '@codemirror/autocomplete';
 import { undo } from '@codemirror/commands';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerAllBuiltins } from '../commands/builtin';
+import { bindKeys } from '../commands/keymap';
+import { setDocPathProvider } from './engine.svelte';
 import { execute, get } from '../commands/registry';
 import { activeEditor, setActiveEditor } from '../editor/active';
 import { createEditor, type EditorHandle } from '../editor/createEditor';
@@ -87,6 +90,56 @@ afterEach(() => {
   ignores.forget('d1');
   clearMocks();
   vi.useRealTimers();
+});
+
+describe('completion keys end to end', () => {
+  const open = () => completionStatus(ed.view.state) === 'active' && currentCompletions(ed.view.state).length > 0;
+  const withFiles = () =>
+    mockIPC((cmd) => (cmd === 'complete_paths' ? [{ name: 'a.md', dir: false }] : null));
+
+  it('Ctrl+Space with completions on runs Clear formatting through the editor and the app keymap, and opens nothing', async () => {
+    withFiles();
+    const off = bindKeys(window);
+    try {
+      mount('**bold** text');
+      ed.view.dispatch({ selection: { anchor: 0, head: 8 } });
+      ed.view.focus();
+      const e = new KeyboardEvent('keydown', { key: ' ', code: 'Space', ctrlKey: true, bubbles: true, cancelable: true });
+      ed.view.contentDOM.dispatchEvent(e);
+      await ms(600);
+      expect(ed.view.state.doc.toString()).toBe('bold text');
+      expect(e.defaultPrevented).toBe(true);
+      expect(open()).toBe(false);
+    } finally {
+      off();
+    }
+  });
+
+  it('"Show completions" opens the popover after "](./" while the editor is not focused', async () => {
+    withFiles();
+    setDocPathProvider(() => 'C:\\n\\x.md');
+    try {
+      mount('[x](./');
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(document.activeElement).not.toBe(ed.view.contentDOM);
+      await execute('review.completions');
+      await ms(200);
+      expect(open()).toBe(true);
+      expect(currentCompletions(ed.view.state).map((c) => c.label)).toEqual(['a.md']);
+    } finally {
+      setDocPathProvider(() => null);
+    }
+  });
+
+  it('Enter with no popover open is a newline, and continues a list', () => {
+    mount('plain');
+    ed.view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(ed.view.state.doc.toString()).toBe('plain\n');
+    ed.destroy();
+    mount('- one');
+    ed.view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(ed.view.state.doc.toString()).toBe('- one\n- ');
+  });
 });
 
 describe('Tab and Esc (A7 rule 4)', () => {
@@ -172,7 +225,8 @@ describe('F8, Shift+F8 and Ctrl+.', () => {
     expect(get('review.quickFix')!.keys).toEqual(['Mod-.']);
     // Ctrl+Space stays Clear formatting; asking for completions by hand is Ctrl+Shift+Space.
     expect(get('review.completions')!.keys).toEqual(['Mod-Shift-Space']);
-    expect(get('format.clear')?.keys ?? ['Mod-Space']).toEqual(['Mod-Space']);
+    expect(get('format.clear')).toBeDefined();
+    expect(get('format.clear')!.keys).toEqual(['Mod-Space']);
     expect(get('review.pane')!.keys).toEqual(['Mod-Shift-r']);
   });
 

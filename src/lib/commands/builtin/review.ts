@@ -4,7 +4,7 @@ import { t } from '../../i18n/t';
 import { settings, update, type Intensity } from '../../state/settings.svelte';
 import { ui } from '../../state/ui.svelte';
 import { activeEditor, editorEditable, editorShown } from '../../editor/active';
-import { startCompletion } from '@codemirror/autocomplete';
+import { requestCompletions } from '../../editor/completions';
 import { canOpenQuickFix, diagnosticAt, walkDiagnostics } from '../../editor/diagnostics';
 import { fixAllOfKind, setKindEnabled } from '../../suggest/actions';
 import { openQuickFixAt } from '../../suggest/quickfix.svelte';
@@ -80,7 +80,7 @@ export function reviewCommands(): Command[] {
         const ed = activeEditor();
         if (ed) {
           ed.focus();
-          startCompletion(ed.view);
+          requestCompletions(ed.view);
         }
       },
     },

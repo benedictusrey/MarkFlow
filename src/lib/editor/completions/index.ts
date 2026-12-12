@@ -213,6 +213,11 @@ class Follow implements PluginValue {
   }
 }
 
+/** Ask for the list by hand (the "Show completions" command): explicit, so it does not wait for the pause. */
+export function requestCompletions(view: EditorView): boolean {
+  return startCompletion(view);
+}
+
 export interface CompletionsOptions {
   /** The document the state belongs to (where it lives on disk tells the path completions where to look). */
   docId: string;
