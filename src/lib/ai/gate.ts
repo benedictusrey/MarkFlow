@@ -5,6 +5,7 @@ import { documents } from '../state/documents.svelte';
 import { settings, update } from '../state/settings.svelte';
 import { docPath, ignores, suggestionEnabled } from '../suggest/engine.svelte';
 import { aiProfilesList, type ProfileView } from './api';
+import { neverSendTick } from './neverSend.svelte';
 
 export type ProfileKind = 'quick' | 'quality';
 
@@ -68,7 +69,10 @@ export async function revoke(origin: string): Promise<void> {
 
 // ---- Never send to AI -------------------------------------------------------------------------------------
 
-export const neverSendOn = (docId: string = documents.active.id): boolean => ignores.neverSend(docId);
+export const neverSendOn = (docId: string = documents.active.id): boolean => {
+  void neverSendTick.n;
+  return ignores.neverSend(docId);
+};
 
 /** Turn "Never send to AI" on or off for the document on screen. */
 export async function setNeverSend(on: boolean): Promise<void> {

@@ -140,6 +140,11 @@ export const editorTheme = EditorView.theme({
   },
   '.mf-gutter-bulb:hover': { backgroundColor: 'var(--bg-elevated)' },
 
+  // AI: the text a result card works on is tinted, and ghost text is the muted colour after the caret.
+  '.mf-ai-target': { backgroundColor: 'color-mix(in srgb, var(--accent) 14%, transparent)' },
+  '.mf-ai-card': { display: 'block', marginBlock: 'var(--space-3)' },
+  '.mf-ghost': { color: 'var(--text-muted)', opacity: '0.85', pointerEvents: 'none', whiteSpace: 'pre-wrap' },
+
   // Focus mode, typewriter scrolling, and the style preview of the Styles gallery
   '.cm-md-dim': { opacity: '0.38' },
   '.cm-typewriter .cm-scroller': { paddingBottom: '50vh' },

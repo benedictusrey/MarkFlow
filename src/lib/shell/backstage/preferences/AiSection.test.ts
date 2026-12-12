@@ -65,7 +65,7 @@ async function add(presetName: string) {
 }
 
 beforeEach(() => {
-  settings.ai = { quickProfile: null, qualityProfile: null, profiles: [] };
+  settings.ai = { quickProfile: null, qualityProfile: null, profiles: [], acknowledged: [] };
 });
 
 describe('AI providers page', () => {

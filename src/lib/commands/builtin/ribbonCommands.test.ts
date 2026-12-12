@@ -200,7 +200,7 @@ describe('Review', () => {
 });
 
 describe('Assist', () => {
-  it('every action shows the setup card, with its action opening Preferences', async () => {
+  it('every action shows the setup card while no provider is set up, with its action opening Preferences', async () => {
     mount('some text', 0, 4);
     for (const id of ['assist.improve', 'assist.shorten', 'assist.expand', 'assist.fixGrammar', 'assist.toneFormal', 'assist.toneFriendly', 'assist.toneConcise', 'assist.toneConfident', 'assist.continue', 'assist.summarise', 'assist.outline', 'assist.titles', 'assist.ask', 'assist.translateEs']) {
       documents.bar = null;
@@ -218,6 +218,21 @@ describe('Assist', () => {
     expect(backstage.open).toBe(true);
     expect([backstage.page, backstage.section]).toEqual(['preferences', 'ai']);
     backstage.open = false;
+  });
+  it('the writing actions are off in a locked editor and in Preview; Never send is a checked toggle', async () => {
+    mount('some text', 0, 4);
+    for (const id of ['assist.improve', 'assist.continue', 'assist.summarise', 'assist.translateFr']) expect(enabled(id), id).toBe(true);
+    ui.locked = true;
+    for (const id of ['assist.improve', 'assist.continue', 'assist.summarise', 'assist.translateFr']) expect(enabled(id), id).toBe(false);
+    ui.locked = false;
+    ui.mode = 'preview';
+    expect(enabled('assist.improve')).toBe(false);
+    ui.mode = 'markdown';
+    expect(checked('assist.neverSend')).toBe(false);
+    await execute('assist.neverSend');
+    expect(checked('assist.neverSend')).toBe(true);
+    await execute('assist.neverSend');
+    expect(checked('assist.neverSend')).toBe(false);
   });
   it('Privacy explains what gets sent, in a dialog', async () => {
     await execute('assist.privacy');

@@ -1,6 +1,6 @@
 import type { RibbonTabDef } from '../types';
 
-// Assist (A6). Every action opens the setup card until a provider exists.
+// Assist (A6). Every action opens the setup card until a provider exists; the Provider group holds Never send to AI.
 export const assistTab: RibbonTabDef = {
   id: 'assist',
   label: 'ribbon.tab.assist',
@@ -51,14 +51,15 @@ export const assistTab: RibbonTabDef = {
       ],
     },
     {
-      id: 'setup',
-      label: 'ribbon.group.setup',
+      id: 'provider',
+      label: 'ribbon.group.provider',
       priority: 1,
       icon: 'settings',
       items: [
         { kind: 'button', command: 'assist.profile', keyTip: 'P' },
         { kind: 'button', command: 'assist.manageProviders', keyTip: 'M' },
         { kind: 'button', command: 'assist.privacy', keyTip: 'Y' },
+        { kind: 'button', command: 'assist.neverSend', keyTip: 'N' },
       ],
     },
   ],

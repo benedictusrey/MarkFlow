@@ -13,6 +13,7 @@
   import InputBar from './lib/shell/InputBar.svelte';
   import PopupHost from './lib/shell/PopupHost.svelte';
   import QuickFixHost from './lib/shell/QuickFixHost.svelte';
+  import { startAssist } from './lib/ai/assist.svelte';
   import { ignores } from './lib/suggest/engine.svelte';
   import { registerBuiltinSources } from './lib/suggest/hygiene';
   import { registerRibbonGalleries } from './lib/shell/ribbon/galleries';
@@ -34,7 +35,7 @@
   import { ui } from './lib/state/ui.svelte';
 
   onMount(() => {
-    const offs = [registerAllBuiltins(), registerBuiltinSources(), registerRibbonGalleries(), bindKeys(window)];
+    const offs = [registerAllBuiltins(), registerBuiltinSources(), registerRibbonGalleries(), bindKeys(window), startAssist()];
     documents.beforeSave = refreshGenerated;
     documents.afterSave = (doc) => void reloadAfterSave(doc);
     documents.afterSaveAs = (doc) => void ignores.moveTo(doc.id, doc.path);
