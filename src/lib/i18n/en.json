@@ -779,6 +779,7 @@
   "suggest.status.label": "{summary}. Open the Review pane.",
   "review.panel": "Review",
   "review.quickFix": "Quick fix",
+  "review.completions": "Show completions",
   "prefs.suggestions": "Suggestions",
   "prefs.suggestionLevel": "Suggestion level",
   "prefs.suggestionLevelHint": "Quiet: completions, spelling and Markdown. Helpful adds style hints and AI ghost text.",

@@ -4,6 +4,7 @@ import { t } from '../../i18n/t';
 import { settings, update, type Intensity } from '../../state/settings.svelte';
 import { ui } from '../../state/ui.svelte';
 import { activeEditor, editorEditable, editorShown } from '../../editor/active';
+import { startCompletion } from '@codemirror/autocomplete';
 import { canOpenQuickFix, diagnosticAt, walkDiagnostics } from '../../editor/diagnostics';
 import { fixAllOfKind, setKindEnabled } from '../../suggest/actions';
 import { openQuickFixAt } from '../../suggest/quickfix.svelte';
@@ -67,6 +68,21 @@ export function reviewCommands(): Command[] {
       keys: ['Mod-.'],
       enabled: editorEditable,
       run: openQuickFix,
+    },
+    {
+      id: 'review.completions',
+      title: t('review.completions'),
+      icon: 'text-cursor-input',
+      // Ctrl+Space is Clear formatting; the editor binds this chord itself, the entry lists it and runs it from the palette.
+      keys: ['Mod-Shift-Space'],
+      enabled: editorEditable,
+      run: () => {
+        const ed = activeEditor();
+        if (ed) {
+          ed.focus();
+          startCompletion(ed.view);
+        }
+      },
     },
     {
       id: 'review.fixAll',

@@ -7,7 +7,7 @@ import { workspaceHeadings } from '../../ipc/workspace';
 import { headingsOfState } from './headings';
 import type { Result, SourceEnv } from './env';
 import type { Trigger } from './trigger';
-import { DOCUMENT, IMAGE, listFolder, needsWrap, pathApply, resolveRelative } from './paths';
+import { DOCUMENT, IMAGE, encodeName, listFolder, needsWrap, pathApply, resolveRelative } from './paths';
 
 type Of<K extends Trigger['kind']> = Extract<Trigger, { kind: K }>;
 
@@ -15,7 +15,10 @@ type Of<K extends Trigger['kind']> = Extract<Trigger, { kind: K }>;
 export const rank = (i: number): string => String(i).padStart(5, '0');
 
 /** The destination of a link: text in `<...>` when it has spaces or parentheses. */
-export const destination = (path: string): string => (needsWrap(path) ? `<${path}>` : path);
+export const destination = (path: string): string => {
+  const written = encodeName(path);
+  return needsWrap(written) ? `<${written}>` : written;
+};
 const escapeLabel = (text: string): string => text.replace(/([[\]\\])/g, '\\$1');
 
 /** Replace from `start` to `to` with `text`, as one edit, the caret after it. */

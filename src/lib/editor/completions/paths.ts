@@ -90,7 +90,13 @@ export function listKeys(docPath: string): Promise<string[]> {
 }
 
 /** A path with a space or a parenthesis in it must be written between `<` and `>` in a link. */
-export const needsWrap = (path: string): boolean => /[\s()]/.test(path);
+export const needsWrap = (path: string): boolean => /[\s()<>]/.test(path);
+
+/**
+ * A name as it is written in a link: `%`, `#`, `<` and `>` as escapes (a `#` would start the fragment, a `%` an
+ * escape), slashes kept. The trigger's `decodeURIComponent` and the preview's link and image paths read it back.
+ */
+export const encodeName = (name: string): string => name.replace(/[%#<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
 
 /**
  * What picking `name` does at `from..to` of a link destination that starts at `destStart`: the name goes in (a
@@ -102,7 +108,8 @@ export function pathApply(name: string, isDir: boolean, destStart: number) {
     const doc = view.state.doc;
     const wrapped = doc.sliceString(destStart, destStart + 1) === '<';
     const typedDir = doc.sliceString(destStart + (wrapped ? 1 : 0), from);
-    let insert = name + (isDir ? '/' : '');
+    const written = encodeName(name);
+    let insert = written + (isDir ? '/' : '');
     const changes: Array<{ from: number; to?: number; insert: string }> = [];
     let shift = 0;
     if (wrapped) {

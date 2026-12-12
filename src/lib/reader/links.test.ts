@@ -28,6 +28,10 @@ describe('routeLink', () => {
     expect(setup('other.md').deps.openDocument).toHaveBeenCalledWith('C:\\docs\\notes\\other.md');
     expect(setup('../up.markdown#part').deps.openDocument).toHaveBeenCalledWith('C:\\docs\\up.markdown');
     expect(setup('sub/a%20b.MD').deps.openDocument).toHaveBeenCalledWith('C:\\docs\\notes\\sub\\a b.MD');
+    // The characters a link must escape (what the completions write): # would start a fragment, % an escape.
+    expect(setup('a%23b.md').deps.openDocument).toHaveBeenCalledWith('C:\\docs\\notes\\a#b.md');
+    expect(setup('100%25.md#top').deps.openDocument).toHaveBeenCalledWith('C:\\docs\\notes\\100%.md');
+    expect(setup('x%3Cy%3E.md').deps.openDocument).toHaveBeenCalledWith('C:\\docs\\notes\\x<y>.md');
   });
 
   it('hands http, https and mailto links to the system', () => {

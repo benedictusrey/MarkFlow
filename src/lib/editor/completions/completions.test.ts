@@ -242,7 +242,7 @@ describe('what the popover lists', () => {
 
   it('says "No matches" when it was asked for and has nothing', async () => {
     const view = make('');
-    key(view, ' ', { ctrlKey: true, code: 'Space' });
+    key(view, ' ', { ctrlKey: true, shiftKey: true, code: 'Space' });
     await ms(50);
     expect(isOpen(view)).toBe(false);
     const v2 = make('[x](./zzz', 9);
@@ -272,13 +272,25 @@ describe('when it opens', () => {
     expect(isOpen(view)).toBe(true);
   });
 
-  it('opens at once on Ctrl+Space, inside the pause', async () => {
+  it('opens at once on Ctrl+Shift+Space, inside the pause', async () => {
     const view = make('');
     type(view, '[x](./');
-    key(view, ' ', { ctrlKey: true, code: 'Space' });
+    key(view, ' ', { ctrlKey: true, shiftKey: true, code: 'Space' });
     await ms(100);
     expect(isOpen(view)).toBe(true);
     expect(labels(view)).toContain('a.md');
+  });
+
+  it('leaves Ctrl+Space to Clear formatting: no popover, and the key is not taken', async () => {
+    const view = make('');
+    type(view, '[x](./');
+    const e = new KeyboardEvent('keydown', { key: ' ', code: 'Space', ctrlKey: true, bubbles: true, cancelable: true });
+    view.contentDOM.dispatchEvent(e);
+    // Inside the pause: only a request by hand could open it now.
+    await ms(150);
+    // Not taken by the editor, so the app's own shortcut (format.clear) still sees it.
+    expect(e.defaultPrevented).toBe(false);
+    expect(isOpen(view)).toBe(false);
   });
 
   it('does not open during IME composition, and not when the composition ends either', async () => {
@@ -288,7 +300,7 @@ describe('when it opens', () => {
     type(view, '[x](./');
     await ms(600);
     expect(isOpen(view)).toBe(false);
-    key(view, ' ', { ctrlKey: true, code: 'Space' });
+    key(view, ' ', { ctrlKey: true, shiftKey: true, code: 'Space' });
     await ms(50);
     expect(isOpen(view)).toBe(false);
     compositionState(view).composing = -1;
@@ -364,7 +376,7 @@ describe('keys', () => {
     expect(isOpen(view)).toBe(false);
     expect(visibleSurface()).toBeNull();
     expect(text(view)).toBe('[x](./');
-    key(view, ' ', { ctrlKey: true, code: 'Space' });
+    key(view, ' ', { ctrlKey: true, shiftKey: true, code: 'Space' });
     await ms(300);
     expect(isOpen(view)).toBe(true);
     key(view, 'ArrowDown');
@@ -416,6 +428,35 @@ describe('what is inserted', () => {
     // Typed "<" already: no second one, and the closing one is added.
     expect(await run('two words.md', '[x](<./')).toBe('[x](<./two words.md>');
     expect(await run('plain.md', '[x](<./')).toBe('[x](<./plain.md>');
+  });
+
+  it('percent-encodes %, #, < and > in a name, and the trigger reads the encoding back', async () => {
+    listings['./'] = [file('a#b.md'), file('100%.md'), file('my file (1).md'), file('x<y>.md'), folder('c#d')];
+    const run = async (label: string) => {
+      ed?.destroy();
+      const view = make('');
+      await typeAndWait(view, '[x](./');
+      pick(view, label);
+      return view;
+    };
+    expect(text(await run('a#b.md'))).toBe('[x](./a%23b.md');
+    expect(text(await run('100%.md'))).toBe('[x](./100%25.md');
+    expect(text(await run('my file (1).md'))).toBe('[x](<./my file (1).md>');
+    expect(text(await run('x<y>.md'))).toBe('[x](./x%3Cy%3E.md');
+    // A folder is encoded too, and the next listing asks for the real name.
+    const view = await run('c#d/');
+    expect(text(view)).toBe('[x](./c%23d/');
+    await ms(50);
+    expect(calls.at(-1)?.args).toEqual({ docPath: 'C:\\notes\\a.md', partial: './c#d/' });
+  });
+
+  it('writes a linked file name with the same encoding', async () => {
+    workspace.root = 'C:\\notes';
+    listings[''] = [file('a#b.md')];
+    const view = make('');
+    await typeAndWait(view, '[a');
+    pick(view, 'a#b');
+    expect(text(view)).toBe('[a#b](a%23b.md)');
   });
 
   it('goes on listing after a folder is picked', async () => {

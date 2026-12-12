@@ -170,6 +170,9 @@ describe('F8, Shift+F8 and Ctrl+.', () => {
     expect(get('review.next')!.keys).toEqual(['F8']);
     expect(get('review.previous')!.keys).toEqual(['Shift-F8']);
     expect(get('review.quickFix')!.keys).toEqual(['Mod-.']);
+    // Ctrl+Space stays Clear formatting; asking for completions by hand is Ctrl+Shift+Space.
+    expect(get('review.completions')!.keys).toEqual(['Mod-Shift-Space']);
+    expect(get('format.clear')?.keys ?? ['Mod-Space']).toEqual(['Mod-Space']);
     expect(get('review.pane')!.keys).toEqual(['Mod-Shift-r']);
   });
 

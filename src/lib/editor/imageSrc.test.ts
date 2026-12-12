@@ -8,6 +8,10 @@ describe('resolveImageSrc', () => {
     expect(resolveImageSrc('https://e.com/a.png', 'C:\\docs', asFile)).toBe('https://e.com/a.png');
     expect(resolveImageSrc('data:image/png;base64,AA', null, asFile)).toBe('data:image/png;base64,AA');
   });
+  it('decodes the escapes the completions write (%23, %25, %3C, %3E) in a relative image path', () => {
+    expect(resolveImageSrc('assets/a%23b.png', 'C:\\docs', asFile)).toBe('file:C:\\docs\\assets\\a#b.png');
+    expect(resolveImageSrc('100%25.png', 'C:\\docs', asFile)).toBe('file:C:\\docs\\100%.png');
+  });
   it('resolves relative paths against the document folder', () => {
     expect(resolveImageSrc('img/a.png', 'C:\\docs\\notes', asFile)).toBe('file:C:\\docs\\notes\\img\\a.png');
     expect(resolveImageSrc('./a%20b.png', 'C:\\docs', asFile)).toBe('file:C:\\docs\\a b.png');

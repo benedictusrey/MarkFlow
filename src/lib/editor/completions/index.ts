@@ -2,9 +2,9 @@
 // a syntax trigger (`](`, `![`, `[` and text, a fence, `:` and two letters, a front matter key), never on plain
 // prose. It is the suggestion policy's floating surface: while it is open nothing else floats and Tab accepts;
 // it waits for the typing pause, never shows during IME composition, and follows the Completions switch.
-import { acceptCompletion, autocompletion, closeCompletion, completionStatus, currentCompletions, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
-import { Compartment, EditorState, type Extension } from '@codemirror/state';
-import { EditorView, ViewPlugin, type PluginValue, type ViewUpdate } from '@codemirror/view';
+import { acceptCompletion, autocompletion, closeCompletion, completionStatus, currentCompletions, moveCompletionSelection, startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { Compartment, EditorState, Prec, type Extension } from '@codemirror/state';
+import { EditorView, ViewPlugin, keymap, type PluginValue, type ViewUpdate } from '@codemirror/view';
 import { t } from '../../i18n/t';
 import { workspace } from '../../state/workspace.svelte';
 import { docPath, onSuggestionSettings, suggestionEnabled } from '../../suggest/engine.svelte';
@@ -153,10 +153,26 @@ const popoverTheme = EditorView.theme({
 
 // ---- The extension --------------------------------------------------------------------------------------------
 
+/**
+ * The popover's own keys. CodeMirror's default map is off: it takes Ctrl+Space, which is Clear formatting (A6).
+ * Asking for the list by hand is Ctrl+Shift+Space; Tab goes through the policy's surface keymap.
+ */
+export const completionKeys = [
+  { key: 'Mod-Shift-Space', run: startCompletion },
+  { key: 'ArrowDown', run: moveCompletionSelection(true) },
+  { key: 'ArrowUp', run: moveCompletionSelection(false) },
+  { key: 'PageDown', run: moveCompletionSelection(true, 'page') },
+  { key: 'PageUp', run: moveCompletionSelection(false, 'page') },
+  { key: 'Enter', run: acceptCompletion },
+  { key: 'Escape', run: closeCompletion },
+];
+
 function core(docId: string): Extension {
   return [
+    Prec.highest(keymap.of(completionKeys)),
     autocompletion({
       override: [makeSource(docId)],
+      defaultKeymap: false,
       activateOnTyping: true,
       // The policy's pause (rule 2): a completion is looked for once typing has paused, not on every key.
       activateOnTypingDelay: QUIET_MS + 20,
