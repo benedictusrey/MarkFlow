@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { $, browser } from '@wdio/globals';
 
@@ -53,12 +52,121 @@ export async function waitForAny(selector: string, timeout = 10000): Promise<voi
   await browser.waitUntil(() => browser.execute((s) => document.querySelector(s) !== null, selector), { timeout, timeoutMsg: `nothing matched ${selector}` });
 }
 
+/** What the mocked clipboard holds, by MIME type ('text/plain', 'text/html'). */
+export type MockClip = Record<string, string>;
+
 /**
- * Can this session use the Windows clipboard at all? A locked or disconnected desktop (or another program holding
- * the clipboard open) refuses every read and write, whatever the app does; the specs that need the real clipboard
- * skip themselves then instead of failing for a reason that is not in the app.
+ * Put a pretend clipboard in the page, so clipboard specs never read or overwrite the user's real one (R85).
+ *
+ * - The clipboard plugin's commands (`plugin:clipboard-manager|…`, behind Copy diagnostics, the ribbon's Paste, Cut,
+ *   Copy and Copy as HTML) answer from and write to the mock instead of reaching Rust (their IPC requests are
+ *   answered in the page).
+ * - `navigator.clipboard` reads and writes the mock.
+ * - Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+Shift+V still go through the app's own key handling; then the browser's native
+ *   copy, cut or paste (the one that would touch the system clipboard) is cancelled, and the same event is raised
+ *   with the mock's data instead, so the editor's paste, cut and copy handlers run as they would for real.
+ *
+ * Call it after every launch (a new session is a new page).
  */
-export function osClipboardWorks(): boolean {
-  const r = spawnSync('powershell', ['-NoProfile', '-Command', 'Set-Clipboard -Value probe; if ((Get-Clipboard) -ne "probe") { exit 1 }'], { timeout: 15000 });
-  return r.status === 0;
+export async function mockClipboard(initial: MockClip = {}): Promise<void> {
+  await browser.execute((init: MockClip) => {
+    const w = window as unknown as { __mfClip?: MockClip };
+    w.__mfClip = { ...init };
+    const clip = () => w.__mfClip!;
+    // `__TAURI_INTERNALS__.invoke` cannot be redefined, but every command reaches Rust as a fetch to the IPC
+    // origin (`http://ipc.localhost/<command>`): the clipboard plugin's ones are answered here instead.
+    const plugin = (cmd: string, args: Record<string, unknown>): unknown => {
+      switch (cmd) {
+        case 'read_text':
+          if (!clip()['text/plain']) throw new Error('The clipboard holds no text');
+          return clip()['text/plain'];
+        case 'write_text':
+          w.__mfClip = { 'text/plain': String(args.text ?? '') };
+          return null;
+        case 'write_html':
+          w.__mfClip = { 'text/html': String(args.html ?? ''), 'text/plain': String(args.altText ?? args.alt_text ?? '') };
+          return null;
+        case 'clear':
+          w.__mfClip = {};
+          return null;
+        default:
+          throw new Error(`the e2e clipboard mock has no ${cmd}`);
+      }
+    };
+    const realFetch = window.fetch.bind(window);
+    const PREFIX = 'plugin:clipboard-manager|';
+    window.fetch = async (input: RequestInfo | URL, opts?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      const cmd = decodeURIComponent(url.pathname.slice(1));
+      if (url.hostname !== 'ipc.localhost' || !cmd.startsWith(PREFIX)) return realFetch(input, opts);
+      const args = typeof opts?.body === 'string' && opts.body ? (JSON.parse(opts.body) as Record<string, unknown>) : {};
+      try {
+        const value = plugin(cmd.slice(PREFIX.length), args);
+        return new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json', 'Tauri-Response': 'ok' } });
+      } catch (e) {
+        return new Response(JSON.stringify(String(e instanceof Error ? e.message : e)), { headers: { 'Content-Type': 'application/json', 'Tauri-Response': 'error' } });
+      }
+    };
+
+    const blobs = (c: MockClip) =>
+      new ClipboardItem(Object.fromEntries(Object.entries(c).map(([type, text]) => [type, new Blob([text], { type })])));
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: async () => clip()['text/plain'] ?? '',
+        writeText: async (text: string) => void (w.__mfClip = { 'text/plain': text }),
+        read: async () => [blobs(clip())],
+        write: async (items: ClipboardItem[]) => {
+          const next: MockClip = {};
+          for (const item of items) for (const type of item.types) next[type] = await (await item.getType(type)).text();
+          w.__mfClip = next;
+        },
+      },
+    });
+
+    // The shortcuts: let the app see the key press, then swap the native clipboard action for a mocked one.
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+        const key = e.key.toLowerCase();
+        const type = key === 'v' ? 'paste' : (key === 'c' || key === 'x') && !e.shiftKey ? (key === 'c' ? 'copy' : 'cut') : '';
+        const target = e.target as HTMLElement | null;
+        if (!type || !target) return;
+        // Added now, it runs after the target's own listeners (CodeMirror's among them) and whatever they stop.
+        const swap = (ev: Event) => {
+          ev.preventDefault();
+          setTimeout(() => {
+            const dt = new DataTransfer();
+            if (type === 'paste') for (const [t, v] of Object.entries(clip())) dt.setData(t, v);
+            const ce = new ClipboardEvent(type, { clipboardData: dt, bubbles: true, cancelable: true });
+            target.dispatchEvent(ce);
+            if (type !== 'paste' && ce.defaultPrevented) {
+              const next: MockClip = {};
+              for (const t of dt.types) next[t] = dt.getData(t);
+              w.__mfClip = next;
+            }
+          });
+        };
+        target.addEventListener('keydown', swap, { once: true });
+        setTimeout(() => target.removeEventListener('keydown', swap));
+      },
+      true,
+    );
+    // Anything else that would still reach the system clipboard (a trusted copy, cut or paste) is stopped.
+    for (const type of ['copy', 'cut', 'paste'])
+      window.addEventListener(
+        type,
+        (e) => {
+          if (e.isTrusted) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        },
+        true,
+      );
+  }, initial);
 }
+
+/** What the mocked clipboard holds now. */
+export const mockClipboardData = (): Promise<MockClip> => browser.execute(() => ({ ...((window as unknown as { __mfClip?: MockClip }).__mfClip ?? {}) }));

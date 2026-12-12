@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browser, $, expect } from '@wdio/globals';
-import { docArea, osClipboardWorks, typeInDoc, wipeRecovery } from '../helpers';
+import { docArea, mockClipboard, mockClipboardData, typeInDoc, wipeRecovery } from '../helpers';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const application = path.join(root, 'src-tauri', 'target', 'debug', 'markflow.exe');
@@ -97,28 +97,34 @@ describe('Markdown editing', () => {
     expect(await saved()).toBe('**x** and [link](https://a.example/)');
   });
 
-  it('Ctrl+V converts clipboard HTML and Ctrl+Shift+V pastes only its text', async function () {
-    if (!osClipboardWorks()) {
-      console.log('skipped: this session cannot use the Windows clipboard');
-      return this.skip();
-    }
+  it('Ctrl+V converts clipboard HTML and Ctrl+Shift+V pastes only its text (mocked clipboard, R85)', async () => {
     await launch(file);
+    // Rich text on the pretend clipboard, as a browser would copy it. The real clipboard is never read or written.
+    await mockClipboard({ 'text/html': '<b>bold</b>', 'text/plain': 'bold' });
     await docArea().click();
-    // On the clipboard from the page, as a browser would copy rich text.
-    await browser.execute(async () =>
-      navigator.clipboard.write([
-        new ClipboardItem({
-          'text/html': new Blob(['<b>bold</b>'], { type: 'text/html' }),
-          'text/plain': new Blob(['bold'], { type: 'text/plain' }),
-        }),
-      ]),
-    );
     await chord('Control', 'Shift', 'v');
     await browser.pause(400);
     expect(await saved()).toBe('bold');
     await chord('Control', 'v');
     await browser.pause(400);
     expect(await saved()).toBe('bold**bold**');
+  });
+
+  it('Ctrl+C and Ctrl+X put the selection on the clipboard, and the ribbon Paste brings it back (mocked, R85)', async () => {
+    await launch(file);
+    await mockClipboard();
+    await typeInDoc('alpha beta');
+    await chord('Control', 'a');
+    await chord('Control', 'c');
+    await browser.waitUntil(async () => (await mockClipboardData())['text/plain'] === 'alpha beta', { timeoutMsg: 'Ctrl+C did not copy' });
+    await chord('Control', 'x');
+    await browser.waitUntil(async () => (await saved()) === '', { timeoutMsg: 'Ctrl+X did not cut' });
+    expect((await mockClipboardData())['text/plain']).toBe('alpha beta');
+    await browser.execute(() => {
+      (window as unknown as { __mfClip: Record<string, string> }).__mfClip = { 'text/plain': 'from the ribbon' };
+    });
+    await $('[data-cmd="edit.paste"]').click();
+    await browser.waitUntil(async () => (await saved()) === 'from the ribbon', { timeoutMsg: 'the ribbon Paste did not paste' });
   });
 
   it('pasting an image into an untitled document writes nothing and offers Save as', async () => {

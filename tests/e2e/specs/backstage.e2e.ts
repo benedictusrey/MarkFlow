@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browser, $, expect } from '@wdio/globals';
-import { chord, launchWith, osClipboardWorks, typeInDoc } from '../helpers';
+import { chord, launchWith, mockClipboard, mockClipboardData, typeInDoc } from '../helpers';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const fixture = path.join(root, 'tests', 'e2e', 'fixtures', 'notes.md');
@@ -81,22 +81,15 @@ describe('File backstage', () => {
     await browser.waitUntil(async () => (await names())[0] === path.basename(newer));
   });
 
-  it('About shows the version from tauri.conf.json, and Copy diagnostics puts the text on the clipboard', async function () {
-    if (!osClipboardWorks()) {
-      console.log('skipped: this session cannot use the Windows clipboard');
-      return this.skip();
-    }
+  it('About shows the version from tauri.conf.json, and Copy diagnostics puts the text on the clipboard (mocked, R85)', async () => {
     await launchWith(file);
+    await mockClipboard();
     await openBackstage();
     await goTo('about');
     await expect($('[data-about="version"]')).toHaveText(conf.version);
     await $('button*=Copy diagnostics').click();
     await expect($('[role="status"]*=Copied')).toBeDisplayed();
-    const text = await browser.execute(async () => {
-      const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string) => Promise<unknown> } }).__TAURI_INTERNALS__;
-      const got = (await internals.invoke('plugin:clipboard-manager|read_text')) as { plainText?: { text?: string }; text?: string } | string;
-      return typeof got === 'string' ? got : (got.plainText?.text ?? got.text ?? '');
-    });
+    const text = (await mockClipboardData())['text/plain'] ?? '';
     expect(text).toContain(`MarkFlow ${conf.version} (stable, build `);
     expect(text).toContain('WebView2 ');
     expect(text).not.toContain(dir);
