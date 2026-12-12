@@ -194,7 +194,12 @@ pub async fn dialog_save(app: tauri::AppHandle, default_name: String, default_di
         return Ok(picked);
     }
     let handle = app.clone();
-    // `default_dir` only says where the dialog starts; the user still chooses, and only that choice is granted.
+    // `default_dir` only says where the dialog starts; the user still chooses, and only that choice is granted. A
+    // folder on a drive or share nothing granted lives on is dropped unread (the dialog would browse it, R138).
+    let default_dir = {
+        use tauri::Manager;
+        default_dir.filter(|d| app.try_state::<crate::grants::Grants>().is_some_and(|g| g.plausible(d)))
+    };
     let picked = tauri::async_runtime::spawn_blocking(move || {
         let mut b = add_filters(app.dialog().file()).set_file_name(default_name);
         if let Some(dir) = default_dir {

@@ -50,6 +50,7 @@
   "compare.same": "unchanged",
   "bar.saveAs": "Save as…",
   "bar.saveFailed": "Couldn't save {name}: {reason}. Save a copy somewhere else?",
+  "bar.linkOnly": "{name} was opened from a link, so MarkFlow can only read it. Choose where to save it.",
   "bar.lossy": "This file contains bytes that can't be saved back exactly. Save a copy to keep the original untouched.",
   "bar.openElsewhere": "{name} is open in another tab. Close it first or choose another name.",
   "bar.notFound": "Couldn't find {path}",

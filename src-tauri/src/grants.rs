@@ -7,6 +7,13 @@
 //!
 //! Paths are compared canonically (links and junctions resolved, `\\?\` dropped) and, on Windows, without regard to
 //! case. A file that does not exist yet (Save as) is resolved through its existing parent folder.
+//!
+//! A path from the page is first filtered lexically, without touching the file system (R138/I1): device and
+//! GLOBALROOT paths are refused outright, and the path must lie on the drive or `\\server\share` of something
+//! already granted. Only then is it canonicalised, so naming `\\attacker\share` never opens an SMB connection.
+//!
+//! Links in an open document's preview (R138) may be read, never written: Markdown files below the document's folder
+//! pass `check_doc_read`/`check_read` as `Access::LinkRead` and are never added to the grants.
 use crate::workspace::confine::{inside, simplify};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
@@ -27,13 +34,24 @@ impl serde::Serialize for PathNotGranted {
     }
 }
 
+/// How a document may be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// Granted: read and write.
+    Granted,
+    /// Reached only through a link of an open document's preview: read only. Saving it needs Save as.
+    LinkRead,
+}
+
 #[derive(Default)]
 struct Inner {
+    /// Lexical prefixes (`c:`, `\\server\share`) of everything granted: a path elsewhere is refused unread.
+    prefixes: HashSet<String>,
     /// Keys of single files.
     files: HashSet<String>,
     /// Canonical folders: everything below them is granted.
     roots: Vec<PathBuf>,
-    /// Canonical folders of open documents: Markdown and text files below them may be read (preview links).
+    /// Canonical folders of open documents: Markdown files below them may be read, not written (preview links).
     doc_dirs: Vec<PathBuf>,
 }
 
@@ -45,21 +63,62 @@ pub struct Grants(Mutex<Inner>);
 /// existing parent's canonical form plus its name. `None` for a relative path, a name of `.` or `..`, or a
 /// missing path whose parent does not exist either.
 pub fn resolve(path: &Path) -> Option<PathBuf> {
+    resolve_with(path, &|p| std::fs::canonicalize(p))
+}
+
+/// The file system's canonicaliser, or a stand-in in tests.
+pub type Canon<'a> = &'a dyn Fn(&Path) -> std::io::Result<PathBuf>;
+
+/// `resolve` with the canonicaliser given.
+pub fn resolve_with(path: &Path, canon: Canon<'_>) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
     }
-    if let Ok(c) = std::fs::canonicalize(path) {
+    if let Ok(c) = canon(path) {
         return Some(simplify(&c));
     }
     if path.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
         return None;
     }
     let name = path.file_name()?;
-    let parent = std::fs::canonicalize(path.parent()?).ok()?;
+    let parent = canon(path.parent()?).ok()?;
     if !parent.is_dir() {
         return None;
     }
     Some(simplify(&parent).join(name))
+}
+
+/// The lexical prefix of an absolute path, worked out from its text alone: the drive (`c:`) or the share
+/// (`\\server\share`), lower-case, after dropping `\\?\` and `\\?\UNC\`. `None` for device paths (`\\.\`, `\??\`),
+/// `\\?\GLOBALROOT` and volume GUID paths, and anything that is not absolute.
+#[cfg(windows)]
+pub fn lexical_prefix(path: &Path) -> Option<String> {
+    let s = path.to_string_lossy().replace('/', "\\").to_lowercase();
+    let s = if let Some(rest) = s.strip_prefix(r"\\?\unc\") {
+        format!(r"\\{rest}")
+    } else if s.starts_with(r"\\?\globalroot") || s.starts_with(r"\\.\") || s.starts_with(r"\??\") {
+        return None;
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        s
+    };
+    let b = s.as_bytes();
+    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\' {
+        return Some(s[..2].to_string());
+    }
+    let rest = s.strip_prefix(r"\\")?;
+    let mut parts = rest.split('\\');
+    let (server, share) = (parts.next()?, parts.next()?);
+    if server.is_empty() || share.is_empty() || server == "." || server == "?" {
+        return None;
+    }
+    Some(format!(r"\\{server}\{share}"))
+}
+
+#[cfg(not(windows))]
+pub fn lexical_prefix(path: &Path) -> Option<String> {
+    path.is_absolute().then(|| "/".to_string())
 }
 
 fn key(p: &Path) -> String {
@@ -75,9 +134,9 @@ fn same(a: &Path, b: &Path) -> bool {
     key(a) == key(b)
 }
 
-/// Extensions a preview link may open as a tab through the document-folder rule.
-fn is_document(p: &Path) -> bool {
-    crate::workspace::index::is_document(p)
+/// Extensions a preview link may open as a read-only tab through the document-folder rule: Markdown only.
+fn is_markdown(p: &Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["md", "markdown", "mdown", "mkd"].iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
 /// The folder of `doc` that may serve as a read root, unless it is a drive root or the user's profile itself.
@@ -91,10 +150,18 @@ impl Grants {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Grant one file (it need not exist yet: a Save as target).
+    fn add_prefix(g: &mut Inner, c: &Path) {
+        if let Some(p) = lexical_prefix(c) {
+            g.prefixes.insert(p);
+        }
+    }
+
+    /// Grant one file (it need not exist yet: a Save as target). Paths given here come from Rust-side origins.
     pub fn grant_file(&self, path: &Path) {
         if let Some(c) = resolve(path) {
-            self.lock().files.insert(key(&c));
+            let mut g = self.lock();
+            Self::add_prefix(&mut g, &c);
+            g.files.insert(key(&c));
         }
     }
 
@@ -102,6 +169,7 @@ impl Grants {
     pub fn grant_root(&self, dir: &Path) {
         let Some(c) = resolve(dir).filter(|c| c.is_dir()) else { return };
         let mut g = self.lock();
+        Self::add_prefix(&mut g, &c);
         if !g.roots.iter().any(|r| same(r, &c)) {
             g.roots.push(c);
         }
@@ -122,8 +190,8 @@ impl Grants {
         }
     }
 
-    /// A granted document is open: Markdown and text files in its folder (and below) may be read, so the links of
-    /// its preview open as tabs. Not for drive roots or the profile folder itself.
+    /// A granted document is open: Markdown files in its folder (and below) may be read, not written, so the links
+    /// of its preview open as tabs. Not for drive roots or the profile folder itself.
     pub fn note_doc(&self, doc: &Path) {
         let Some(dir) = doc_dir_of(doc) else { return };
         let mut g = self.lock();
@@ -132,31 +200,60 @@ impl Grants {
         }
     }
 
+    /// True when `path` passes the lexical filter: no device path, and on the drive or share of something granted.
+    /// Reads nothing from the disk or the network.
+    pub fn plausible(&self, path: &Path) -> bool {
+        lexical_prefix(path).is_some_and(|p| self.lock().prefixes.contains(&p))
+    }
+
+    /// The canonical form of an untrusted `path`, after the lexical filter.
+    fn resolve_untrusted(&self, path: &Path, canon: Canon<'_>) -> Result<PathBuf, PathNotGranted> {
+        if !self.plausible(path) {
+            return Err(PathNotGranted);
+        }
+        resolve_with(path, canon).ok_or(PathNotGranted)
+    }
+
+    fn granted(g: &Inner, c: &Path) -> bool {
+        g.files.contains(&key(c)) || g.roots.iter().any(|r| inside(r, c))
+    }
+
     /// The canonical form of `path` when it is granted: a granted file, or anything below a granted root.
     pub fn check(&self, path: &Path) -> Result<PathBuf, PathNotGranted> {
-        let c = resolve(path).ok_or(PathNotGranted)?;
-        let g = self.lock();
-        if g.files.contains(&key(&c)) || g.roots.iter().any(|r| inside(r, &c)) {
+        self.check_with(path, &|p| std::fs::canonicalize(p))
+    }
+
+    pub fn check_with(&self, path: &Path, canon: Canon<'_>) -> Result<PathBuf, PathNotGranted> {
+        let c = self.resolve_untrusted(path, canon)?;
+        if Self::granted(&self.lock(), &c) {
             Ok(c)
         } else {
             Err(PathNotGranted)
         }
     }
 
-    /// For opening a document: `check`, or an existing Markdown/text file below the folder of an open document.
-    /// A file let in that way is granted from then on, so its tab can be saved.
-    pub fn check_doc_read(&self, path: &Path) -> Result<PathBuf, PathNotGranted> {
-        if let Ok(c) = self.check(path) {
-            return Ok(c);
+    /// For opening a document: granted, or an existing Markdown file below the folder of an open document, which
+    /// may only be read (`Access::LinkRead`) and is never added to the grants.
+    pub fn check_doc_read(&self, path: &Path) -> Result<(PathBuf, Access), PathNotGranted> {
+        self.check_doc_read_with(path, &|p| std::fs::canonicalize(p))
+    }
+
+    pub fn check_doc_read_with(&self, path: &Path, canon: Canon<'_>) -> Result<(PathBuf, Access), PathNotGranted> {
+        let c = self.resolve_untrusted(path, canon)?;
+        let g = self.lock();
+        if Self::granted(&g, &c) {
+            return Ok((c, Access::Granted));
         }
-        let c = resolve(path).filter(|c| c.is_file() && is_document(c)).ok_or(PathNotGranted)?;
-        let mut g = self.lock();
-        if g.doc_dirs.iter().any(|d| inside(d, &c)) {
-            g.files.insert(key(&c));
-            Ok(c)
+        if is_markdown(&c) && g.doc_dirs.iter().any(|d| inside(d, &c)) && c.is_file() {
+            Ok((c, Access::LinkRead))
         } else {
             Err(PathNotGranted)
         }
+    }
+
+    /// For commands that only read (reopen with an encoding, watching for changes, completion): either access.
+    pub fn check_read(&self, path: &Path) -> Result<PathBuf, PathNotGranted> {
+        self.check_doc_read(path).map(|(c, _)| c)
     }
 
     /// A rename keeps the grant: the new name of a granted file is granted.
@@ -320,26 +417,74 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_of_an_open_document_lets_its_markdown_links_be_read_and_nothing_else() {
+    fn the_folder_of_an_open_document_lets_its_markdown_links_be_read_only() {
         let (_d, r) = folder();
         let notes = r.join("notes");
         std::fs::create_dir_all(notes.join("sub")).unwrap();
         std::fs::write(notes.join("a.md"), "a").unwrap();
         std::fs::write(notes.join("b.md"), "b").unwrap();
         std::fs::write(notes.join("sub").join("c.markdown"), "c").unwrap();
+        std::fs::write(notes.join("passwords.txt"), "t").unwrap();
         std::fs::write(notes.join("key.pem"), "k").unwrap();
         let g = Grants::default();
         g.grant_file(&notes.join("a.md"));
         g.note_doc(&notes.join("a.md"));
-        assert!(g.check_doc_read(&notes.join("b.md")).is_ok());
-        assert!(g.check_doc_read(&notes.join("sub").join("c.markdown")).is_ok());
+        assert_eq!(g.check_doc_read(&notes.join("a.md")).unwrap().1, Access::Granted);
+        assert_eq!(g.check_doc_read(&notes.join("b.md")).unwrap().1, Access::LinkRead);
+        assert_eq!(g.check_doc_read(&notes.join("sub").join("c.markdown")).unwrap().1, Access::LinkRead);
+        assert_eq!(g.check_doc_read(&notes.join("passwords.txt")), Err(PathNotGranted), "Markdown only, not txt");
         assert_eq!(g.check_doc_read(&notes.join("key.pem")), Err(PathNotGranted), "only documents");
         assert_eq!(g.check_doc_read(&r.join("doc.md")), Err(PathNotGranted), "not above the folder");
         assert_eq!(g.check_doc_read(&notes.join("missing.md")), Err(PathNotGranted), "only existing files");
-        // Plain `check` (writes, folders) is not widened by the rule, but a file read through it is granted after.
-        assert!(g.check(&notes.join("b.md")).is_ok());
+        // Reading through the rule never promotes: writes, info, history, exports, recent and recovery use `check`.
+        assert_eq!(g.check(&notes.join("b.md")), Err(PathNotGranted));
         assert_eq!(g.check(&notes.join("sub").join("new.md")), Err(PathNotGranted));
         assert_eq!(g.check(&notes), Err(PathNotGranted));
+        // The read-only commands (reopen, watch, completion) take it.
+        assert!(g.check_read(&notes.join("b.md")).is_ok());
+        assert_eq!(g.check_read(&notes.join("passwords.txt")), Err(PathNotGranted));
+    }
+
+    fn no_fs(p: &Path) -> std::io::Result<PathBuf> {
+        panic!("the file system was touched for {}", p.display())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unc_device_and_foreign_drive_paths_are_refused_before_any_file_system_access() {
+        let (_d, r) = folder();
+        let g = Grants::default();
+        g.grant_root(&r);
+        let drive = r.to_string_lossy()[..2].to_lowercase();
+        let other = if drive == "z:" { "Y:" } else { "Z:" };
+        for bad in [
+            r"\\attacker.example\s\a.md".to_string(),
+            r"//attacker.example/s/a.md".to_string(),
+            r"\\?\UNC\attacker.example\s\a.md".to_string(),
+            r"\\.\pipe\markflow".to_string(),
+            r"\\?\GLOBALROOT\Device\HarddiskVolume1\a.md".to_string(),
+            r"\\?\Volume{00000000-0000-0000-0000-000000000000}\a.md".to_string(),
+            r"\??\C:\a.md".to_string(),
+            format!(r"{other}\a.md"),
+            "relative.md".to_string(),
+        ] {
+            let p = PathBuf::from(&bad);
+            assert_eq!(g.check_with(&p, &no_fs), Err(PathNotGranted), "{bad}");
+            assert_eq!(g.check_doc_read_with(&p, &no_fs), Err(PathNotGranted), "{bad}");
+            assert!(!g.plausible(&p), "{bad}");
+        }
+        // A path on a granted drive passes the filter (and only then is canonicalised).
+        assert!(g.plausible(&r.join("x.md")));
+        assert!(g.plausible(&PathBuf::from(format!(r"\\?\{}", r.join("x.md").display()))));
+        assert!(g.check(&r.join("doc.md")).is_ok());
+    }
+
+    #[test]
+    fn nothing_is_plausible_before_anything_is_granted() {
+        let (_d, r) = folder();
+        let g = Grants::default();
+        assert!(!g.plausible(&r.join("doc.md")));
+        assert_eq!(g.check_with(&r.join("doc.md"), &no_fs), Err(PathNotGranted));
     }
 
     #[test]

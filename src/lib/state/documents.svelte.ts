@@ -45,6 +45,8 @@ export interface Doc {
   saveFailure: string | null;
   /** The user picked the encoding to save with: Save as keeps it even for a file that could not be read exactly. */
   encodingChosen: boolean;
+  /** Opened through a link of another document's preview: read only, so Save goes to Save as (R138). */
+  linkOnly: boolean;
 }
 
 export type SaveStatus = 'saved' | 'edited' | 'saving' | 'failed';
@@ -273,10 +275,14 @@ class Documents {
     return n === 1 ? t('doc.untitled') : t('doc.untitledN', { n });
   }
 
-  #add(doc: Omit<Doc, 'id' | 'savedEncoding' | 'savedBom' | 'savedEol' | 'saving' | 'saveFailure' | 'encodingChosen'> & Partial<Pick<Doc, 'savedEncoding' | 'savedBom' | 'savedEol'>>): string {
+  #add(
+    doc: Omit<Doc, 'id' | 'savedEncoding' | 'savedBom' | 'savedEol' | 'saving' | 'saveFailure' | 'encodingChosen' | 'linkOnly'> &
+      Partial<Pick<Doc, 'savedEncoding' | 'savedBom' | 'savedEol' | 'linkOnly'>>,
+  ): string {
     const id = `d${++this.#seq}`;
     this.list.push({
       id,
+      linkOnly: false,
       savedEncoding: doc.encoding,
       savedBom: doc.bom,
       savedEol: doc.eol,
@@ -338,6 +344,7 @@ class Documents {
         mtime: l.mtime,
         missing: false,
         untitledName: '',
+        linkOnly: l.linkOnly === true,
       });
       if (replace) this.list = this.list.filter((d) => d.id !== replace);
       void this.#recent(l.path, 'file');
@@ -440,6 +447,10 @@ class Documents {
       this.bar = { tone: 'info', message: t('bar.lossy') };
       return this.saveAs(id);
     }
+    if (doc.linkOnly) {
+      this.bar = { tone: 'info', message: t('bar.linkOnly', { name: doc.name }) };
+      return this.saveAs(id);
+    }
     const refusal = this.validateWrite?.(doc.path, doc.text);
     if (refusal) {
       this.bar = { tone: 'error', message: refusal, docId: doc.id };
@@ -515,6 +526,7 @@ class Documents {
     doc.encoding = encoding;
     doc.bom = bom;
     doc.lossy = false;
+    doc.linkOnly = false;
     doc.savedText = text;
     doc.mtime = info.mtime;
     this.bar = null;
@@ -581,6 +593,7 @@ class Documents {
       lossy: l.lossy,
       mtime: l.mtime,
       missing: false,
+      linkOnly: l.linkOnly === true,
     });
   }
 

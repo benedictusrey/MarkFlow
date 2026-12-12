@@ -3,7 +3,7 @@ use super::encoding::{self, Enc, Eol};
 use super::history::History;
 use super::watch::Watcher;
 use crate::error::DocError;
-use crate::grants::Grants;
+use crate::grants::{Access, Grants};
 use serde::{Serialize, Serializer};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,8 @@ pub struct LoadedDoc {
     pub lossy: bool,
     #[serde(serialize_with = "ms_since_epoch")]
     pub mtime: SystemTime,
+    /// Opened through a link of another document's preview (R138): it may be read, not written. Save goes to Save as.
+    pub link_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -200,6 +202,7 @@ pub fn open_as(path: &Path, forced: Option<&Enc>) -> Result<LoadedDoc, DocError>
         mixed_eol: d.mixed_eol,
         lossy: d.lossy,
         mtime,
+        link_only: false,
     })
 }
 
@@ -219,12 +222,17 @@ pub fn save_tracked(path: &Path, text: &str, encoding: &Enc, bom: bool, eol: Eol
     Ok(info)
 }
 
-/// Open `path` if the webview may name it: a granted file, a file below a granted folder, or a Markdown/text file
-/// below the folder of an open document (the links of its preview). The document's folder then counts as open.
+/// Open `path` if the webview may name it: a granted file, a file below a granted folder, or (read only, R138) a
+/// Markdown file below the folder of an open document, the links of its preview. A granted document's folder then
+/// counts as open; a link-only one adds nothing and comes back `link_only`.
 pub fn open_granted(grants: &Grants, path: &Path) -> Result<LoadedDoc, DocError> {
-    grants.check_doc_read(path)?;
-    let doc = open(path)?;
-    grants.note_doc(path);
+    let (_, access) = grants.check_doc_read(path)?;
+    let mut doc = open(path)?;
+    if access == Access::Granted {
+        grants.note_doc(path);
+    } else {
+        doc.link_only = true;
+    }
     Ok(doc)
 }
 
@@ -241,16 +249,21 @@ pub fn save_granted(grants: &Grants, path: &Path, text: &str, encoding: &Enc, bo
 pub async fn doc_open(app: tauri::AppHandle, path: PathBuf, watch: tauri::State<'_, Watcher>, grants: tauri::State<'_, Grants>) -> Result<LoadedDoc, DocError> {
     let doc = open_granted(&grants, &path)?;
     watch.record(&path);
-    crate::doc::image::note_doc(&app, &path);
-    crate::commands::grant_asset_dir(&app, &path);
+    // A link-only document may not have images saved beside it, and its folder is already inside the asset scope
+    // of the document that links to it.
+    if !doc.link_only {
+        crate::doc::image::note_doc(&app, &path);
+        crate::commands::grant_asset_dir(&app, &path);
+    }
     Ok(doc)
 }
 
 /// Read a file again as the encoding the user chose ("Reopen with encoding").
 #[tauri::command]
 pub async fn doc_reopen(path: PathBuf, encoding: Enc, watch: tauri::State<'_, Watcher>, grants: tauri::State<'_, Grants>) -> Result<LoadedDoc, DocError> {
-    grants.check(&path)?;
-    let doc = open_as(&path, Some(&encoding))?;
+    let (_, access) = grants.check_doc_read(&path)?;
+    let mut doc = open_as(&path, Some(&encoding))?;
+    doc.link_only = access == Access::LinkRead;
     watch.record(&path);
     Ok(doc)
 }
@@ -334,6 +347,35 @@ mod tests {
         g.grant_file(&new);
         save_granted(&g, &new, "c", &Enc::Utf8, false, Eol::Lf, &watch, &h).unwrap();
         assert_eq!(std::fs::read_to_string(&new).unwrap(), "c");
+    }
+
+    #[test]
+    fn a_link_opened_document_is_read_only_and_never_promoted() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().canonicalize().unwrap();
+        let notes = dir.join("notes");
+        std::fs::create_dir(&notes).unwrap();
+        let (doc, linked, txt) = (notes.join("doc.md"), notes.join("linked.md"), notes.join("passwords.txt"));
+        std::fs::write(&doc, "[l](linked.md)").unwrap();
+        std::fs::write(&linked, "linked").unwrap();
+        std::fs::write(&txt, "secret").unwrap();
+        let g = Grants::default();
+        let watch = Watcher::new(Duration::from_millis(50), Arc::new(|_| {}));
+        let h = History::new(d.path().join("history"));
+        g.grant_file(&doc);
+        assert!(!open_granted(&g, &doc).unwrap().link_only);
+        let l = open_granted(&g, &linked).unwrap();
+        assert_eq!((l.text.as_str(), l.link_only), ("linked", true));
+        // Reading it did not promote it: saving it is refused and writes nothing.
+        assert_eq!(save_granted(&g, &linked, "x", &Enc::Utf8, false, Eol::Lf, &watch, &h).unwrap_err(), DocError::PathNotGranted);
+        assert_eq!(std::fs::read_to_string(&linked).unwrap(), "linked");
+        assert!(open_granted(&g, &linked).unwrap().link_only, "a second open is still link-only");
+        // A text file is not a link target.
+        assert_eq!(open_granted(&g, &txt).unwrap_err(), DocError::PathNotGranted);
+        // Save as through the dialog grants the chosen path; then it saves.
+        g.grant_file(&linked);
+        save_granted(&g, &linked, "saved", &Enc::Utf8, false, Eol::Lf, &watch, &h).unwrap();
+        assert!(!open_granted(&g, &linked).unwrap().link_only);
     }
 
     #[test]

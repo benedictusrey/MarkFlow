@@ -1,6 +1,7 @@
 //! Pasted and dropped images: saved beside the document in `assets/`, never overwriting anything.
 use super::io::{atomic_write, map_io};
 use crate::error::DocError;
+use crate::grants::Grants;
 use chrono::{Local, NaiveDateTime};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -46,7 +47,18 @@ pub const MAX_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
 #[derive(Default)]
 struct Inner {
     docs: Mutex<HashSet<PathBuf>>,
-    drops: Mutex<HashSet<PathBuf>>,
+    /// Dropped or picked files, by the exact text Rust handed the page (case-folded on Windows): matching them
+    /// reads nothing from the disk, so a path the page made up is refused before it is ever opened.
+    drops: Mutex<HashSet<String>>,
+}
+
+fn raw_key(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s.into_owned()
+    }
 }
 
 /// What the webview may name in the image commands: documents the app opened or saved, and files the user
@@ -66,13 +78,13 @@ impl KnownPaths {
     pub fn note_drop(&self, paths: &[PathBuf]) {
         let mut set = self.0.drops.lock().unwrap_or_else(|e| e.into_inner());
         set.clear();
-        set.extend(paths.iter().map(|p| canon(p)));
+        set.extend(paths.iter().map(|p| raw_key(p)));
     }
     fn has_doc(&self, path: &Path) -> bool {
         self.0.docs.lock().unwrap_or_else(|e| e.into_inner()).contains(&canon(path))
     }
     fn take_drop(&self, path: &Path) -> bool {
-        self.0.drops.lock().unwrap_or_else(|e| e.into_inner()).remove(&canon(path))
+        self.0.drops.lock().unwrap_or_else(|e| e.into_inner()).remove(&raw_key(path))
     }
 }
 
@@ -137,7 +149,7 @@ fn percent_decode(s: &str) -> String {
 /// The image bytes arrive as the raw request body and the document path in the `x-doc-path` header
 /// (percent-encoded), so a large image is not turned into a JSON array.
 #[tauri::command]
-pub async fn image_save(request: tauri::ipc::Request<'_>, known: tauri::State<'_, KnownPaths>) -> Result<String, DocError> {
+pub async fn image_save(request: tauri::ipc::Request<'_>, known: tauri::State<'_, KnownPaths>, grants: tauri::State<'_, Grants>) -> Result<String, DocError> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(DocError::UnsupportedImage);
     };
@@ -147,6 +159,8 @@ pub async fn image_save(request: tauri::ipc::Request<'_>, known: tauri::State<'_
         .and_then(|v| v.to_str().ok())
         .map(|v| PathBuf::from(percent_decode(v)))
         .ok_or(DocError::PathNotGranted)?;
+    // Checked before `KnownPaths` canonicalises it: an ungranted path is refused unread (R131/R138).
+    grants.check(&doc)?;
     if bytes.len() as u64 > MAX_IMAGE_BYTES {
         return Err(DocError::ImageTooLarge);
     }
@@ -159,7 +173,8 @@ pub async fn image_save(request: tauri::ipc::Request<'_>, known: tauri::State<'_
 
 /// Copy an image file the user dropped onto the window into the document's `assets/` folder.
 #[tauri::command]
-pub async fn image_import(doc_path: PathBuf, source: PathBuf, known: tauri::State<'_, KnownPaths>) -> Result<String, DocError> {
+pub async fn image_import(doc_path: PathBuf, source: PathBuf, known: tauri::State<'_, KnownPaths>, grants: tauri::State<'_, Grants>) -> Result<String, DocError> {
+    grants.check(&doc_path)?;
     let known = known.inner().clone();
     tauri::async_runtime::spawn_blocking(move || import_checked(&known, &doc_path, &source, Local::now().naive_local()))
         .await
@@ -211,13 +226,22 @@ pub fn image_beside(known: &KnownPaths, doc_path: &Path, target: &str) -> Result
 }
 
 #[tauri::command]
-pub fn local_exists(doc_path: PathBuf, target: String, known: tauri::State<'_, KnownPaths>) -> Result<bool, DocError> {
+pub fn local_exists(doc_path: PathBuf, target: String, known: tauri::State<'_, KnownPaths>, grants: tauri::State<'_, Grants>) -> Result<bool, DocError> {
+    grants.check(&doc_path)?;
     exists_beside(known.inner(), &doc_path, &target)
 }
 
 /// Open an image beside the document in the default program, or show it in Explorer.
 #[tauri::command]
-pub fn local_open(app: tauri::AppHandle, doc_path: PathBuf, target: String, reveal: bool, known: tauri::State<'_, KnownPaths>) -> Result<(), DocError> {
+pub fn local_open(
+    app: tauri::AppHandle,
+    doc_path: PathBuf,
+    target: String,
+    reveal: bool,
+    known: tauri::State<'_, KnownPaths>,
+    grants: tauri::State<'_, Grants>,
+) -> Result<(), DocError> {
+    grants.check(&doc_path)?;
     use tauri_plugin_opener::OpenerExt;
     let real = image_beside(known.inner(), &doc_path, &target)?;
     let done = if reveal { app.opener().reveal_item_in_dir(&real) } else { app.opener().open_path(real.to_string_lossy(), None::<&str>) };
@@ -303,7 +327,8 @@ pub fn png_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
 /// Save the picture on the clipboard into the document's `assets/` folder. Resolves to the path relative to the
 /// document, or `null` when the clipboard holds no picture.
 #[tauri::command]
-pub async fn clipboard_image_save(app: tauri::AppHandle, doc_path: PathBuf, known: tauri::State<'_, KnownPaths>) -> Result<Option<String>, DocError> {
+pub async fn clipboard_image_save(app: tauri::AppHandle, doc_path: PathBuf, known: tauri::State<'_, KnownPaths>, grants: tauri::State<'_, Grants>) -> Result<Option<String>, DocError> {
+    grants.check(&doc_path)?;
     use tauri_plugin_clipboard_manager::ClipboardExt;
     let known = known.inner().clone();
     let Ok(image) = app.clipboard().read_image() else {

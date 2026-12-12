@@ -147,9 +147,9 @@ pub async fn watch_set(paths: Vec<PathBuf>, watcher: tauri::State<'_, Watcher>, 
     watcher.set(granted_only(paths, &grants))
 }
 
-/// Only granted files are watched (R131); an ungranted one is left out so the others are still watched.
+/// Only granted files, and link-only documents (read, R138), are watched (R131); an ungranted one is left out so the others are still watched.
 pub fn granted_only(paths: Vec<PathBuf>, grants: &crate::grants::Grants) -> Vec<PathBuf> {
-    paths.into_iter().filter(|p| grants.check(p).is_ok()).collect()
+    paths.into_iter().filter(|p| grants.check_read(p).is_ok()).collect()
 }
 
 

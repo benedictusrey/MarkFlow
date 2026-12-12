@@ -10,14 +10,24 @@ interface Calls {
 }
 
 let calls: Calls;
-let files: Record<string, Partial<{ text: string; encoding: string; bom: boolean; eol: string; lossy: boolean }>>;
+let files: Record<string, Partial<{ text: string; encoding: string; bom: boolean; eol: string; lossy: boolean; linkOnly: boolean }>>;
 let saveDialogAnswers: Array<string | null>;
 let saveError: { kind: string; message: string } | null;
 
 function loaded(path: string) {
   const f = files[path];
   if (!f) throw { kind: 'NotFound', message: 'The file or folder no longer exists.' };
-  return { path, text: 'text' in f ? f.text : '', encoding: f.encoding ?? 'utf-8', bom: f.bom ?? false, eol: f.eol ?? 'lf', mixedEol: false, lossy: f.lossy ?? false, mtime: 1000 };
+  return {
+    path,
+    text: 'text' in f ? f.text : '',
+    encoding: f.encoding ?? 'utf-8',
+    bom: f.bom ?? false,
+    eol: f.eol ?? 'lf',
+    mixedEol: false,
+    lossy: f.lossy ?? false,
+    mtime: 1000,
+    linkOnly: f.linkOnly ?? false,
+  };
 }
 
 beforeEach(() => {
@@ -124,6 +134,26 @@ describe('documents store', () => {
     const d = documents.list.find((x) => x.id === id)!;
     expect(d.lossy).toBe(false);
     expect(d.path).toBe('C:/n/copy.md');
+  });
+
+  it('Save on a tab opened from a link routes to Save as and says why; the chosen file then saves normally', async () => {
+    files['C:/n/linked.md'] = { text: 'linked', linkOnly: true };
+    const id = (await documents.open('C:/n/linked.md'))!;
+    documents.setText(id, 'linked, edited');
+    saveDialogAnswers = [null];
+    expect(await documents.save(id)).toBe(false);
+    expect(calls.saveDialogs).toBe(1);
+    expect(calls.saves).toEqual([]);
+    expect(documents.bar).toMatchObject({ tone: 'info', message: 'linked.md was opened from a link, so MarkFlow can only read it. Choose where to save it.' });
+    saveDialogAnswers = ['C:/n/linked.md'];
+    expect(await documents.save(id)).toBe(true);
+    expect(calls.saveDialogs).toBe(2);
+    expect(calls.saves[0]).toMatchObject({ path: 'C:/n/linked.md', text: 'linked, edited' });
+    const d = documents.list.find((x) => x.id === id)!;
+    expect(d.linkOnly).toBe(false);
+    documents.setText(id, 'again');
+    expect(await documents.save(id)).toBe(true);
+    expect(calls.saveDialogs).toBe(2);
   });
 
   it('Save as retitles the tab and keeps encoding, bom and eol', async () => {

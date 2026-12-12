@@ -41,6 +41,8 @@ export interface LoadedDoc {
   mixedEol: boolean;
   lossy: boolean;
   mtime: number;
+  /** Opened through a link of another document's preview: MarkFlow may read it, not write it, so Save goes to Save as (R138). */
+  linkOnly: boolean;
 }
 
 export interface SaveInfo {

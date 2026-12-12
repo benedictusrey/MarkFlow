@@ -305,4 +305,20 @@ mod tests {
         assert!(next.check(&other).is_err());
     }
 
+    #[test]
+    fn a_link_opened_document_comes_back_untitled_not_granted() {
+        let d = tempfile::tempdir().unwrap();
+        let (doc, linked) = (d.path().join("doc.md"), d.path().join("linked.md"));
+        std::fs::write(&doc, "d").unwrap();
+        std::fs::write(&linked, "l").unwrap();
+        let g = Grants::default();
+        g.grant_file(&doc);
+        g.note_doc(&doc);
+        assert!(g.check_read(&linked).is_ok());
+        let mut s = snap("a", "edited");
+        s.path = Some(linked.clone());
+        let kept = granted_only(vec![s], &g);
+        assert_eq!((kept[0].path.as_ref(), kept[0].text.as_str()), (None, "edited"));
+    }
+
 }

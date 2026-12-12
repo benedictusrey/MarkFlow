@@ -35,6 +35,11 @@ pub fn canonical_root(dir: &Path) -> Result<PathBuf, WsError> {
 /// An existing `path`, canonicalised (symlinks and junctions resolved), that lies inside `root`.
 pub fn existing_inside(root: &Path, path: &Path) -> Result<PathBuf, WsError> {
     let full = if path.is_absolute() { path.to_path_buf() } else { root.join(path) };
+    // Before anything is read: a path that does not even name the root's drive or share is refused unread, so a
+    // made-up `\\server\share` never opens a network connection (R138).
+    if crate::grants::lexical_prefix(&full) != crate::grants::lexical_prefix(root) {
+        return Err(WsError::Outside);
+    }
     let c = full.canonicalize()?;
     if inside(root, &c) {
         Ok(c)
@@ -150,6 +155,16 @@ mod tests {
         assert_eq!(existing_inside(&r, &link), Err(WsError::Outside));
         #[cfg(windows)]
         let _ = std::fs::remove_dir(&link);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_path_on_another_share_or_device_is_refused_without_being_opened() {
+        let (_d, r) = root();
+        // Canonicalising these would open an SMB/WebDAV connection or a pipe: the lexical check refuses them first.
+        for bad in [r"\\attacker.example\s\a.md", r"\\.\pipe\x", r"\\?\UNC\attacker.example\s\a.md"] {
+            assert_eq!(existing_inside(&r, Path::new(bad)), Err(WsError::Outside), "{bad}");
+        }
     }
 
     #[test]

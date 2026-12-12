@@ -278,4 +278,19 @@ mod tests {
         assert!(add_granted(store.path(), &fresh, &f, Kind::File, 2).is_ok());
     }
 
+    #[test]
+    fn a_link_opened_document_cannot_be_laundered_into_the_list() {
+        let store = tempfile::tempdir().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let (doc, linked) = (d.path().join("doc.md"), d.path().join("linked.md"));
+        std::fs::write(&doc, "d").unwrap();
+        std::fs::write(&linked, "l").unwrap();
+        let g = Grants::default();
+        g.grant_file(&doc);
+        g.note_doc(&doc);
+        assert!(g.check_read(&linked).is_ok(), "readable through the link rule");
+        assert!(add_granted(store.path(), &g, &linked, Kind::File, 1).is_err());
+        assert!(list(store.path()).files.is_empty());
+    }
+
 }

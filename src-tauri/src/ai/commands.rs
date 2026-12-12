@@ -159,6 +159,7 @@ pub fn ai_run(
     settings: State<'_, SettingsState>,
     ai: State<'_, AiState>,
     ignores: State<'_, crate::suggest::ignores::IgnoreStore>,
+    grants: State<'_, crate::grants::Grants>,
     profile_id: String,
     action: Action,
     payload: Payload,
@@ -166,6 +167,11 @@ pub fn ai_run(
     expected_origin: String,
     channel: Channel<AiChunk>,
 ) -> Result<RequestId, AiError> {
+    // The never-send flag is looked up by the canonical path: a path on a drive or share nothing granted lives on is
+    // refused before it is canonicalised (no SMB/WebDAV connection for a made-up path, R138).
+    if doc_path.as_ref().is_some_and(|p| !grants.plausible(p)) {
+        return Err(AiError::Invalid(crate::grants::PathNotGranted.to_string()));
+    }
     let never_send = doc_path.as_ref().map(|p| ignores.try_get(p).map(|d| d.never_send));
     let current = ai_settings(&settings, &ai)?;
     let profile = profiles::get(&current, &profile_id)?;

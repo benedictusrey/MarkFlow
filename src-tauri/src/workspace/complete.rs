@@ -129,14 +129,14 @@ pub fn keys_beside(doc: &Path) -> Result<Vec<String>, WsError> {
 
 #[tauri::command]
 pub async fn complete_paths(doc_path: PathBuf, partial: String, ws: tauri::State<'_, Workspace>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<Vec<PathEntry>, WsError> {
-    grants.check(&doc_path)?;
+    grants.check_read(&doc_path)?;
     let root = ws.granted_root(&grants).ok();
     tauri::async_runtime::spawn_blocking(move || list_for(&doc_path, root.as_deref(), &partial)).await.map_err(|e| WsError::Io(e.to_string()))?
 }
 
 #[tauri::command]
 pub async fn complete_front_matter_keys(doc_path: PathBuf, grants: tauri::State<'_, crate::grants::Grants>) -> Result<Vec<String>, WsError> {
-    grants.check(&doc_path)?;
+    grants.check_read(&doc_path)?;
     tauri::async_runtime::spawn_blocking(move || keys_beside(&doc_path)).await.map_err(|e| WsError::Io(e.to_string()))?
 }
 

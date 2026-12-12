@@ -132,15 +132,16 @@ impl IgnoreStore {
 }
 
 #[tauri::command]
+// Ignores live in app data, keyed by the path: a link-only (read) document may keep them too (R138).
 pub async fn suggest_ignores_get(path: PathBuf, store: tauri::State<'_, IgnoreStore>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<DocIgnores, String> {
-    grants.check(&path).map_err(|e| e.to_string())?;
+    grants.check_read(&path).map_err(|e| e.to_string())?;
     // A file that is there but cannot be read is an error, not "nothing stored": the page must not take it for a cleared flag.
     store.try_get(&path)
 }
 
 #[tauri::command]
 pub async fn suggest_ignores_set(path: PathBuf, ignores: DocIgnores, store: tauri::State<'_, IgnoreStore>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<DocIgnores, String> {
-    grants.check(&path).map_err(|e| e.to_string())?;
+    grants.check_read(&path).map_err(|e| e.to_string())?;
     store.set(&path, &ignores)
 }
 
