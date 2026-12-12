@@ -1,5 +1,696 @@
-//! Placeholder module, filled in by a later task.
+//! Suggestions that need the document read in Rust (A7): Markdown hygiene (`lint`), spelling (`proof` and `spell`)
+//! and style (`style`), plus the per-document ignores. The editor sends the changed, visible top-level blocks of a
+//! document with its outline; this module answers with diagnostics per block, positions in UTF-16 units from the
+//! start of the block, and rule ids with parameters (the editor words the messages, so they go through `t()`).
 pub mod ignores;
 pub mod lint;
-pub mod style;
+pub mod links;
+pub mod proof;
+pub mod scan;
 pub mod spell;
+pub mod style;
+
+use crate::settings::Intensity;
+use crate::workspace::Workspace;
+use scan::{Kind, Utf16};
+use serde::{Deserialize, Serialize};
+use spell::SpellService;
+use std::collections::{BTreeMap, HashMap};
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// A block that is larger than this is not looked at (a wall of text with no blank line is not prose to proofread).
+pub const BLOCK_MAX: usize = 200_000;
+/// Results kept for blocks that came back unchanged.
+const CACHE_CAP: usize = 4096;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DiagKind {
+    Spelling,
+    Style,
+    Hygiene,
+}
+
+/// A top-level block of the document.
+#[derive(Debug, Clone, Deserialize)]
+pub struct BlockText {
+    /// Where the editor knows it from (its start offset); handed back with the answer.
+    pub id: u32,
+    /// The Lezer node name, a heading's level left off (`Paragraph`, `ATXHeading`, `FencedCode`, `List`, ...).
+    pub kind: String,
+    pub text: String,
+}
+
+/// A heading of the document, in order.
+#[derive(Debug, Clone, Deserialize)]
+pub struct OutlineItem {
+    /// The `id` of the block the heading is (the heading may also be inside a list or a quote, then no block has it).
+    pub block: u32,
+    pub level: u8,
+    pub slug: String,
+    pub text: String,
+}
+
+/// Which checks to run (the editor asks only for the kinds that are on).
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+pub struct Families {
+    pub lint: bool,
+    pub spelling: bool,
+    pub style: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Change {
+    pub from: u32,
+    pub to: u32,
+    pub insert: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiagFix {
+    /// The key of the label in the editor's strings, with `params`.
+    pub key: String,
+    pub params: BTreeMap<String, String>,
+    pub safe: bool,
+    pub changes: Vec<Change>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Diag {
+    pub from: u32,
+    pub to: u32,
+    pub kind: DiagKind,
+    pub rule: String,
+    pub params: BTreeMap<String, String>,
+    pub fixes: Vec<DiagFix>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BlockDiags {
+    pub id: u32,
+    pub diags: Vec<Diag>,
+}
+
+/// A finding in byte offsets of the block, before it is turned into a `Diag`.
+#[derive(Debug, Clone)]
+pub struct Hit {
+    pub from: usize,
+    pub to: usize,
+    pub kind: DiagKind,
+    pub rule: &'static str,
+    pub params: Vec<(&'static str, String)>,
+    pub fixes: Vec<HitFix>,
+}
+
+#[derive(Debug, Clone)]
+pub struct HitFix {
+    pub key: &'static str,
+    pub params: Vec<(&'static str, String)>,
+    pub safe: bool,
+    pub changes: Vec<(usize, usize, String)>,
+}
+
+fn params(p: Vec<(&'static str, String)>) -> BTreeMap<String, String> {
+    p.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+}
+
+fn convert(hits: Vec<Hit>, text: &str) -> Vec<Diag> {
+    let u = Utf16::new(text);
+    hits.into_iter()
+        .map(|h| Diag {
+            from: u.at(h.from),
+            to: u.at(h.to),
+            kind: h.kind,
+            rule: h.rule.to_string(),
+            params: params(h.params),
+            fixes: h
+                .fixes
+                .into_iter()
+                .map(|f| DiagFix {
+                    key: f.key.to_string(),
+                    params: params(f.params),
+                    safe: f.safe,
+                    changes: f.changes.into_iter().map(|(a, b, insert)| Change { from: u.at(a), to: u.at(b), insert }).collect(),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// What one request asks about.
+pub struct Request<'a> {
+    pub blocks: &'a [BlockText],
+    pub outline: &'a [OutlineItem],
+    pub level: Intensity,
+    pub families: Families,
+    pub doc_path: Option<&'a Path>,
+    /// The opened folder, when there is one.
+    pub root: Option<&'a Path>,
+    /// The setting `suggestions.spellingLanguage`.
+    pub language: &'a str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct CacheStats {
+    pub hits: u64,
+    pub misses: u64,
+}
+
+struct Inner {
+    spell: SpellService,
+    cache: Mutex<HashMap<u64, Arc<Vec<Diag>>>>,
+    hits: AtomicU64,
+    misses: AtomicU64,
+}
+
+/// The checks, with the cache of what was found for each block. Cheap to clone (one shared state).
+#[derive(Clone)]
+pub struct Checker(Arc<Inner>);
+
+impl Checker {
+    pub fn new(spell: SpellService) -> Self {
+        Checker(Arc::new(Inner { spell, cache: Mutex::new(HashMap::new()), hits: AtomicU64::new(0), misses: AtomicU64::new(0) }))
+    }
+
+    pub fn spell(&self) -> &SpellService {
+        &self.0.spell
+    }
+
+    /// How many blocks were answered from the cache and how many were checked, since the start.
+    pub fn stats(&self) -> CacheStats {
+        CacheStats { hits: self.0.hits.load(Ordering::Relaxed), misses: self.0.misses.load(Ordering::Relaxed) }
+    }
+
+    /// The diagnostics of each block, in the order the blocks came.
+    pub fn check(&self, req: &Request) -> Vec<BlockDiags> {
+        if req.level == Intensity::Off {
+            return req.blocks.iter().map(|b| BlockDiags { id: b.id, diags: Vec::new() }).collect();
+        }
+        let spell = &self.0.spell;
+        let language = if req.families.spelling || req.families.style { spell.resolve(req.language) } else { String::new() };
+        let english = language.to_ascii_lowercase().starts_with("en");
+        let outline_key = outline_hash(req.outline);
+        req.blocks
+            .iter()
+            .map(|b| {
+                if b.text.len() > BLOCK_MAX {
+                    return BlockDiags { id: b.id, diags: Vec::new() };
+                }
+                let kind = Kind::parse(&b.kind);
+                let uses_outline = kind.is_heading() || kind == Kind::Reference || b.text.contains("(#") || b.text.contains("(<#");
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                (&b.text, kind, req.level as u8, req.families.lint, req.families.spelling, req.families.style, &language, spell.generation()).hash(&mut h);
+                if uses_outline {
+                    // A heading depends on the ones before it; a link, on the slugs of the document.
+                    (outline_key, req.outline.iter().position(|o| o.block == b.id)).hash(&mut h);
+                }
+                let key = h.finish();
+                let cached = self.0.cache.lock().expect("cache lock").get(&key).cloned();
+                let mut diags: Vec<Diag> = match cached {
+                    Some(d) => {
+                        self.0.hits.fetch_add(1, Ordering::Relaxed);
+                        (*d).clone()
+                    }
+                    None => {
+                        self.0.misses.fetch_add(1, Ordering::Relaxed);
+                        let found = convert(self.compute(b, kind, req, &language, english), &b.text);
+                        let mut cache = self.0.cache.lock().expect("cache lock");
+                        if cache.len() >= CACHE_CAP {
+                            cache.clear();
+                        }
+                        cache.insert(key, Arc::new(found.clone()));
+                        found
+                    }
+                };
+                // What depends on the disk is asked every time.
+                if req.families.lint && (b.text.contains("](") || kind == Kind::Reference) {
+                    let env = lint::FileEnv { doc: req.doc_path, root: req.root, outline: req.outline };
+                    diags.extend(convert(lint::files(b, kind, &env), &b.text));
+                }
+                diags.sort_by_key(|d| (d.from, d.to));
+                BlockDiags { id: b.id, diags }
+            })
+            .collect()
+    }
+
+    fn compute(&self, b: &BlockText, kind: Kind, req: &Request, language: &str, english: bool) -> Vec<Hit> {
+        let mut hits = Vec::new();
+        if req.families.lint {
+            hits.extend(lint::pure(b, kind, req.outline));
+        }
+        if kind.is_code() || !(req.families.spelling || req.families.style) {
+            return hits;
+        }
+        let masked = scan::prose_masked(&b.text, kind);
+        if req.families.spelling {
+            let spell = &self.0.spell;
+            hits.extend(proof::check(&masked, spell.available().then_some((spell, language))));
+        }
+        // Style hints are a Helpful-mode thing, and only for English.
+        if req.families.style && req.level == Intensity::Helpful && english {
+            hits.extend(style::check(&masked, kind.is_heading() || matches!(kind, Kind::Table | Kind::Reference)));
+        }
+        hits
+    }
+}
+
+fn outline_hash(outline: &[OutlineItem]) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for o in outline {
+        (o.level, &o.slug, &o.text).hash(&mut h);
+    }
+    h.finish()
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn suggest_check(
+    _doc_id: String,
+    blocks: Vec<BlockText>,
+    level: Intensity,
+    outline: Vec<OutlineItem>,
+    doc_path: Option<PathBuf>,
+    language: String,
+    families: Families,
+    checker: tauri::State<'_, Checker>,
+    ws: tauri::State<'_, Workspace>,
+) -> Result<Vec<BlockDiags>, String> {
+    let root = ws.root().ok();
+    let c = checker.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        c.check(&Request { blocks: &blocks, outline: &outline, level, families, doc_path: doc_path.as_deref(), root: root.as_deref(), language: &language })
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Serialize)]
+pub struct Languages {
+    pub languages: Vec<spell::Language>,
+    /// The language the setting resolves to.
+    pub current: String,
+    pub available: bool,
+}
+
+/// The languages the system can check, and the one `setting` stands for.
+#[tauri::command]
+pub async fn suggest_spell_languages(setting: String, checker: tauri::State<'_, Checker>) -> Result<Languages, String> {
+    let c = checker.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || Languages { languages: c.spell().languages(), current: c.spell().resolve(&setting), available: c.spell().available() })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Add a word to MarkFlow's own list (never the system's).
+#[tauri::command]
+pub async fn suggest_spell_add(word: String, checker: tauri::State<'_, Checker>) -> Result<(), String> {
+    let c = checker.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || c.spell().add_word(&word)).await.map_err(|e| e.to_string())?
+}
+
+/// How many blocks the cache answered and how many were checked (the tests read it).
+#[tauri::command]
+pub fn suggest_cache_stats(checker: tauri::State<'_, Checker>) -> CacheStats {
+    checker.stats()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spell::fake::Fake;
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    const ALL: Families = Families { lint: true, spelling: true, style: true };
+
+    fn b(id: u32, kind: &str, text: &str) -> BlockText {
+        BlockText { id, kind: kind.into(), text: text.into() }
+    }
+    fn o(block: u32, level: u8, text: &str) -> OutlineItem {
+        OutlineItem { block, level, slug: text.to_lowercase().replace(' ', "-"), text: text.into() }
+    }
+    fn checker(dir: Option<&Path>) -> (Checker, Arc<Fake>) {
+        let fake = Fake::new();
+        (Checker::new(SpellService::new(Arc::new(fake.clone()), dir.map(|d| d.join("spelling").join("dictionary.txt")))), fake)
+    }
+    struct Run<'a> {
+        blocks: Vec<BlockText>,
+        outline: Vec<OutlineItem>,
+        level: Intensity,
+        doc: Option<&'a Path>,
+        root: Option<&'a Path>,
+        language: &'a str,
+        families: Families,
+    }
+    fn run(blocks: Vec<BlockText>) -> Run<'static> {
+        Run { blocks, outline: Vec::new(), level: Intensity::Helpful, doc: None, root: None, language: "auto", families: ALL }
+    }
+    impl Run<'_> {
+        fn go(&self, c: &Checker) -> Vec<BlockDiags> {
+            c.check(&Request { blocks: &self.blocks, outline: &self.outline, level: self.level, families: self.families, doc_path: self.doc, root: self.root, language: self.language })
+        }
+        fn rules(&self, c: &Checker) -> Vec<Vec<String>> {
+            self.go(c).into_iter().map(|d| d.diags.into_iter().map(|d| d.rule).collect()).collect()
+        }
+    }
+    fn only_rule(c: &Checker, r: &Run, rule: &str) -> Vec<Diag> {
+        r.go(c).into_iter().flat_map(|d| d.diags).filter(|d| d.rule == rule).collect()
+    }
+
+    // ---- Headings ----
+
+    #[test]
+    fn a_jump_from_h1_to_h3_is_flagged_with_the_fix_change_to_h2() {
+        let (c, _) = checker(None);
+        let mut r = run(vec![b(0, "ATXHeading", "# One"), b(10, "ATXHeading", "### Three")]);
+        r.outline = vec![o(0, 1, "One"), o(10, 3, "Three")];
+        let found = only_rule(&c, &r, "hygiene.heading-jump");
+        assert_eq!(found.len(), 1);
+        let d = &found[0];
+        assert_eq!((d.from, d.to, d.kind), (4, 9, DiagKind::Hygiene));
+        let f = &d.fixes[0];
+        assert_eq!((f.key.as_str(), f.params["level"].as_str(), f.safe), ("suggest.fix.headingLevel", "2", false));
+        assert_eq!(f.changes, vec![Change { from: 0, to: 3, insert: "##".into() }]);
+        // One level down, or the first heading of the document, is not a jump.
+        let mut ok = run(vec![b(0, "ATXHeading", "### Start"), b(20, "ATXHeading", "#### Next")]);
+        ok.outline = vec![o(0, 3, "Start"), o(20, 4, "Next")];
+        assert!(only_rule(&c, &ok, "hygiene.heading-jump").is_empty());
+    }
+
+    #[test]
+    fn a_heading_that_repeats_an_earlier_one_is_flagged() {
+        let (c, _) = checker(None);
+        let mut r = run(vec![b(0, "ATXHeading", "## Setup"), b(30, "ATXHeading", "## setup ##")]);
+        r.outline = vec![o(0, 2, "Setup"), o(30, 2, "setup")];
+        let found = only_rule(&c, &r, "hygiene.duplicate-heading");
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].from, found[0].to), (3, 8));
+    }
+
+    // ---- Images, links, anchors ----
+
+    #[test]
+    fn an_image_without_alt_text_is_flagged_and_has_no_fix() {
+        let (c, _) = checker(None);
+        let r = run(vec![b(0, "Paragraph", "Look: ![](pic.png) and ![fine](pic.png) and ![ ](x.png)")]);
+        let found = only_rule(&c, &r, "hygiene.missing-alt");
+        assert_eq!(found.iter().map(|d| (d.from, d.to)).collect::<Vec<_>>(), vec![(6, 9), (44, 48)]);
+        assert!(found.iter().all(|d| d.fixes.is_empty()));
+    }
+
+    fn site() -> (tempfile::TempDir, PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let root = crate::workspace::confine::simplify(&root);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/main.md"), "# Main\n").unwrap();
+        std::fs::write(root.join("docs/other.md"), "# Real heading\n\n## Second\n").unwrap();
+        std::fs::write(root.join("docs/a b#c.md"), "x").unwrap();
+        std::fs::write(root.join("outside.md"), "# Outside\n").unwrap();
+        (d, root)
+    }
+
+    #[test]
+    fn a_broken_relative_link_is_flagged_and_offers_the_closest_file_name() {
+        let (_d, root) = site();
+        let (c, _) = checker(None);
+        let doc = root.join("docs/main.md");
+        let mut r = run(vec![b(0, "Paragraph", "[a](other.md) [b](othr.md) ![i](gone/pic.png)")]);
+        r.doc = Some(&doc);
+        let found = only_rule(&c, &r, "hygiene.broken-link");
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].params["target"], "othr.md");
+        let fix = &found[0].fixes[0];
+        assert_eq!((fix.key.as_str(), fix.params["name"].as_str(), fix.safe), ("suggest.fix.linkTo", "other.md", false));
+        assert_eq!(fix.changes, vec![Change { from: 18, to: 25, insert: "other.md".into() }]);
+        assert!(found[1].fixes.is_empty());
+    }
+
+    #[test]
+    fn web_links_unc_paths_and_untitled_documents_are_never_checked() {
+        let (_d, root) = site();
+        let (c, _) = checker(None);
+        let text = "[w](https://nowhere.invalid/a.md) [m](mailto:a@b.c) [u](\\\\server\\share\\a.md) [v](//server/share/a.md) [r](/rooted.md) [d](C:/nope/a.md)";
+        let doc = root.join("docs/main.md");
+        let mut r = run(vec![b(0, "Paragraph", text)]);
+        r.doc = Some(&doc);
+        assert!(only_rule(&c, &r, "hygiene.broken-link").is_empty());
+        // No document path: nothing relative to resolve.
+        let r = run(vec![b(0, "Paragraph", "[a](missing.md)")]);
+        assert!(only_rule(&c, &r, "hygiene.broken-link").is_empty());
+    }
+
+    #[test]
+    fn a_percent_encoded_destination_is_decoded_before_the_check() {
+        let (_d, root) = site();
+        let (c, _) = checker(None);
+        let doc = root.join("docs/main.md");
+        let mut r = run(vec![b(0, "Paragraph", "[ok](a%20b%23c.md) [wrapped](<a b%23c.md>) [no](a%20b%23d.md)")]);
+        r.doc = Some(&doc);
+        let found = only_rule(&c, &r, "hygiene.broken-link");
+        assert_eq!(found.iter().map(|d| d.params["target"].as_str()).collect::<Vec<_>>(), ["a b#d.md"]);
+    }
+
+    #[test]
+    fn a_same_document_anchor_is_checked_against_the_outline() {
+        let (c, _) = checker(None);
+        let mut r = run(vec![b(5, "Paragraph", "[a](#intro) [b](#Intro) [c](#nope) [d](#top)")]);
+        r.outline = vec![o(0, 1, "Intro")];
+        let found = only_rule(&c, &r, "hygiene.broken-anchor");
+        assert_eq!(found.iter().map(|d| d.params["anchor"].as_str()).collect::<Vec<_>>(), ["nope"]);
+    }
+
+    #[test]
+    fn an_anchor_in_another_file_is_read_only_inside_the_folder_or_the_document_subtree() {
+        let (_d, root) = site();
+        let (c, _) = checker(None);
+        let doc = root.join("docs/main.md");
+        let mut r = run(vec![b(0, "Paragraph", "[a](other.md#real-heading) [b](other.md#nope) [c](../outside.md#nope) [d](other.md)")]);
+        r.doc = Some(&doc);
+        // The opened folder is the document's own: `../outside.md` is above it, so only the file part is checked.
+        let docs = root.join("docs");
+        r.root = Some(&docs);
+        let found = only_rule(&c, &r, "hygiene.broken-anchor");
+        assert_eq!(found.iter().map(|d| d.params["anchor"].as_str()).collect::<Vec<_>>(), ["nope"]);
+        assert_eq!((found[0].from, found[0].to), (39, 44));
+        assert!(only_rule(&c, &r, "hygiene.broken-link").is_empty());
+        // With the whole tree opened, the file above is read as well.
+        r.root = Some(&root);
+        assert_eq!(only_rule(&c, &r, "hygiene.broken-anchor").len(), 2);
+        // A missing file is still a broken link, wherever it is.
+        r.blocks = vec![b(0, "Paragraph", "[x](../nowhere.md#a)")];
+        assert_eq!(only_rule(&c, &r, "hygiene.broken-link").len(), 1);
+    }
+
+    // ---- Fences, URLs, lists ----
+
+    #[test]
+    fn an_unclosed_fence_is_flagged_and_a_closed_one_is_not() {
+        let (c, _) = checker(None);
+        let r = run(vec![b(0, "FencedCode", "```js\nlet a = 1;"), b(20, "FencedCode", "~~~\nx\n~~~"), b(40, "FencedCode", "````\nx\n```")]);
+        let rules = r.rules(&c);
+        assert_eq!(rules[0], ["hygiene.unclosed-fence"]);
+        assert!(rules[1].is_empty());
+        assert_eq!(rules[2], ["hygiene.unclosed-fence"]);
+        let d = &r.go(&c)[0].diags[0];
+        assert_eq!((d.from, d.to), (0, 5));
+        assert_eq!(d.fixes[0].changes, vec![Change { from: 16, to: 16, insert: "\n```".into() }]);
+    }
+
+    #[test]
+    fn a_bare_url_is_flagged_without_its_trailing_punctuation_and_wrapped_ones_are_not() {
+        let (c, _) = checker(None);
+        let text = "See https://example.com/a(b), and <https://ok.dev/x> or [t](https://ok.dev/y) or `https://code.dev/z`. Also www.example.org.";
+        let r = run(vec![b(0, "Paragraph", text)]);
+        let found = only_rule(&c, &r, "hygiene.bare-url");
+        let seen: Vec<&str> = found.iter().map(|d| &text[d.from as usize..d.to as usize]).collect();
+        assert_eq!(seen, ["https://example.com/a(b)", "www.example.org"]);
+        assert!(!found[0].fixes[0].safe);
+        assert_eq!(found[0].fixes[0].changes.len(), 2);
+    }
+
+    #[test]
+    fn mixed_list_markers_are_a_hint_with_no_fix_and_nesting_is_not_mixing() {
+        let (c, _) = checker(None);
+        let r = run(vec![b(0, "List", "- a\n* b\n- c"), b(20, "List", "- a\n  * b\n- c\n\n- ---")]);
+        let found = r.go(&c);
+        assert_eq!(found[0].diags.len(), 1);
+        let d = &found[0].diags[0];
+        assert_eq!((d.rule.as_str(), d.from, d.to, d.fixes.len()), ("hygiene.mixed-list-markers", 4, 5, 0));
+        assert!(found[1].diags.is_empty());
+    }
+
+    // ---- Spelling ----
+
+    #[test]
+    fn a_repeated_word_is_flagged_with_a_fix_at_quiet_too() {
+        let (c, _) = checker(None);
+        let mut r = run(vec![b(0, "Paragraph", "This is the the end. We had had enough.")]);
+        r.level = Intensity::Quiet;
+        let found = only_rule(&c, &r, "spelling.repeated-word");
+        assert_eq!(found.len(), 1);
+        let d = &found[0];
+        assert_eq!((d.from, d.to, d.kind), (12, 15, DiagKind::Spelling));
+        assert_eq!((d.fixes[0].safe, d.fixes[0].changes.clone()), (false, vec![Change { from: 11, to: 15, insert: String::new() }]));
+    }
+
+    #[test]
+    fn a_misspelling_is_flagged_with_the_top_suggestions_as_unsafe_fixes() {
+        let (c, _) = checker(None);
+        let r = run(vec![b(0, "Paragraph", "Fix teh word.")]);
+        let found = only_rule(&c, &r, "spelling.misspelled");
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].from, found[0].to, found[0].params["word"].as_str()), (4, 7, "teh"));
+        let labels: Vec<_> = found[0].fixes.iter().map(|f| (f.params["word"].as_str(), f.safe)).collect();
+        assert_eq!(labels, [("the", false), ("tech", false)]);
+        assert_eq!(found[0].fixes[0].changes, vec![Change { from: 4, to: 7, insert: "the".into() }]);
+    }
+
+    #[test]
+    fn code_is_never_flagged() {
+        let (c, _) = checker(None);
+        let r = run(vec![
+            b(0, "Paragraph", "Use `teh the the` and ``teh ` teh`` here."),
+            b(50, "FencedCode", "```\nteh teh\n```"),
+            b(70, "CodeBlock", "    teh teh"),
+            b(90, "List", "- item\n  ```\n  teh teh\n  ```\n- more"),
+            b(120, "HTMLBlock", "<div class=\"teh\">teh teh</div>"),
+        ]);
+        assert!(r.rules(&c).iter().all(|d| d.is_empty()), "{:?}", r.rules(&c));
+    }
+
+    #[test]
+    fn urls_emails_html_math_link_addresses_digits_and_short_capitals_are_skipped() {
+        let (c, _) = checker(None);
+        let text = "Visit https://teh.example.com/teh or mail teh@teh.org, <span class=\"teh\">x</span> $teh$ and $$ teh teh $$ [word](teh.md \"teh\") ![word](teh.png) teh2 NASA ABCDE :tehsmile: &teh; [word][teh]";
+        let r = run(vec![b(0, "Paragraph", text)]);
+        let all = r.go(&c);
+        let seen: Vec<_> = all[0].diags.iter().filter(|d| d.rule.starts_with("spelling")).map(|d| &text[d.from as usize..d.to as usize]).collect();
+        assert!(seen.is_empty(), "{seen:?}");
+        // The same words in plain prose are flagged.
+        let plain = run(vec![b(0, "Paragraph", "Plain teh and ABCDEF here.")]);
+        assert_eq!(only_rule(&c, &plain, "spelling.misspelled").len(), 2);
+    }
+
+    #[test]
+    fn offsets_count_utf16_units_so_an_emoji_before_a_misspelling_shifts_it_by_two() {
+        let (c, _) = checker(None);
+        let r = run(vec![b(0, "Paragraph", "\u{1F600}\u{1F600} café teh end")]);
+        let d = &only_rule(&c, &r, "spelling.misspelled")[0];
+        // Two emoji are 4 units, then " café " is 6 more.
+        assert_eq!((d.from, d.to), (10, 13));
+        assert_eq!(d.fixes[0].changes[0].from, 10);
+    }
+
+    #[test]
+    fn a_word_added_to_the_dictionary_stays_quiet_even_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let (c, _) = checker(Some(dir.path()));
+        let r = run(vec![b(0, "Paragraph", "Meet Flurbo today.")]);
+        assert_eq!(only_rule(&c, &r, "spelling.misspelled").len(), 1);
+        c.spell().add_word("flurbo").unwrap();
+        assert!(only_rule(&c, &r, "spelling.misspelled").is_empty());
+        let (fresh, _) = checker(Some(dir.path()));
+        assert!(only_rule(&fresh, &r, "spelling.misspelled").is_empty());
+    }
+
+    // ---- Style ----
+
+    #[test]
+    fn style_hints_come_at_helpful_only_and_in_english_only() {
+        let (c, _) = checker(None);
+        let long = vec!["word"; 40].join(" ");
+        let text = format!("{long}. It is really fine. The word was written by hand.");
+        let mut r = run(vec![b(0, "Paragraph", &text)]);
+        let at = |c: &Checker, r: &Run| -> Vec<String> { r.rules(c).remove(0).into_iter().filter(|x| x.starts_with("style.")).collect() };
+        r.level = Intensity::Quiet;
+        assert!(at(&c, &r).is_empty());
+        r.level = Intensity::Helpful;
+        let found = at(&c, &r);
+        assert!(found.contains(&"style.long-sentence".to_string()) && found.contains(&"style.filler".to_string()) && found.contains(&"style.passive".to_string()), "{found:?}");
+        // Not English: the checker has de-DE; no style hints (a misspelling is still reported).
+        r.language = "de-DE";
+        assert!(at(&c, &r).is_empty());
+        r.language = "auto";
+        r.families = Families { lint: true, spelling: true, style: false };
+        assert!(at(&c, &r).is_empty());
+    }
+
+    // ---- Cache ----
+
+    #[test]
+    fn unchanged_blocks_are_not_checked_again() {
+        let (c, fake) = checker(None);
+        let mut r = run(vec![b(0, "Paragraph", "Fix teh word."), b(30, "Paragraph", "Another paragraph here.")]);
+        let first = r.go(&c);
+        assert_eq!(c.stats(), CacheStats { hits: 0, misses: 2 });
+        let asked = fake.asked.load(Ordering::Relaxed);
+        assert!(asked > 0);
+        // The same blocks again, in another position: answered from the cache, the checker asked nothing.
+        r.blocks[0].id = 100;
+        r.blocks[1].id = 130;
+        let again = r.go(&c);
+        assert_eq!(c.stats(), CacheStats { hits: 2, misses: 2 });
+        assert_eq!(fake.asked.load(Ordering::Relaxed), asked);
+        assert_eq!(first[0].diags, again[0].diags);
+        assert_eq!(again[0].id, 100);
+        // A changed block, another level or another language is a new question.
+        r.blocks[0].text.push_str(" Teh.");
+        r.go(&c);
+        assert_eq!(c.stats().misses, 3);
+        r.level = Intensity::Quiet;
+        r.go(&c);
+        assert_eq!(c.stats().misses, 5);
+        // A word added to the dictionary changes the answer, so the cache does not serve the old one.
+        c.spell().add_word("another").unwrap();
+        r.go(&c);
+        assert_eq!(c.stats().misses, 7);
+    }
+
+    #[test]
+    fn a_heading_block_is_rechecked_when_the_outline_changes() {
+        let (c, _) = checker(None);
+        let mut r = run(vec![b(0, "ATXHeading", "### Three")]);
+        r.outline = vec![o(0, 3, "Three")];
+        assert!(only_rule(&c, &r, "hygiene.heading-jump").is_empty());
+        r.outline = vec![o(100, 1, "One"), o(0, 3, "Three")];
+        assert_eq!(only_rule(&c, &r, "hygiene.heading-jump").len(), 1);
+    }
+
+    #[test]
+    fn a_link_is_looked_at_again_on_every_request_because_the_disk_can_change() {
+        let (_d, root) = site();
+        let (c, _) = checker(None);
+        let doc = root.join("docs/main.md");
+        let mut r = run(vec![b(0, "Paragraph", "[a](later.md)")]);
+        r.doc = Some(&doc);
+        assert_eq!(only_rule(&c, &r, "hygiene.broken-link").len(), 1);
+        std::fs::write(root.join("docs/later.md"), "x").unwrap();
+        assert!(only_rule(&c, &r, "hygiene.broken-link").is_empty());
+    }
+
+    #[test]
+    fn off_checks_nothing() {
+        let (c, _) = checker(None);
+        let mut r = run(vec![b(0, "Paragraph", "teh the the ![](x.png)")]);
+        r.level = Intensity::Off;
+        assert!(r.go(&c)[0].diags.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_checker_flags_teh() {
+        let c = Checker::new(SpellService::new(spell::platform_backend(), None));
+        if !c.spell().available() {
+            eprintln!("SKIPPED: ISpellCheckerFactory is not available on this machine");
+            return;
+        }
+        let r = run(vec![b(0, "Paragraph", "Please fix teh typo here.")]);
+        let found = only_rule(&c, &r, "spelling.misspelled");
+        assert_eq!(found.len(), 1, "{:?}", c.spell().languages());
+        assert_eq!((found[0].from, found[0].to), (11, 14));
+        assert!(found[0].fixes.iter().any(|f| f.params["word"] == "the"));
+    }
+}

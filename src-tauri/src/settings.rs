@@ -111,6 +111,48 @@ pub struct SuggestionSettings {
     pub disabled_rules: Vec<String>,
     /// Which kinds of suggestion are on (the intensity decides which of them may run at all).
     pub kinds: SuggestionKinds,
+    /// The language spelling is checked in: a BCP 47 tag such as `en-US`, or `auto` (the language of the user's
+    /// account when the system can check it, else en-US).
+    pub spelling_language: SpellingLanguage,
+}
+
+/// `auto` or a language tag (`en`, `en-US`, `zh-Hans-CN`): letters and digits in dash-separated parts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct SpellingLanguage(String);
+
+impl SpellingLanguage {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Default for SpellingLanguage {
+    fn default() -> Self {
+        SpellingLanguage("auto".into())
+    }
+}
+
+impl TryFrom<String> for SpellingLanguage {
+    type Error = String;
+    fn try_from(s: String) -> Result<Self, String> {
+        let ok = s == "auto" || {
+            let mut parts = s.split('-');
+            let first = parts.next().unwrap_or("");
+            s.len() <= 35 && (2..=3).contains(&first.len()) && first.bytes().all(|b| b.is_ascii_alphabetic()) && parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+        };
+        if ok {
+            Ok(SpellingLanguage(s))
+        } else {
+            Err(format!("`{s}` is not a language tag such as en-US (or auto)"))
+        }
+    }
+}
+
+impl From<SpellingLanguage> for String {
+    fn from(l: SpellingLanguage) -> String {
+        l.0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -209,7 +251,7 @@ impl Default for PreviewSettings {
 }
 impl Default for SuggestionSettings {
     fn default() -> Self {
-        Self { intensity: Intensity::Quiet, spelling: true, disabled_rules: Vec::new(), kinds: SuggestionKinds::default() }
+        Self { intensity: Intensity::Quiet, spelling: true, disabled_rules: Vec::new(), kinds: SuggestionKinds::default(), spelling_language: SpellingLanguage::default() }
     }
 }
 impl Default for SuggestionKinds {
@@ -577,6 +619,23 @@ mod tests {
         assert!(set(d.path(), json!({"suggestions":{"kinds":{"ai":"no"}}})).is_err());
         let s = set(d.path(), json!({"ui":{"sidebar":{"open":true,"panel":"review"}}})).unwrap();
         assert_eq!(s.ui.sidebar.panel, SidebarPanel::Review);
+    }
+
+    #[test]
+    fn the_spelling_language_is_auto_or_a_language_tag() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(load(d.path()).unwrap().suggestions.spelling_language.as_str(), "auto");
+        for ok in ["en-US", "de", "fr-CA", "zh-Hans-CN", "auto", "es-419"] {
+            let s = set(d.path(), json!({"suggestions":{"spellingLanguage":ok}})).unwrap();
+            assert_eq!(s.suggestions.spelling_language.as_str(), ok);
+        }
+        assert_eq!(read(d.path())["suggestions"]["spellingLanguage"], "es-419");
+        for bad in ["", "english", "en_US", "e", "en-", "-US", "123", "en-US-toolongpart", "en US", "Auto"] {
+            assert!(set(d.path(), json!({"suggestions":{"spellingLanguage":bad}})).is_err(), "{bad:?} was accepted");
+        }
+        assert!(set(d.path(), json!({"suggestions":{"spellingLanguage":5}})).is_err());
+        // Nothing invalid was written.
+        assert_eq!(read(d.path())["suggestions"]["spellingLanguage"], "es-419");
     }
 
     #[test]

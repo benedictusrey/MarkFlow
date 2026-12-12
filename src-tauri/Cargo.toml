@@ -39,7 +39,16 @@ regex = "1.13.2"
 trash = "5.2.3"
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation", "Win32_System_Registry"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = { version = "0.3", features = ["NSSpellChecker"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+spellbook = "0.3"
 
 [profile.release]
 codegen-units = 1

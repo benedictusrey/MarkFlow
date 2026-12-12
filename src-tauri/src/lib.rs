@@ -55,6 +55,7 @@ pub fn run() {
             ));
             app.manage(doc::history::History::new(data.join("history")));
             app.manage(suggest::ignores::IgnoreStore::new(suggest::ignores::folder_in(&data)));
+            app.manage(suggest::Checker::new(suggest::spell::SpellService::new(suggest::spell::platform_backend(), Some(data.join("spelling").join("dictionary.txt")))));
             let recovery = doc::recovery::Recovery::new(data.join("recovery"), doc::recovery::IDLE_WRITE);
             app.manage(recovery.clone());
             #[cfg(windows)]
@@ -83,6 +84,10 @@ pub fn run() {
             settings::settings_issues,
             suggest::ignores::suggest_ignores_get,
             suggest::ignores::suggest_ignores_set,
+            suggest::suggest_check,
+            suggest::suggest_spell_languages,
+            suggest::suggest_spell_add,
+            suggest::suggest_cache_stats,
             backstage::doc_info,
             backstage::templates_list,
             backstage::templates_open_folder,
