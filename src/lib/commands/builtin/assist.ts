@@ -4,12 +4,13 @@ import { t } from '../../i18n/t';
 import { documents } from '../../state/documents.svelte';
 import { ui } from '../../state/ui.svelte';
 import { editorShown } from '../../editor/active';
+import { backstage, openBackstage } from '../../shell/backstage/backstageState.svelte';
 import type { Command } from '../registry';
 import { later, registerAll } from './util';
 
 /** The setup card: calm, with one way forward (Preferences). */
 export function showSetupCard(): void {
-  documents.bar = { tone: 'info', message: t('assist.setup'), action: { label: t('assist.openSettings'), command: 'backstage.preferences' } };
+  documents.bar = { tone: 'info', message: t('assist.setup'), action: { label: t('assist.openSettings'), command: 'assist.manageProviders' } };
 }
 
 const action = (id: string, icon: string): Command => ({ id, title: t(id), icon, enabled: editorShown, run: showSetupCard });
@@ -35,7 +36,15 @@ export function assistCommands(): Command[] {
     ...LANGUAGES.map(([code, name]) => ({ id: `assist.translate${code}`, title: t('assist.translateTo', { language: name }), icon: 'languages', enabled: editorShown, run: showSetupCard })),
     action('assist.ask', 'message-circle-question'),
     later('assist.profile', t('assist.profile'), 'user-round'),
-    later('assist.manageProviders', t('assist.manageProviders'), 'settings'),
+    {
+      id: 'assist.manageProviders',
+      title: t('assist.manageProviders'),
+      icon: 'settings',
+      run: () => {
+        backstage.section = 'ai';
+        openBackstage('preferences');
+      },
+    },
     {
       id: 'assist.privacy',
       title: t('assist.privacy'),

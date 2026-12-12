@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { setKeyOverrides } from '../commands/keymap';
+import type { Profile } from '../ai/api';
 
 export type RibbonMode = 'classic' | 'simplified' | 'autoHide';
 export type PreviewFont = 'sans' | 'serif';
@@ -39,6 +40,8 @@ export interface Settings {
   appearance: { /** Mica backdrop behind the title bar on Windows 11. */ mica: boolean; /** Show the Snap Layouts flyout when resting on the maximise button. */ snapHover: boolean };
   /** Shortcuts the user changed: command id to its chords; an empty list means no shortcut. */
   keys: { overrides: Record<string, string[]> };
+  /** AI providers. Keys are never here (they are in the system keychain); the profiles are written through the `ai_*` commands. */
+  ai: { quickProfile: string | null; qualityProfile: string | null; profiles: Profile[] };
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -53,6 +56,7 @@ export function defaultSettings(): Settings {
     preview: { font: 'sans', remoteImages: true },
     appearance: { mica: true, snapHover: true },
     keys: { overrides: {} },
+    ai: { quickProfile: null, qualityProfile: null, profiles: [] },
   };
 }
 

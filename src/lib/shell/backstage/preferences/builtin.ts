@@ -1,7 +1,7 @@
-// The sections MarkFlow itself puts on the Preferences page. AI providers belong to a later task and register
-// themselves between Suggestions and Appearance (order 50).
+// The sections MarkFlow itself puts on the Preferences page. AI providers sit between Suggestions and Appearance (order 50).
 import { t } from '../../../i18n/t';
 import AdvancedSection from './AdvancedSection.svelte';
+import AiSection from './AiSection.svelte';
 import AppearanceSection from './AppearanceSection.svelte';
 import EditorSection from './EditorSection.svelte';
 import FilesSection from './FilesSection.svelte';
@@ -17,6 +17,7 @@ export function registerBuiltinSections(): () => void {
     registerPreferencesSection({ id: 'editor', title: t('prefs.editor'), order: 20, component: EditorSection }),
     registerPreferencesSection({ id: 'preview', title: t('prefs.preview'), order: 30, component: PreviewSection }),
     registerPreferencesSection({ id: 'suggestions', title: t('prefs.suggestions'), order: 40, component: SuggestionsSection }),
+    registerPreferencesSection({ id: 'ai', title: t('prefs.ai'), order: 50, component: AiSection }),
     registerPreferencesSection({ id: 'appearance', title: t('prefs.appearance'), order: 60, component: AppearanceSection }),
     registerPreferencesSection({ id: 'files', title: t('prefs.files'), order: 70, component: FilesSection }),
     registerPreferencesSection({ id: 'keyboard', title: t('prefs.keyboard'), order: 80, component: KeyboardSection }),

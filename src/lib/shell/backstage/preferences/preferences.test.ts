@@ -37,11 +37,11 @@ describe('Preferences page', () => {
   it('lists the sections in order, including ones other tasks register, and shows the one picked', async () => {
     mockBackend();
     const Later = (() => {}) as never;
-    offs.push(registerPreferencesSection({ id: 'ai', title: 'AI providers', order: 50, component: Later }));
+    offs.push(registerPreferencesSection({ id: 'later', title: 'Later task', order: 95, component: Later }));
     render(PreferencesPage);
     await settle();
     const names = within(screen.getByRole('list', { name: 'Preferences sections' })).getAllByRole('button').map((b) => b.textContent);
-    expect(names).toEqual(['General', 'Editor', 'Preview', 'Suggestions', 'AI providers', 'Appearance', 'Files and saving', 'Keyboard shortcuts', 'Advanced']);
+    expect(names).toEqual(['General', 'Editor', 'Preview', 'Suggestions', 'AI providers', 'Appearance', 'Files and saving', 'Keyboard shortcuts', 'Advanced', 'Later task']);
     expect(screen.getByRole('heading', { level: 3, name: 'General' })).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Editor' }));
     expect(screen.getByRole('heading', { level: 3, name: 'Editor' })).toBeTruthy();

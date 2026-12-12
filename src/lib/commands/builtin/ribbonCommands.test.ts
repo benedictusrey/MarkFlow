@@ -10,6 +10,7 @@ vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
 import { setActiveEditor } from '../../editor/active';
 import { createEditor, type EditorHandle } from '../../editor/createEditor';
 import { refreshContext } from '../../editor/context';
+import { backstage } from '../../shell/backstage/backstageState.svelte';
 import { documents } from '../../state/documents.svelte';
 import { defaultSettings, settings, type Settings } from '../../state/settings.svelte';
 import { ui } from '../../state/ui.svelte';
@@ -206,9 +207,17 @@ describe('Assist', () => {
       expect(get(id), id).toBeDefined();
       await execute(id);
       expect((documents.bar as unknown as { message?: string } | null)?.message, id).toBe('Set up an AI provider to use Assist.');
-      expect((documents.bar as unknown as { action?: unknown } | null)?.action).toEqual({ label: 'Open settings', command: 'backstage.preferences' });
+      expect((documents.bar as unknown as { action?: unknown } | null)?.action).toEqual({ label: 'Open settings', command: 'assist.manageProviders' });
     }
     expect(ed!.getText()).toBe('some text');
+  });
+  it('Manage providers (the setup card too) opens Preferences on the AI providers page', async () => {
+    backstage.section = 'general';
+    expect(enabled('assist.manageProviders')).toBe(true);
+    await execute('assist.manageProviders');
+    expect(backstage.open).toBe(true);
+    expect([backstage.page, backstage.section]).toEqual(['preferences', 'ai']);
+    backstage.open = false;
   });
   it('Privacy explains what gets sent, in a dialog', async () => {
     await execute('assist.privacy');

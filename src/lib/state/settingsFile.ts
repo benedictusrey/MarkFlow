@@ -45,13 +45,28 @@ export async function initSettingsFile(): Promise<void> {
   }
 }
 
+const PROFILE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The `ai` section: assignments are a profile id or null, and the profiles are a list. Rust checks the same on load. */
+function validateAi(ai: unknown): string | null {
+  if (ai === undefined || ai === null) return null;
+  if (typeof ai !== 'object' || Array.isArray(ai)) return t('prefs.aiInvalid');
+  const a = ai as Record<string, unknown>;
+  for (const key of ['quickProfile', 'qualityProfile']) {
+    const v = a[key];
+    if (v !== undefined && v !== null && !(typeof v === 'string' && PROFILE_ID.test(v))) return t('prefs.aiProfileId', { key: `ai.${key}` });
+  }
+  if (a.profiles !== undefined && !Array.isArray(a.profiles)) return t('prefs.aiProfilesList');
+  return null;
+}
+
 /** Refuses a write of settings.json that is not a JSON object: writing it would make the backend set the file aside. */
 export function validateSettingsWrite(path: string, text: string): string | null {
   if (!isSettingsFile(path)) return null;
   try {
     const value: unknown = JSON.parse(text);
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return t('prefs.saveNotObject');
-    return null;
+    return validateAi((value as Record<string, unknown>).ai);
   } catch (e) {
     return t('prefs.saveInvalidJson', { reason: e instanceof Error ? e.message : String(e) });
   }
