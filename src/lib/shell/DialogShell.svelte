@@ -1,7 +1,9 @@
 <script lang="ts">
   // Modal frame: role=dialog, focus trapped, focus restored on close. Esc cancels, Enter confirms.
   import { onMount, type Snippet } from 'svelte';
+  import { activeEditor } from '../editor/active';
   import { enterModal } from '../state/modal';
+  import { takeDialogOpener } from '../state/ui.svelte';
 
   interface Props {
     title: string;
@@ -22,7 +24,11 @@
   const focusDefault = () => (box.querySelector<HTMLElement>('[data-default]') ?? focusables()[0])?.focus();
 
   onMount(() => {
-    const before = document.activeElement as HTMLElement | null;
+    // A lazy dialog mounts after the page went inert, so what had the focus is then the body: `openDialog` noted it.
+    const active = document.activeElement as HTMLElement | null;
+    const asked = takeDialogOpener();
+    const usable = (el: HTMLElement | null) => !!el && el !== document.body && el.isConnected && !el.closest('[inert]');
+    const before = usable(active) ? active : asked;
     const leave = enterModal();
     focusDefault();
 
@@ -66,8 +72,13 @@
       window.removeEventListener('keydown', onkey, true);
       document.removeEventListener('focusout', onfocusout);
       leave();
-      // The page behind may still be inert for this tick.
-      queueMicrotask(() => before?.focus());
+      // The page behind may still be inert for this tick. Where the opener is gone or cannot take the focus, the editor does.
+      queueMicrotask(() => {
+        if (usable(before)) before!.focus();
+        if (!usable(before) || document.activeElement !== before) {
+          if (document.activeElement === document.body || !document.activeElement) activeEditor()?.focus();
+        }
+      });
     };
   });
 

@@ -3,8 +3,7 @@ import { closeBackstage } from '../../shell/backstage/backstageState.svelte';
 import { toggleRibbonCollapse } from '../../shell/ribbon/mode';
 import { toggleFullscreen } from '../../ipc/api';
 import { settings, update } from '../../state/settings.svelte';
-import { openPopup, toggleMode, ui } from '../../state/ui.svelte';
-import { rememberOpener } from '../../theme/studioOpener';
+import { openDialog, openPopup, toggleMode, ui } from '../../state/ui.svelte';
 import { register, type Command } from '../registry';
 
 export const ZOOM_MIN = 10;
@@ -109,9 +108,8 @@ export function viewCommands(): Command[] {
       icon: 'paintbrush',
       // From Preferences the File backstage is up: it goes first, so the Studio is not behind it.
       run: () => {
-        rememberOpener();
+        openDialog('themeStudio');
         closeBackstage();
-        ui.dialog = 'themeStudio';
       },
     },
     {

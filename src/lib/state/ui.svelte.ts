@@ -63,6 +63,23 @@ export const ui = $state({
   codeWrap: true,
 });
 
+/** What had the focus when a dialog was asked for. The page goes inert at once and drops the focus, and a lazy dialog mounts after that. */
+let dialogOpener: HTMLElement | null = null;
+
+/** Open a dialog, noting the element that had the focus so the dialog can give it back when it closes. */
+export function openDialog(kind: DialogKind): void {
+  const at = document.activeElement;
+  dialogOpener = at instanceof HTMLElement && at !== document.body && !at.closest('[inert]') ? at : null;
+  ui.dialog = kind;
+}
+
+/** The element noted by `openDialog`, once. */
+export function takeDialogOpener(): HTMLElement | null {
+  const el = dialogOpener;
+  dialogOpener = null;
+  return el;
+}
+
 export function openPopup(kind: PopupKind, opts: { forFence?: boolean } = {}): void {
   ui.popup = { kind, ...opts };
 }

@@ -1,5 +1,5 @@
 import { t } from '../../i18n/t';
-import { ui, type DialogKind } from '../../state/ui.svelte';
+import { openDialog, type DialogKind } from '../../state/ui.svelte';
 import type { Command } from '../registry';
 import { later, registerAll } from './util';
 
@@ -8,7 +8,7 @@ const dialog = (id: string, icon: string, kind: DialogKind): Command => ({
   title: t(id),
   icon,
   run: () => {
-    ui.dialog = kind;
+    openDialog(kind);
   },
 });
 

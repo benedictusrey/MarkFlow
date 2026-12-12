@@ -7,7 +7,7 @@ import { editorEditable, editorShown } from '../../editor/active';
 import { t } from '../../i18n/t';
 import { backstage, openBackstage } from '../../shell/backstage/backstageState.svelte';
 import { showPanel } from '../../state/sidebar.svelte';
-import { ui } from '../../state/ui.svelte';
+import { openDialog, ui } from '../../state/ui.svelte';
 import type { Command } from '../registry';
 import { later, registerAll } from './util';
 
@@ -76,7 +76,7 @@ export function assistCommands(): Command[] {
       title: t('assist.privacy'),
       icon: 'shield-check',
       run: () => {
-        ui.dialog = 'privacy';
+        openDialog('privacy');
       },
     },
     {
