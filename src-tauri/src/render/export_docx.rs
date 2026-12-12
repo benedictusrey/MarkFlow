@@ -175,53 +175,79 @@ impl Ctx {
     /// Blocks under `node`. `indent` is the list depth's indentation; `quote` puts paragraphs in the Quote style.
     fn blocks<'a>(&mut self, node: &'a AstNode<'a>, indent: i32, quote: bool) {
         for child in node.children() {
-            let value = child.data.borrow().value.clone();
-            match value {
-                NodeValue::Heading(h) => {
-                    let p = self.paragraph(child, Paragraph::new().style(&format!("Heading{}", h.level.clamp(1, 6))));
-                    self.out.push(Block::P(p));
+            self.block(child, indent, quote);
+        }
+    }
+
+    /// One block, wherever it is (the document, a quote, a list item). Nothing is dropped: a block without a richer
+    /// mapping becomes a paragraph of its text.
+    fn block<'a>(&mut self, child: &'a AstNode<'a>, indent: i32, quote: bool) {
+        let value = child.data.borrow().value.clone();
+        match value {
+            NodeValue::Heading(h) => {
+                let p = self.paragraph(child, with_indent(Paragraph::new().style(&format!("Heading{}", h.level.clamp(1, 6))), indent));
+                self.out.push(Block::P(p));
+            }
+            NodeValue::Paragraph => {
+                let base = if quote { Paragraph::new().style("Quote") } else { Paragraph::new() };
+                let p = self.paragraph(child, with_indent(base, indent));
+                self.out.push(Block::P(p));
+            }
+            NodeValue::CodeBlock(c) => {
+                // Mermaid and math fences are their source text, in the code style.
+                let p = self.code(&c.literal, indent);
+                self.out.push(Block::P(p));
+            }
+            NodeValue::Math(m) => {
+                let p = self.code(&m.literal, indent);
+                self.out.push(Block::P(p));
+            }
+            NodeValue::BlockQuote | NodeValue::MultilineBlockQuote(_) => self.blocks(child, indent + LEVEL_INDENT, true),
+            NodeValue::Alert(a) => {
+                let title = a.title.clone().unwrap_or_else(|| a.alert_type.default_title());
+                let p = with_indent(Paragraph::new().style("Quote"), indent + LEVEL_INDENT).add_run(Run::new().add_text(title).bold());
+                self.out.push(Block::P(p));
+                self.blocks(child, indent + LEVEL_INDENT, true);
+            }
+            NodeValue::List(l) => self.list(child, l.list_type, l.start, 0, indent),
+            NodeValue::Table(t) => {
+                let table = self.table(child, &t.alignments);
+                self.out.push(Block::T(table));
+            }
+            NodeValue::ThematicBreak => self.out.push(Block::P(with_indent(Paragraph::new().style("Rule"), indent))),
+            NodeValue::FootnoteDefinition(f) => {
+                let start = self.out.len();
+                self.blocks(child, indent, quote);
+                if let Some(Block::P(p)) = self.out.get_mut(start) {
+                    let first = std::mem::take(p);
+                    let mut label = Paragraph::new().add_run(Run::new().add_text(format!("[{}] ", f.name)));
+                    label.property = first.property.clone();
+                    label.children.extend(first.children);
+                    *p = label;
                 }
-                NodeValue::Paragraph => {
-                    let base = if quote { Paragraph::new().style("Quote") } else { Paragraph::new() };
-                    let p = self.paragraph(child, with_indent(base, indent));
-                    self.out.push(Block::P(p));
+            }
+            // Raw HTML is not carried into Word as markup: its words are (never a script's or a style sheet's).
+            NodeValue::HtmlBlock(h) => {
+                let text = html_text(&h.literal);
+                if !text.is_empty() {
+                    self.out.push(Block::P(with_indent(Paragraph::new(), indent).add_run(Run::new().add_text(text))));
                 }
-                NodeValue::CodeBlock(c) => {
-                    // Mermaid and math fences are their source text, in the code style.
-                    let p = self.code(&c.literal, indent);
-                    self.out.push(Block::P(p));
-                }
-                NodeValue::Math(m) => {
-                    let p = self.code(&m.literal, indent);
-                    self.out.push(Block::P(p));
-                }
-                NodeValue::BlockQuote | NodeValue::MultilineBlockQuote(_) => self.blocks(child, indent + LEVEL_INDENT, true),
-                NodeValue::Alert(a) => {
-                    let title = a.title.clone().unwrap_or_else(|| a.alert_type.default_title());
-                    let p = with_indent(Paragraph::new().style("Quote"), indent + LEVEL_INDENT).add_run(Run::new().add_text(title).bold());
-                    self.out.push(Block::P(p));
-                    self.blocks(child, indent + LEVEL_INDENT, true);
-                }
-                NodeValue::List(l) => self.list(child, l.list_type, l.start, 0, indent),
-                NodeValue::Table(t) => {
-                    let table = self.table(child, &t.alignments);
-                    self.out.push(Block::T(table));
-                }
-                NodeValue::ThematicBreak => self.out.push(Block::P(Paragraph::new().style("Rule"))),
-                NodeValue::FootnoteDefinition(f) => {
-                    let start = self.out.len();
+            }
+            // Front matter was cut off before parsing.
+            NodeValue::FrontMatter(_) => {}
+            _ => {
+                if child.children().any(|c| c.data.borrow().value.block()) {
                     self.blocks(child, indent, quote);
-                    if let Some(Block::P(p)) = self.out.get_mut(start) {
-                        let first = std::mem::take(p);
-                        let mut label = Paragraph::new().add_run(Run::new().add_text(format!("[{}] ", f.name)));
-                        label.property = first.property.clone();
-                        label.children.extend(first.children);
-                        *p = label;
+                } else if child.data.borrow().value.contains_inlines() {
+                    let p = self.paragraph(child, with_indent(Paragraph::new(), indent));
+                    self.out.push(Block::P(p));
+                } else {
+                    let mut text = String::new();
+                    super::markdown::plain_text_of(child, &mut text);
+                    if !text.trim().is_empty() {
+                        self.out.push(Block::P(with_indent(Paragraph::new(), indent).add_run(Run::new().add_text(text))));
                     }
                 }
-                // Raw HTML is not carried into Word; front matter was cut off before parsing.
-                NodeValue::HtmlBlock(_) | NodeValue::FrontMatter(_) => {}
-                _ => self.blocks(child, indent, quote),
             }
         }
     }
@@ -256,7 +282,7 @@ impl Ctx {
                         let mut p = Paragraph::new();
                         if let Some(done) = task {
                             // A task is its box, not a bullet.
-                            p = with_indent(p, indent + LEVEL_INDENT * (level as i32 + 1)).add_run(Run::new().add_text(if done { "\u{2611} " } else { "\u{2610} " }));
+                            p = with_indent(p, item_indent(indent, level)).add_run(Run::new().add_text(if done { "\u{2611} " } else { "\u{2610} " }));
                         } else {
                             p = p.numbering(NumberingId::new(num), IndentLevel::new(level));
                         }
@@ -264,34 +290,14 @@ impl Ctx {
                         self.out.push(Block::P(p));
                     }
                     NodeValue::List(l) => self.list(block, l.list_type, l.start, level + 1, indent),
+                    // Everything else in the item (a later paragraph, a heading, code, a quote, a table, a rule, math,
+                    // raw HTML) sits at the item's text.
                     _ => {
                         first = false;
-                        self.blocks_of(block, indent + LEVEL_INDENT * (level as i32 + 1));
+                        self.block(block, item_indent(indent, level), false);
                     }
                 }
             }
-        }
-    }
-
-    /// One block that is not a list (a later paragraph, a code block or a quote in a list item).
-    fn blocks_of<'a>(&mut self, node: &'a AstNode<'a>, indent: i32) {
-        let value = node.data.borrow().value.clone();
-        match value {
-            NodeValue::Paragraph => {
-                let p = self.paragraph(node, with_indent(Paragraph::new(), indent));
-                self.out.push(Block::P(p));
-            }
-            NodeValue::CodeBlock(c) => {
-                let p = self.code(&c.literal, indent);
-                self.out.push(Block::P(p));
-            }
-            NodeValue::Table(t) => {
-                let table = self.table(node, &t.alignments);
-                self.out.push(Block::T(table));
-            }
-            NodeValue::BlockQuote | NodeValue::MultilineBlockQuote(_) => self.blocks(node, indent + LEVEL_INDENT, true),
-            NodeValue::HtmlBlock(_) => {}
-            _ => self.blocks(node, indent, false),
         }
     }
 
@@ -329,6 +335,23 @@ fn add_inlines(mut p: Paragraph, items: Vec<Inline>) -> Paragraph {
         };
     }
     p
+}
+
+/// Where the text of a list item at `level` starts (the numbering's own indent, see `numbering_levels`).
+fn item_indent(indent: i32, level: usize) -> i32 {
+    indent + LEVEL_INDENT * (level as i32 + 2)
+}
+
+/// The words of raw HTML: tags removed, scripts and style sheets left out entirely, a few entities decoded.
+fn html_text(html: &str) -> String {
+    use std::sync::OnceLock;
+    static SKIP: OnceLock<regex::Regex> = OnceLock::new();
+    static TAG: OnceLock<regex::Regex> = OnceLock::new();
+    let skip = SKIP.get_or_init(|| regex::Regex::new(r"(?is)<script\b.*?(?:</script\s*>|$)|<style\b.*?(?:</style\s*>|$)|<template\b.*?(?:</template\s*>|$)").expect("skip pattern"));
+    let tag = TAG.get_or_init(|| regex::Regex::new(r"(?s)<!--.*?(-->|$)|<[^>]*>?").expect("tag pattern"));
+    let kept = skip.replace_all(html, " ");
+    let text = tag.replace_all(&kept, " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ").replace("&amp;", "&");
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn with_indent(p: Paragraph, indent: i32) -> Paragraph {
@@ -517,6 +540,90 @@ mod tests {
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&docx)).unwrap();
         let media: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().to_owned()).filter(|n| n.starts_with("word/media/") && !n.ends_with('/')).collect();
         assert_eq!(media.len(), 1, "{media:?}");
+    }
+
+    /// The paragraph (`<w:p>...</w:p>`) holding `text`.
+    fn para_with<'x>(xml: &'x str, text: &str) -> &'x str {
+        let at = xml.find(text).unwrap_or_else(|| panic!("{text} is missing: {xml}"));
+        let start = xml[..at].rfind("<w:p>").or_else(|| xml[..at].rfind("<w:p ")).unwrap();
+        let end = at + xml[at..].find("</w:p>").unwrap();
+        &xml[start..end]
+    }
+
+    #[test]
+    fn a_heading_inside_a_list_item_is_kept_at_the_item_level() {
+        let xml = part(&build_docx("- item
+
+  ## Inner heading
+
+  after
+", None).unwrap(), "word/document.xml");
+        let p = para_with(&xml, "Inner heading");
+        assert!(p.contains("w:val=\"Heading2\""), "{p}");
+        assert!(p.contains("<w:ind w:left=\"720\""), "{p}");
+        assert!(xml.contains("after"));
+    }
+
+    #[test]
+    fn a_code_block_inside_a_list_item_is_kept() {
+        let xml = part(&build_docx("1. step
+
+   ```sh
+   npm install
+   ```
+", None).unwrap(), "word/document.xml");
+        let p = para_with(&xml, "npm install");
+        assert!(p.contains("w:val=\"Code\"") && p.contains("<w:ind w:left=\"720\""), "{p}");
+    }
+
+    #[test]
+    fn a_block_quote_inside_a_list_item_is_kept() {
+        let xml = part(&build_docx("- item
+
+  > quoted words
+", None).unwrap(), "word/document.xml");
+        let p = para_with(&xml, "quoted words");
+        assert!(p.contains("w:val=\"Quote\"") && p.contains("<w:ind w:left=\"1080\""), "{p}");
+    }
+
+    #[test]
+    fn every_other_block_inside_a_list_item_is_kept() {
+        let md = "- item
+
+  | A | B |
+  |---|---|
+  | t1 | t2 |
+
+  ---
+
+  $$
+  y^3
+  $$
+
+  ```mermaid
+  graph LR; Q-->R
+  ```
+
+  <div>raw words</div>
+
+  - nested
+
+    ### Deep heading
+";
+        let xml = part(&build_docx(md, None).unwrap(), "word/document.xml");
+        for want in ["t1", "y^3", "graph LR; Q--&gt;R", "raw words", "nested", "Deep heading"] {
+            assert!(xml.contains(want), "{want}: {xml}");
+        }
+        assert!(xml.contains("<w:tbl>"));
+        assert!(para_with(&xml, "Deep heading").contains("w:val=\"Heading3\""));
+        // The thematic break is a paragraph of its own (the Rule style), not lost.
+        assert!(xml.contains("w:val=\"Rule\""), "{xml}");
+        // Script in raw HTML is still not carried over.
+        let xml = part(&build_docx("- item
+
+  <script>alert(1)</script>
+", None).unwrap(), "word/document.xml");
+        assert!(!xml.contains("alert"));
     }
 
     #[test]
