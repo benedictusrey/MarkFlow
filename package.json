@@ -9,7 +9,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "tauri": "tauri",
     "test": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ram-tree.test.ps1 && vitest run && cargo test --manifest-path src-tauri/Cargo.toml",
-    "e2e": "tauri build --debug --no-bundle && wdio run tests/e2e/wdio.conf.ts --exclude ./tests/e2e/specs/mode.e2e.ts && wdio run tests/e2e/wdio.conf.ts --spec ./tests/e2e/specs/mode.e2e.ts",
+    "e2e": "node scripts/e2e.mjs",
     "ram": "tauri build --no-bundle && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-ram.ps1 -Exe src-tauri/target/release/markflow.exe"
   },
   "devDependencies": {
