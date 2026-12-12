@@ -37,17 +37,24 @@ tauri-plugin-clipboard-manager = "2"
 ignore = "0.4.30"
 regex = "1.13.2"
 trash = "5.2.3"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "json"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util"] }
+tokio-util = "0.7"
+futures-util = "0.3"
 
 [target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation", "Win32_System_Registry"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
 objc2 = "0.6"
 objc2-foundation = "0.3"
 objc2-app-kit = { version = "0.3", features = ["NSSpellChecker"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 spellbook = "0.3"
 
 [profile.release]

@@ -71,3 +71,102 @@ impl Serialize for DocError {
         st.end()
     }
 }
+
+/// An AI request failed. Serializes to the front-end as `{ "kind": "<Variant>", "message": "<text>", "retryAfter"?: seconds }`.
+/// None of the messages carries a key: errors are scrubbed of the key before they leave the provider layer.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AiError {
+    #[error("The provider did not accept the key. Check it under Preferences, AI providers.")]
+    Unauthorized,
+    #[error("{}", rate_limited_text(*.retry_after))]
+    RateLimited { retry_after: Option<u64> },
+    #[error("The provider stopped answering for 30 seconds. Try again in a moment.")]
+    Timeout,
+    #[error("Couldn't reach the provider: {0}")]
+    Network(String),
+    #[error("The provider sent a reply MarkFlow could not read: {0}")]
+    Malformed(String),
+    #[error("The model declined this request. Try different wording or another provider.")]
+    Refused,
+    #[error("The request was cancelled.")]
+    Cancelled,
+    #[error("The provider returned an error ({status}): {message}")]
+    Http { status: u16, message: String },
+    #[error("{0}")]
+    Invalid(String),
+    #[error("No key is saved for this provider. Add one under Preferences, AI providers.")]
+    NoKey,
+    #[error("That provider profile no longer exists.")]
+    NotFound,
+    #[error("The system keychain refused the request: {0}")]
+    Keychain(String),
+    #[error("{0}")]
+    Settings(String),
+}
+
+fn rate_limited_text(retry_after: Option<u64>) -> String {
+    match retry_after {
+        Some(s) => format!("The provider is limiting requests. Try again in {s} seconds."),
+        None => "The provider is limiting requests. Try again in a moment.".into(),
+    }
+}
+
+impl AiError {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            AiError::Unauthorized => "Unauthorized",
+            AiError::RateLimited { .. } => "RateLimited",
+            AiError::Timeout => "Timeout",
+            AiError::Network(_) => "Network",
+            AiError::Malformed(_) => "Malformed",
+            AiError::Refused => "Refused",
+            AiError::Cancelled => "Cancelled",
+            AiError::Http { .. } => "Http",
+            AiError::Invalid(_) => "Invalid",
+            AiError::NoKey => "NoKey",
+            AiError::NotFound => "NotFound",
+            AiError::Keychain(_) => "Keychain",
+            AiError::Settings(_) => "Settings",
+        }
+    }
+
+    /// The same error with every occurrence of `secret` removed from the text it carries.
+    pub fn scrubbed(self, secret: &str) -> Self {
+        if secret.is_empty() {
+            return self;
+        }
+        let s = |t: String| t.replace(secret, "[key]");
+        match self {
+            AiError::Network(m) => AiError::Network(s(m)),
+            AiError::Malformed(m) => AiError::Malformed(s(m)),
+            AiError::Http { status, message } => AiError::Http { status, message: s(message) },
+            AiError::Invalid(m) => AiError::Invalid(s(m)),
+            AiError::Keychain(m) => AiError::Keychain(s(m)),
+            AiError::Settings(m) => AiError::Settings(s(m)),
+            other => other,
+        }
+    }
+}
+
+impl Serialize for AiError {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let retry = match self {
+            AiError::RateLimited { retry_after: Some(r) } => Some(*r),
+            _ => None,
+        };
+        let mut st = s.serialize_struct("AiError", if retry.is_some() { 3 } else { 2 })?;
+        st.serialize_field("kind", self.kind())?;
+        st.serialize_field("message", &self.to_string())?;
+        if let Some(r) = retry {
+            st.serialize_field("retryAfter", &r)?;
+        }
+        st.end()
+    }
+}
+
+impl From<SettingsError> for AiError {
+    fn from(e: SettingsError) -> Self {
+        AiError::Settings(e.to_string())
+    }
+}

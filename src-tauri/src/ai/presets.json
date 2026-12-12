@@ -1,1 +1,9 @@
-{}
+[
+  { "id": "anthropic", "name": "Anthropic (Claude)", "wire": "anthropicMessages", "baseUrl": "https://api.anthropic.com/v1", "auth": "default", "defaultModel": "claude-opus-5-5", "local": false, "custom": false, "maxTokensField": "max_tokens" },
+  { "id": "openai", "name": "OpenAI", "wire": "openAiChat", "baseUrl": "https://api.openai.com/v1", "auth": "default", "defaultModel": "", "local": false, "custom": false, "maxTokensField": "max_completion_tokens" },
+  { "id": "gemini", "name": "Google Gemini", "wire": "openAiChat", "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai", "auth": "default", "defaultModel": "", "local": false, "custom": false, "maxTokensField": "max_tokens" },
+  { "id": "openrouter", "name": "OpenRouter", "wire": "openAiChat", "baseUrl": "https://openrouter.ai/api/v1", "auth": "default", "defaultModel": "", "local": false, "custom": false, "maxTokensField": "max_tokens" },
+  { "id": "ollama", "name": "Ollama (local)", "wire": "openAiChat", "baseUrl": "http://localhost:11434/v1", "auth": "none", "defaultModel": "", "local": true, "custom": false, "maxTokensField": "max_tokens" },
+  { "id": "lmstudio", "name": "LM Studio (local)", "wire": "openAiChat", "baseUrl": "http://localhost:1234/v1", "auth": "none", "defaultModel": "", "local": true, "custom": false, "maxTokensField": "max_tokens" },
+  { "id": "custom", "name": "Custom", "wire": "openAiChat", "baseUrl": "", "auth": "default", "defaultModel": "", "local": false, "custom": true, "maxTokensField": "max_tokens" }
+]

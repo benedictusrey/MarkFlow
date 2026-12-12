@@ -1,4 +1,5 @@
 //! Persisted user settings: raw JSON on disk (unknown keys preserved), typed view on top.
+use crate::ai::profiles::{Profile, ProfileId};
 use crate::error::SettingsError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,6 +19,18 @@ pub struct Settings {
     pub preview: PreviewSettings,
     pub appearance: AppearanceSettings,
     pub keys: KeySettings,
+    pub ai: AiSettings,
+}
+
+/// AI providers: the profiles (never a key; that is in the keychain) and which one does quick and quality work.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AiSettings {
+    /// Ghost text and other quick actions.
+    pub quick_profile: Option<ProfileId>,
+    /// Rewrite, summarise, ask.
+    pub quality_profile: Option<ProfileId>,
+    pub profiles: Vec<Profile>,
 }
 
 /// Keyboard shortcuts the user changed: command id to its chords (an empty list means no shortcut).
@@ -216,6 +229,7 @@ impl Default for Settings {
             preview: PreviewSettings::default(),
             appearance: AppearanceSettings::default(),
             keys: KeySettings::default(),
+            ai: AiSettings::default(),
         }
     }
 }
@@ -321,6 +335,7 @@ pub fn typed(raw: &Value) -> Settings {
         preview: section(&m, "preview"),
         appearance: section(&m, "appearance"),
         keys: section(&m, "keys"),
+        ai: section(&m, "ai"),
     }
 }
 
@@ -351,6 +366,7 @@ pub fn issues(dir: &Path) -> Vec<String> {
     bad::<PreviewSettings>(&m, "preview", &mut out);
     bad::<AppearanceSettings>(&m, "appearance", &mut out);
     bad::<KeySettings>(&m, "keys", &mut out);
+    bad::<AiSettings>(&m, "ai", &mut out);
     out
 }
 
@@ -659,6 +675,25 @@ mod tests {
         assert!(!s.keys.overrides.contains_key("file.save"));
         assert!(s.keys.overrides.contains_key("edit.undo"));
         assert!(set(d.path(), json!({"keys":{"overrides":{"file.save":"Mod-s"}}})).is_err());
+    }
+
+    #[test]
+    fn ai_assignments_default_to_none_and_validate() {
+        let d = tempfile::tempdir().unwrap();
+        let s = load(d.path()).unwrap();
+        assert!(s.ai.quick_profile.is_none() && s.ai.quality_profile.is_none() && s.ai.profiles.is_empty());
+        let s = set(d.path(), json!({"ai":{"quickProfile":"p1","qualityProfile":"work_2-b"}})).unwrap();
+        assert_eq!(s.ai.quick_profile.unwrap().as_str(), "p1");
+        assert_eq!(read(d.path())["ai"]["qualityProfile"], "work_2-b");
+        for bad in [json!(5), json!(""), json!("has space"), json!("../x"), json!("a".repeat(65)), json!(["p"])] {
+            assert!(set(d.path(), json!({"ai":{"quickProfile":bad.clone()}})).is_err(), "{bad} was accepted");
+        }
+        assert!(set(d.path(), json!({"ai":{"profiles":"x"}})).is_err());
+        assert!(set(d.path(), json!({"ai":{"profiles":[{"id":"p"}]}})).is_err());
+        // The earlier good values survive the refused writes; null clears one.
+        assert_eq!(read(d.path())["ai"]["quickProfile"], "p1");
+        let s = set(d.path(), json!({"ai":{"quickProfile":null}})).unwrap();
+        assert!(s.ai.quick_profile.is_none() && s.ai.quality_profile.is_some());
     }
 
     #[test]

@@ -42,6 +42,7 @@ pub fn run() {
             app.manage(doc::recent::RecentState { dir: dir.clone(), lock: std::sync::Mutex::new(()) });
             app.manage(doc::image::KnownPaths::default());
             app.manage(workspace::Workspace::default());
+            app.manage(ai::commands::AiState::new(std::sync::Arc::new(ai::keystore::OsKeyStore)));
             app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()) });
 
             let data = data_dir(app.handle())?;
@@ -82,6 +83,15 @@ pub fn run() {
             settings::settings_set,
             settings::settings_path,
             settings::settings_issues,
+            ai::commands::ai_presets,
+            ai::commands::ai_profiles_list,
+            ai::commands::ai_profile_save,
+            ai::commands::ai_profile_delete,
+            ai::commands::ai_key_clear,
+            ai::commands::ai_test,
+            ai::commands::ai_models,
+            ai::commands::ai_run,
+            ai::commands::ai_cancel,
             suggest::ignores::suggest_ignores_get,
             suggest::ignores::suggest_ignores_set,
             suggest::suggest_check,
