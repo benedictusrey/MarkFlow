@@ -102,6 +102,12 @@ pub enum AiError {
     Keychain(String),
     #[error("{0}")]
     Settings(String),
+    #[error("This document is set to never send text to AI.")]
+    NeverSend,
+    #[error("This provider has not been agreed to yet.")]
+    Unacknowledged,
+    #[error("The provider's address changed. Try again.")]
+    OriginChanged,
 }
 
 fn rate_limited_text(retry_after: Option<u64>) -> String {
@@ -127,6 +133,9 @@ impl AiError {
             AiError::NotFound => "NotFound",
             AiError::Keychain(_) => "Keychain",
             AiError::Settings(_) => "Settings",
+            AiError::NeverSend => "NeverSend",
+            AiError::Unacknowledged => "Unacknowledged",
+            AiError::OriginChanged => "OriginChanged",
         }
     }
 

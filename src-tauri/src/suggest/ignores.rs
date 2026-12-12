@@ -74,6 +74,18 @@ impl IgnoreStore {
         DocIgnores { rules: clean(&stored.rules), never_send: stored.never_send }
     }
 
+    /// Like `get`, but a file that exists and cannot be read or understood is an error, not "nothing stored".
+    /// Used where a wrong answer would send text the user said not to send.
+    pub fn try_get(&self, path: &Path) -> Result<DocIgnores, String> {
+        let bytes = match std::fs::read(self.file_for(path)) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(DocIgnores::default()),
+            Err(e) => return Err(e.to_string()),
+        };
+        let stored = serde_json::from_slice::<Stored>(&bytes).map_err(|e| e.to_string())?;
+        Ok(DocIgnores { rules: clean(&stored.rules), never_send: stored.never_send })
+    }
+
     /// Store `ignores` for `path`. An empty list removes the file. Only files under the store's folder are touched.
     pub fn set(&self, path: &Path, ignores: &DocIgnores) -> Result<DocIgnores, String> {
         let rules = clean(&ignores.rules);
