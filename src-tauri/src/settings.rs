@@ -30,6 +30,8 @@ pub struct AiSettings {
     pub quick_profile: Option<ProfileId>,
     /// Rewrite, summarise, ask.
     pub quality_profile: Option<ProfileId>,
+    /// Profiles that do not parse, or whose id is not valid, are left out here (and left alone in the file).
+    #[serde(deserialize_with = "crate::ai::profiles::lenient_profiles")]
     pub profiles: Vec<Profile>,
 }
 
@@ -367,6 +369,9 @@ pub fn issues(dir: &Path) -> Vec<String> {
     bad::<AppearanceSettings>(&m, "appearance", &mut out);
     bad::<KeySettings>(&m, "keys", &mut out);
     bad::<AiSettings>(&m, "ai", &mut out);
+    if !out.contains(&"ai".to_string()) && crate::ai::profiles::has_invalid(m.pointer("/ai/profiles")) {
+        out.push("ai".into());
+    }
     out
 }
 
@@ -414,7 +419,21 @@ pub fn load(dir: &Path) -> Result<Settings, SettingsError> {
     Ok(typed(&load_raw(dir)?))
 }
 
+/// The stored file as raw JSON (unknown keys and invalid profiles included).
+pub fn raw(dir: &Path) -> Result<Value, SettingsError> {
+    load_raw(dir)
+}
+
 pub fn set(dir: &Path, patch: Value) -> Result<Settings, SettingsError> {
+    if let Some(items) = patch.pointer("/ai/profiles") {
+        crate::ai::profiles::check_patch(items).map_err(SettingsError::State)?;
+    }
+    set_trusted(dir, patch)
+}
+
+/// `set` without the check of `ai.profiles` in the patch: for the AI commands, which validate the profile they
+/// change and pass the others through exactly as stored.
+pub fn set_trusted(dir: &Path, patch: Value) -> Result<Settings, SettingsError> {
     if !patch.is_object() {
         return Err(SettingsError::State("settings patch must be a JSON object".into()));
     }
@@ -429,6 +448,8 @@ pub fn set(dir: &Path, patch: Value) -> Result<Settings, SettingsError> {
 pub struct SettingsState {
     pub dir: std::path::PathBuf,
     pub lock: std::sync::Mutex<()>,
+    /// Bumped by every write made through a command; caches of parsed settings use it to know they are stale.
+    pub generation: std::sync::atomic::AtomicU64,
 }
 
 #[tauri::command]
@@ -456,7 +477,9 @@ pub fn settings_issues(state: tauri::State<'_, SettingsState>) -> Result<Vec<Str
 #[tauri::command]
 pub fn settings_set(state: tauri::State<'_, SettingsState>, patch: Value) -> Result<Settings, SettingsError> {
     let _g = state.lock.lock().map_err(|_| SettingsError::State("settings lock poisoned".into()))?;
-    set(&state.dir, patch)
+    let r = set(&state.dir, patch);
+    state.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    r
 }
 
 #[cfg(test)]

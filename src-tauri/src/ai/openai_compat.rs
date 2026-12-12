@@ -80,7 +80,9 @@ impl Decoder for OpenAiDecoder {
         }
         if let Some(choice) = v.pointer("/choices/0") {
             if let Some(t) = choice.pointer("/delta/content").and_then(Value::as_str).filter(|t| !t.is_empty()) {
-                sink.send(AiChunk::Text { text: t.to_string() });
+                if !sink.send(AiChunk::Text { text: t.to_string() }) {
+                    return Err(AiError::Cancelled);
+                }
             }
             if let Some(r) = choice.get("finish_reason").and_then(Value::as_str) {
                 if r == "content_filter" {

@@ -110,7 +110,9 @@ impl Decoder for AnthropicDecoder {
                 // Thinking, signature and any future delta kinds are not text: skipped.
                 if v.pointer("/delta/type").and_then(Value::as_str) == Some("text_delta") {
                     if let Some(t) = v.pointer("/delta/text").and_then(Value::as_str).filter(|t| !t.is_empty()) {
-                        sink.send(AiChunk::Text { text: t.to_string() });
+                        if !sink.send(AiChunk::Text { text: t.to_string() }) {
+                            return Err(AiError::Cancelled);
+                        }
                     }
                 }
             }

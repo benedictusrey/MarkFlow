@@ -53,13 +53,31 @@ pub enum AiChunk {
     Error { error: AiError },
 }
 
+/// Where chunks go. `send` says whether they were delivered; a receiver that is gone (the page reloaded or the
+/// window closed) answers `false` and the request is stopped.
 pub trait ChunkSink: Send + Sync {
-    fn send(&self, chunk: AiChunk);
+    fn send(&self, chunk: AiChunk) -> bool;
 }
 
 impl ChunkSink for tauri::ipc::Channel<AiChunk> {
-    fn send(&self, chunk: AiChunk) {
-        let _ = tauri::ipc::Channel::send(self, chunk);
+    fn send(&self, chunk: AiChunk) -> bool {
+        tauri::ipc::Channel::send(self, chunk).is_ok()
+    }
+}
+
+/// Cancels `token` the first time `inner` fails to deliver a chunk.
+pub struct GuardedSink<S: ChunkSink> {
+    pub inner: S,
+    pub token: CancellationToken,
+}
+
+impl<S: ChunkSink> ChunkSink for GuardedSink<S> {
+    fn send(&self, chunk: AiChunk) -> bool {
+        let ok = self.inner.send(chunk);
+        if !ok {
+            self.token.cancel();
+        }
+        ok
     }
 }
 
@@ -244,8 +262,39 @@ fn message_of(body: &str) -> String {
     if text.is_empty() { "no details given".into() } else { text }
 }
 
-fn retry_after_secs(headers: &HeaderMap) -> Option<u64> {
-    headers.get(RETRY_AFTER)?.to_str().ok()?.trim().parse::<f64>().ok().filter(|s| *s >= 0.0).map(|s| s.ceil() as u64)
+/// The longest wait a service can ask for that is still reported as such.
+pub const MAX_RETRY_SECS: u64 = 86_400;
+
+/// `retry-after` as seconds: a number, or an HTTP date (counted from now). Never more than a day.
+pub fn retry_after_secs(headers: &HeaderMap) -> Option<u64> {
+    let v = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();
+    let secs = match v.parse::<f64>() {
+        Ok(f) if f.is_finite() && f >= 0.0 => f.ceil() as u64,
+        Ok(_) => return None,
+        Err(_) => {
+            let when = chrono::DateTime::parse_from_rfc2822(v).ok()?;
+            (when.timestamp() - chrono::Utc::now().timestamp()).max(0) as u64
+        }
+    };
+    Some(secs.min(MAX_RETRY_SECS))
+}
+
+/// The most of an error or non-stream body that is read.
+const MAX_BODY_BYTES: usize = 1024 * 1024;
+
+async fn read_capped(mut resp: reqwest::Response, cancel: &CancellationToken, idle: Duration) -> Result<Vec<u8>, AiError> {
+    let mut out = Vec::new();
+    loop {
+        match guarded(cancel, idle, resp.chunk()).await?.map_err(net_error)? {
+            None => return Ok(out),
+            Some(c) => {
+                out.extend_from_slice(&c);
+                if out.len() > MAX_BODY_BYTES {
+                    return Err(AiError::Malformed("the reply was larger than MarkFlow reads (1 MB)".into()));
+                }
+            }
+        }
+    }
 }
 
 async fn error_for(resp: reqwest::Response, cancel: &CancellationToken, idle: Duration) -> AiError {
@@ -256,9 +305,13 @@ async fn error_for(resp: reqwest::Response, cancel: &CancellationToken, idle: Du
         429 => return AiError::RateLimited { retry_after: retry },
         _ => {}
     }
-    let body = match guarded(cancel, idle, resp.text()).await {
-        Ok(Ok(t)) => t,
-        Ok(Err(_)) => String::new(),
+    if status.is_redirection() {
+        // Never followed: the key and the request would go wherever the answer points.
+        return AiError::Http { status: status.as_u16(), message: "The address redirects somewhere else, so MarkFlow stopped to keep your key safe. Use the final address as the base URL.".into() };
+    }
+    let body = match read_capped(resp, cancel, idle).await {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(AiError::Malformed(_)) => String::new(),
         Err(e) => return e,
     };
     AiError::Http { status: status.as_u16(), message: message_of(&body) }
@@ -294,7 +347,7 @@ pub async fn send(make: impl Fn() -> reqwest::RequestBuilder, cancel: &Cancellat
 pub async fn drive<D: Decoder>(resp: reqwest::Response, mut decoder: D, sink: &dyn ChunkSink, cancel: &CancellationToken, limits: Limits) -> Result<AiUsage, AiError> {
     let ctype = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
     if ctype.contains("text/html") || ctype.contains("application/json") {
-        let body = guarded(cancel, limits.idle, resp.text()).await?.unwrap_or_default();
+        let body = String::from_utf8_lossy(&read_capped(resp, cancel, limits.idle).await?).into_owned();
         let detail = if ctype.contains("json") { message_of(&body) } else { "a web page".into() };
         return Err(AiError::Malformed(format!("the server answered with {detail} instead of a stream; check the base URL")));
     }
@@ -307,7 +360,8 @@ pub async fn drive<D: Decoder>(resp: reqwest::Response, mut decoder: D, sink: &d
             None => break,
             Some(Err(e)) => return Err(net_error(e)),
             Some(Ok(bytes)) => {
-                for ev in parser.feed(&bytes) {
+                let events = parser.feed(&bytes).map_err(|_| AiError::Malformed("a piece of the stream was larger than MarkFlow reads (1 MB)".into()))?;
+                for ev in events {
                     if let Flow::Done = decoder.event(&ev, sink)? {
                         done = true;
                         break 'read;
@@ -329,7 +383,7 @@ pub async fn drive<D: Decoder>(resp: reqwest::Response, mut decoder: D, sink: &d
 /// A short GET with the same guards (the model lists).
 pub async fn get_json(client: &reqwest::Client, url: String, headers: HeaderMap, cancel: &CancellationToken, limits: Limits) -> Result<Value, AiError> {
     let resp = send(|| client.get(&url).headers(headers.clone()), cancel, limits).await?;
-    let bytes = guarded(cancel, limits.idle, resp.bytes()).await?.map_err(net_error)?;
+    let bytes = read_capped(resp, cancel, limits.idle).await?;
     serde_json::from_slice(&bytes).map_err(|_| AiError::Malformed("the model list was not JSON; check the base URL".into()))
 }
 
@@ -350,8 +404,36 @@ pub fn parse_models(v: &Value) -> Vec<ModelInfo> {
     out
 }
 
+/// Redirects are never followed: a 3xx would carry the key and the request body to wherever it points.
+pub fn build_client_with(no_proxy: bool) -> reqwest::Client {
+    let mut b = reqwest::Client::builder().user_agent(concat!("MarkFlow/", env!("CARGO_PKG_VERSION"))).connect_timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none());
+    if no_proxy {
+        b = b.no_proxy();
+    }
+    b.build().expect("HTTP client")
+}
+
 pub fn build_client() -> reqwest::Client {
-    reqwest::Client::builder().user_agent(concat!("MarkFlow/", env!("CARGO_PKG_VERSION"))).connect_timeout(Duration::from_secs(15)).build().expect("HTTP client")
+    build_client_with(false)
+}
+
+/// One client for the internet (system proxy settings apply) and one for this computer (never proxied).
+pub struct Clients {
+    net: reqwest::Client,
+    local: reqwest::Client,
+}
+
+impl Default for Clients {
+    fn default() -> Self {
+        Clients { net: build_client_with(false), local: build_client_with(true) }
+    }
+}
+
+impl Clients {
+    pub fn for_url(&self, base_url: &str) -> &reqwest::Client {
+        let local = url::Url::parse(base_url.trim()).ok().and_then(|u| u.host_str().map(profiles::is_loopback_host)).unwrap_or(false);
+        if local { &self.local } else { &self.net }
+    }
 }
 
 /// Runs one request to completion: chunks go to `sink`, then exactly one `Done` or `Error`. Nothing returned or
@@ -361,10 +443,10 @@ pub async fn run_to_sink(client: &reqwest::Client, ep: &Endpoint, limits: Limits
         WireFormat::AnthropicMessages => crate::ai::anthropic::Anthropic::new(client.clone(), ep.clone(), limits).stream(req, sink, cancel).await,
         WireFormat::OpenAiChat => crate::ai::openai_compat::OpenAiCompat::new(client.clone(), ep.clone(), limits).stream(req, sink, cancel).await,
     };
-    match result {
+    let _ = match result {
         Ok(usage) => sink.send(AiChunk::Done { usage }),
         Err(e) => sink.send(AiChunk::Error { error: ep.scrub(e) }),
-    }
+    };
 }
 
 pub async fn list_models(client: &reqwest::Client, ep: &Endpoint, limits: Limits, cancel: &CancellationToken) -> Result<Vec<ModelInfo>, AiError> {
@@ -377,10 +459,11 @@ pub async fn list_models(client: &reqwest::Client, ep: &Endpoint, limits: Limits
 
 struct Collect(std::sync::Mutex<String>);
 impl ChunkSink for Collect {
-    fn send(&self, chunk: AiChunk) {
+    fn send(&self, chunk: AiChunk) -> bool {
         if let AiChunk::Text { text } = chunk {
             self.0.lock().expect("collect lock").push_str(&text);
         }
+        true
     }
 }
 

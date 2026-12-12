@@ -43,7 +43,7 @@ pub fn run() {
             app.manage(doc::image::KnownPaths::default());
             app.manage(workspace::Workspace::default());
             app.manage(ai::commands::AiState::new(std::sync::Arc::new(ai::keystore::OsKeyStore)));
-            app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()) });
+            app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()), generation: Default::default() });
 
             let data = data_dir(app.handle())?;
             app.manage(backstage::TemplatesState { dir: data.join("templates") });
@@ -69,7 +69,22 @@ pub fn run() {
             let _ = recovery;
             Ok(())
         })
+        .on_page_load(|webview, payload| {
+            // A page that is loading or reloading has lost its channels: nothing may keep running for it.
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                use tauri::Manager;
+                if let Some(a) = webview.app_handle().try_state::<ai::commands::AiState>() {
+                    a.cancel_all();
+                }
+            }
+        })
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                use tauri::Manager;
+                if let Some(a) = window.app_handle().try_state::<ai::commands::AiState>() {
+                    a.cancel_all();
+                }
+            }
             // The files the user drops are the only ones `image_import` will copy.
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 use tauri::Manager;

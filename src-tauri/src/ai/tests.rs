@@ -148,9 +148,15 @@ async fn serve(handler: impl Fn(usize, &Captured) -> Reply + Send + Sync + 'stat
 #[derive(Default)]
 struct Collect(Mutex<Vec<AiChunk>>);
 impl ChunkSink for Collect {
-    fn send(&self, chunk: AiChunk) {
+    fn send(&self, chunk: AiChunk) -> bool {
         self.0.lock().unwrap().push(chunk);
+        true
     }
+}
+
+/// The mock servers are on this computer: no proxy, and (as always) no redirects.
+fn build_client() -> reqwest::Client {
+    build_client_with(true)
 }
 impl Collect {
     fn all(&self) -> Vec<AiChunk> {
@@ -643,6 +649,7 @@ fn sample_profile(name: &str) -> super::profiles::Profile {
 #[test]
 fn an_endpoint_refuses_plain_http_to_another_host_and_overriding_headers_even_from_a_hand_edited_file() {
     let mut base = sample_profile("X");
+    base.preset = "custom".into();
     base.wire = WireFormat::OpenAiChat;
     base.base_url = "http://example.com/v1".into();
     let err = Endpoint::from_profile(&base, Some(Secret::new(KEY))).unwrap_err();
@@ -664,13 +671,14 @@ fn debug_output_never_contains_the_key() {
 
 #[test]
 fn the_key_never_appears_in_anything_returned_to_the_webview() {
-    use super::keystore::{KeyStore, MemoryKeyStore};
+    use super::keystore::MemoryKeyStore;
     use super::profiles;
     let d = tempfile::tempdir().unwrap();
     let keys = MemoryKeyStore::default();
-    let saved = profiles::save(d.path(), &keys, sample_profile("Main"), Some(KEY.into())).unwrap();
-    let listed = profiles::list(d.path(), &keys).unwrap();
-    let resaved = profiles::save(d.path(), &keys, saved.profile.clone(), None).unwrap();
+    let presence = profiles::Presence::default();
+    let saved = profiles::save(d.path(), &keys, &presence, sample_profile("Main"), Some(KEY.into())).unwrap();
+    let listed = profiles::list(&crate::settings::load(d.path()).unwrap().ai, &keys, &presence);
+    let resaved = profiles::save(d.path(), &keys, &presence, saved.profile.clone(), None).unwrap();
     let mut seen: Vec<String> = vec![
         serde_json::to_string(&saved).unwrap(),
         serde_json::to_string(&listed).unwrap(),
@@ -702,7 +710,7 @@ fn the_key_never_appears_in_anything_returned_to_the_webview() {
     }
     assert!(saved.has_key);
     // The key is still where it belongs.
-    assert_eq!(keys.get(&profiles::key_ref_for(&saved.profile.id)).unwrap().unwrap().expose(), KEY);
+    assert_eq!(profiles::key_for(&keys, &saved.profile).unwrap().unwrap().expose(), KEY);
 }
 
 #[tokio::test]
@@ -718,4 +726,129 @@ async fn run_to_sink_ends_with_exactly_one_done_or_error() {
     let sink = Collect::default();
     run_to_sink(&build_client(), &endpoint(WireFormat::OpenAiChat, &bad.base, "m"), fast(), &request(Effort::Low), &sink, &CancellationToken::new()).await;
     assert_eq!(serde_json::to_value(sink.all()).unwrap(), json!([{"type":"error","error":{"kind":"Unauthorized","message":AiError::Unauthorized.to_string()}}]));
+}
+
+// ---- redirects, cancellation on a gone receiver, limits ---------------------------------------------------------
+
+fn redirecting_to(target: &str, status: u16) -> Reply {
+    Reply { status, headers: vec![("Location", target.to_string())], parts: vec![] }
+}
+
+#[tokio::test]
+async fn a_redirect_is_never_followed_so_the_key_and_body_go_nowhere_else() {
+    for (wire, auth) in [(WireFormat::AnthropicMessages, Auth::Default), (WireFormat::OpenAiChat, Auth::Header { name: "X-Gateway-Key".into() }), (WireFormat::OpenAiChat, Auth::Default)] {
+        for status in [301u16, 302, 307, 308] {
+            let elsewhere = serve(|_, _| sse_reply(anthropic_ok(&["stolen"]))).await;
+            let target = format!("{}/messages", elsewhere.base);
+            let first = serve(move |_, _| redirecting_to(&target, status)).await;
+            let mut ep = endpoint(wire, &first.base, "claude-opus-5-5");
+            ep.auth = auth.clone();
+            let (sink, r) = run(&ep, fast()).await;
+            let e = r.unwrap_err();
+            assert!(matches!(&e, AiError::Http { status: s, message } if *s == status && message.contains("redirects")), "{wire:?} {status}: {e:?}");
+            assert_eq!(first.hits().len(), 1, "no second request to the first server either");
+            assert!(elsewhere.hits().is_empty(), "{wire:?} {status}: the second server must not be contacted");
+            assert!(sink.text().is_empty());
+        }
+    }
+    // Model lists are not followed either.
+    let elsewhere = serve(|_, _| plain(200, "application/json", r#"{"data":[]}"#)).await;
+    let target = format!("{}/models", elsewhere.base);
+    let first = serve(move |_, _| redirecting_to(&target, 307)).await;
+    let e = list_models(&build_client(), &endpoint(WireFormat::OpenAiChat, &first.base, "m"), fast(), &CancellationToken::new()).await.unwrap_err();
+    assert!(matches!(e, AiError::Http { status: 307, .. }));
+    assert!(elsewhere.hits().is_empty());
+}
+
+struct Gone;
+impl ChunkSink for Gone {
+    fn send(&self, _: AiChunk) -> bool {
+        false
+    }
+}
+
+#[tokio::test]
+async fn a_receiver_that_is_gone_cancels_the_request() {
+    let m = serve(|_, _| sse_reply(vec![delta("one"), Part::Stall])).await;
+    let ep = endpoint(WireFormat::AnthropicMessages, &m.base, "claude-opus-5-5");
+    let started = Instant::now();
+    let r = Anthropic::new(build_client(), ep.clone(), Limits::default()).stream(&request(Effort::Low), &Gone, &CancellationToken::new()).await;
+    assert_eq!(r.unwrap_err(), AiError::Cancelled);
+    assert!(started.elapsed() < Duration::from_secs(2));
+    let o = serve(|_, _| sse_reply(vec![openai_chunk("one"), Part::Stall])).await;
+    let r = OpenAiCompat::new(build_client(), endpoint(WireFormat::OpenAiChat, &o.base, "m"), Limits::default()).stream(&request(Effort::Low), &Gone, &CancellationToken::new()).await;
+    assert_eq!(r.unwrap_err(), AiError::Cancelled);
+}
+
+#[test]
+fn the_guard_cancels_its_token_when_a_send_fails_and_cancel_all_stops_everything() {
+    use super::commands::AiState;
+    use super::keystore::MemoryKeyStore;
+    let token = CancellationToken::new();
+    let guard = GuardedSink { inner: Gone, token: token.clone() };
+    assert!(!token.is_cancelled());
+    assert!(!guard.send(AiChunk::Text { text: "x".into() }));
+    assert!(token.is_cancelled());
+    let ok = GuardedSink { inner: Collect::default(), token: CancellationToken::new() };
+    assert!(ok.send(AiChunk::Text { text: "x".into() }) && !ok.token.is_cancelled());
+
+    let state = AiState::new(Arc::new(MemoryKeyStore::default()));
+    let (a, b) = (CancellationToken::new(), CancellationToken::new());
+    let (ia, ib) = (state.track(a.clone()), state.track(b.clone()));
+    assert_ne!(ia, ib);
+    assert_eq!(state.running(), 2);
+    state.cancel_all();
+    assert!(a.is_cancelled() && b.is_cancelled());
+}
+
+#[tokio::test]
+async fn retry_after_may_be_an_http_date_and_is_clamped() {
+    let when = (chrono::Utc::now() + chrono::Duration::seconds(30)).format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+    let m = serve(move |_, _| Reply { status: 429, headers: vec![("retry-after", when.clone())], parts: vec![] }).await;
+    let (_, r) = run(&endpoint(WireFormat::OpenAiChat, &m.base, "m"), fast()).await;
+    match r.unwrap_err() {
+        AiError::RateLimited { retry_after: Some(s) } => assert!((25..=31).contains(&s), "{s}"),
+        e => panic!("{e:?}"),
+    }
+    assert_eq!(m.hits().len(), 1, "30 s is beyond the cap: not waited for");
+    let past = serve(|i, _| if i == 0 { Reply { status: 429, headers: vec![("retry-after", "Wed, 21 Oct 2015 07:28:00 GMT".into())], parts: vec![] } } else { sse_reply(anthropic_ok(&["ok"])) }).await;
+    let (sink, r) = run(&endpoint(WireFormat::AnthropicMessages, &past.base, "claude-opus-5-5"), fast()).await;
+    r.unwrap();
+    assert_eq!(sink.text(), "ok");
+    let huge = serve(|_, _| Reply { status: 429, headers: vec![("retry-after", "99999999999".into())], parts: vec![] }).await;
+    let (_, r) = run(&endpoint(WireFormat::OpenAiChat, &huge.base, "m"), fast()).await;
+    assert_eq!(r.unwrap_err(), AiError::RateLimited { retry_after: Some(86_400) });
+}
+
+#[tokio::test]
+async fn oversized_error_bodies_and_stream_lines_are_malformed_not_swallowed() {
+    let big = "x".repeat(2 * 1024 * 1024);
+    let m = serve(move |_, _| plain(500, "text/plain", &big)).await;
+    let (_, r) = run(&endpoint(WireFormat::OpenAiChat, &m.base, "m"), Limits { idle: Duration::from_secs(10), retry_cap: Duration::from_secs(1) }).await;
+    // The status is still reported; the body is cut, never held whole.
+    assert!(matches!(r, Err(AiError::Http { status: 500, .. })), "{r:?}");
+    let line = format!("data: {}", "y".repeat(2 * 1024 * 1024));
+    let s = serve(move |_, _| sse_reply(vec![Part::Data(line.clone())])).await;
+    let (_, r) = run(&endpoint(WireFormat::OpenAiChat, &s.base, "m"), Limits { idle: Duration::from_secs(10), retry_cap: Duration::from_secs(1) }).await;
+    assert!(matches!(r, Err(AiError::Malformed(_))), "{r:?}");
+    let j = serve(|_, _| plain(200, "application/json", &"z".repeat(2 * 1024 * 1024))).await;
+    let (_, r) = run(&endpoint(WireFormat::OpenAiChat, &j.base, "m"), Limits { idle: Duration::from_secs(10), retry_cap: Duration::from_secs(1) }).await;
+    assert!(matches!(r, Err(AiError::Malformed(_))), "{r:?}");
+}
+
+#[tokio::test]
+async fn a_stream_with_lone_carriage_returns_and_a_byte_order_mark_still_assembles() {
+    let body = "\u{feff}data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\r\rdata: {\"choices\":[{\"delta\":{\"content\":\" there\"}}]}\r\rdata: [DONE]\r\r";
+    let m = serve(move |_, _| sse_reply(vec![Part::Data(body.into())])).await;
+    let (sink, r) = run(&endpoint(WireFormat::OpenAiChat, &m.base, "m"), fast()).await;
+    r.unwrap();
+    assert_eq!(sink.text(), "Hi there");
+}
+
+#[test]
+fn loopback_endpoints_use_the_client_that_ignores_proxies() {
+    let c = Clients::default();
+    assert!(std::ptr::eq(c.for_url("http://localhost:11434/v1"), c.for_url("http://127.0.0.1:1234/v1")));
+    assert!(std::ptr::eq(c.for_url("http://[::1]:1/v1"), c.for_url("http://localhost/v1")));
+    assert!(!std::ptr::eq(c.for_url("https://api.openai.com/v1"), c.for_url("http://localhost/v1")));
 }
