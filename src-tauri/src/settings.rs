@@ -471,10 +471,12 @@ pub fn settings_get(state: tauri::State<'_, SettingsState>) -> Result<Settings, 
 
 /// Where `settings.json` lives (the Advanced page opens it as a document).
 #[tauri::command]
-pub fn settings_path(state: tauri::State<'_, SettingsState>) -> Result<String, SettingsError> {
+pub fn settings_path(state: tauri::State<'_, SettingsState>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<String, SettingsError> {
     let _g = state.lock.lock().map_err(|_| SettingsError::State("settings lock poisoned".into()))?;
     // Written with its defaults when it does not exist yet, so the document opens.
     load_raw(&state.dir)?;
+    // The settings file is a Rust-side origin: Advanced opens it as a document (R131).
+    grants.grant_file(&path_of(&state.dir));
     Ok(path_of(&state.dir).to_string_lossy().into_owned())
 }
 

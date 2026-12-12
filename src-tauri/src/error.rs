@@ -44,6 +44,15 @@ pub enum DocError {
     ImageTooLarge,
     #[error("{0}")]
     Io(String),
+    /// The path did not come from a dialog, a drop, the command line, the recent list or an open folder (R131).
+    #[error("MarkFlow has not been given access to that file or folder.")]
+    PathNotGranted,
+}
+
+impl From<crate::grants::PathNotGranted> for DocError {
+    fn from(_: crate::grants::PathNotGranted) -> Self {
+        DocError::PathNotGranted
+    }
 }
 
 impl DocError {
@@ -58,6 +67,7 @@ impl DocError {
             DocError::UnsupportedImage => "UnsupportedImage",
             DocError::ImageTooLarge => "ImageTooLarge",
             DocError::Io(_) => "Io",
+            DocError::PathNotGranted => "PathNotGranted",
         }
     }
 }

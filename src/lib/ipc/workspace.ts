@@ -34,7 +34,7 @@ export interface SearchOut {
   cancelled: boolean;
 }
 
-export type WsErrorKind = 'NoFolder' | 'Outside' | 'InvalidName' | 'Exists' | 'NotFound' | 'BadPattern' | 'Io';
+export type WsErrorKind = 'NoFolder' | 'Outside' | 'InvalidName' | 'Exists' | 'NotFound' | 'BadPattern' | 'Io' | 'PathNotGranted';
 export interface WsErrorInfo {
   kind: WsErrorKind;
   message: string;

@@ -26,6 +26,30 @@ fn temp_name(ext: &str) -> String {
     format!("export-{}-{t}-{n}.{ext}", std::process::id())
 }
 
+/// Delete the `export-*.html` and `export-*.pdf` files a PDF export left in `cache` when the app stopped in the
+/// middle of one (they hold the document's text). Files named for process `pid` (this one) are left alone. Only
+/// plain files directly in `cache` are touched. Returns how many were removed.
+pub fn sweep_stale(cache: &Path, pid: u32) -> usize {
+    let Ok(entries) = std::fs::read_dir(cache) else { return 0 };
+    let mut removed = 0;
+    for e in entries.flatten() {
+        if !e.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        let Some(rest) = name.strip_prefix("export-") else { continue };
+        if !(rest.ends_with(".html") || rest.ends_with(".pdf")) {
+            continue;
+        }
+        // `export-<pid>-<nanos>-<n>.<ext>`, as `temp_name` writes them.
+        let Some(owner) = rest.split('-').next().and_then(|p| p.parse::<u32>().ok()) else { continue };
+        if owner != pid && std::fs::remove_file(e.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// Closes the window and deletes the temporary files when the job ends, however it ends.
 struct Cleanup {
     app: tauri::AppHandle,
@@ -159,6 +183,7 @@ async fn print(_window: &tauri::WebviewWindow, _pdf: &Path, _title: &str, _opts:
 
 #[tauri::command]
 pub async fn export_pdf(app: tauri::AppHandle, input: ExportInput, opts: Option<ExportOpts>) -> Result<ExportResult, String> {
+    super::export_html::check_doc_path(&app, input.doc_path.as_deref())?;
     let opts = opts.unwrap_or_default();
     let html = build_document(&input, &opts, true)?;
     let title = super::export_html::clean_title(&input.title);
@@ -175,6 +200,30 @@ pub async fn export_pdf(app: tauri::AppHandle, input: ExportInput, opts: Option<
 mod tests {
     use super::*;
     use crate::render::export_html::{Margins, PageSize};
+
+    #[test]
+    fn the_startup_sweep_removes_only_stale_export_temp_files() {
+        let d = tempfile::tempdir().unwrap();
+        let c = d.path();
+        let stale = ["export-1234-99-0.html", "export-1234-99-1.pdf", "EXPORT-7-1-2.HTML"];
+        let kept = ["export-42-5-0.html", "notes.html", "export-1-2-3.txt", "myexport-1-2.html", "export.html.bak"];
+        for n in stale.iter().chain(kept.iter()) {
+            std::fs::write(c.join(n), "doc text").unwrap();
+        }
+        std::fs::create_dir(c.join("export-9-9-9.html")).unwrap();
+        std::fs::create_dir(c.join("sub")).unwrap();
+        std::fs::write(c.join("sub").join("export-1-1-1.html"), "x").unwrap();
+        assert_eq!(sweep_stale(c, 42), stale.len());
+        for n in stale {
+            assert!(!c.join(n).exists(), "{n} should be gone");
+        }
+        for n in kept {
+            assert!(c.join(n).exists(), "{n} should stay");
+        }
+        assert!(c.join("export-9-9-9.html").is_dir() && c.join("sub").join("export-1-1-1.html").exists());
+        // A missing cache folder is nothing to do.
+        assert_eq!(sweep_stale(&c.join("missing"), 42), 0);
+    }
 
     #[test]
     fn page_sizes_and_margins_in_inches() {

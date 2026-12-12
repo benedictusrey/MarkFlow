@@ -440,8 +440,18 @@ where
     write_target(app, path, data).await
 }
 
+/// The document's path names the folder its local images are read from and where the dialog starts: only a granted
+/// path may (R131). Refused with the short code `not-granted`; an untitled document has none.
+pub fn check_doc_path(app: &tauri::AppHandle, doc_path: Option<&Path>) -> Result<(), String> {
+    use tauri::Manager;
+    let Some(p) = doc_path else { return Ok(()) };
+    let grants = app.try_state::<crate::grants::Grants>().ok_or_else(|| "not-granted".to_string())?;
+    grants.check(p).map(|_| ()).map_err(|_| "not-granted".to_string())
+}
+
 #[tauri::command]
 pub async fn export_html(app: tauri::AppHandle, input: ExportInput, opts: Option<ExportOpts>) -> Result<ExportResult, String> {
+    check_doc_path(&app, input.doc_path.as_deref())?;
     let opts = opts.unwrap_or_default();
     let doc_path = input.doc_path.clone();
     let title = input.title.clone();

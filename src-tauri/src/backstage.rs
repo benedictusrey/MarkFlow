@@ -23,7 +23,8 @@ pub fn file_info(path: &Path) -> Result<FileInfo, DocError> {
 }
 
 #[tauri::command]
-pub fn doc_info(path: PathBuf) -> Result<FileInfo, DocError> {
+pub fn doc_info(path: PathBuf, grants: tauri::State<'_, crate::grants::Grants>) -> Result<FileInfo, DocError> {
+    grants.check(&path)?;
     file_info(&path)
 }
 
@@ -57,8 +58,13 @@ pub fn list_templates(dir: &Path) -> Vec<Template> {
 }
 
 #[tauri::command]
-pub fn templates_list(state: tauri::State<'_, TemplatesState>) -> Vec<Template> {
-    list_templates(&state.dir)
+pub fn templates_list(state: tauri::State<'_, TemplatesState>, grants: tauri::State<'_, crate::grants::Grants>) -> Vec<Template> {
+    let list = list_templates(&state.dir);
+    // The template files are a Rust-side origin: New from template opens them (R131).
+    for t in &list {
+        grants.grant_file(&t.path);
+    }
+    list
 }
 
 /// Open the templates folder (made first if it is missing) in Explorer. This is the only folder the front end can

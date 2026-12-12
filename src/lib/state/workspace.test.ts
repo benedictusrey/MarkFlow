@@ -34,6 +34,17 @@ describe('opening a folder', () => {
     expect(calls.of('settings_set')).toContainEqual({ patch: { ui: { sidebar: { open: true, panel: 'explorer' } } } });
   });
 
+  it('a folder MarkFlow was not given says to choose it with Open folder', async () => {
+    mockBackend({
+      workspace_open: () => {
+        throw { kind: 'PathNotGranted', message: 'MarkFlow has not been given access to that folder.' };
+      },
+    });
+    expect(await openFolderAt('C:\\private')).toBe(false);
+    expect(workspace.root).toBeNull();
+    expect(documents.bar?.message).toBe("Couldn't open private: MarkFlow hasn't been given access to that folder. Choose it with Open folder.");
+  });
+
   it('says what went wrong when the folder is gone', async () => {
     mockBackend({
       workspace_open: () => {

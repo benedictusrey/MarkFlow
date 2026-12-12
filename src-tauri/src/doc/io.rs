@@ -3,6 +3,7 @@ use super::encoding::{self, Enc, Eol};
 use super::history::History;
 use super::watch::Watcher;
 use crate::error::DocError;
+use crate::grants::Grants;
 use serde::{Serialize, Serializer};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -218,9 +219,27 @@ pub fn save_tracked(path: &Path, text: &str, encoding: &Enc, bom: bool, eol: Eol
     Ok(info)
 }
 
+/// Open `path` if the webview may name it: a granted file, a file below a granted folder, or a Markdown/text file
+/// below the folder of an open document (the links of its preview). The document's folder then counts as open.
+pub fn open_granted(grants: &Grants, path: &Path) -> Result<LoadedDoc, DocError> {
+    grants.check_doc_read(path)?;
+    let doc = open(path)?;
+    grants.note_doc(path);
+    Ok(doc)
+}
+
+/// Save to `path` if it is granted (a Save as target comes from the dialog, which grants it).
+#[allow(clippy::too_many_arguments)]
+pub fn save_granted(grants: &Grants, path: &Path, text: &str, encoding: &Enc, bom: bool, eol: Eol, watch: &Watcher, history: &History) -> Result<SaveInfo, DocError> {
+    grants.check(path)?;
+    let info = save_tracked(path, text, encoding, bom, eol, watch, history)?;
+    grants.note_doc(path);
+    Ok(info)
+}
+
 #[tauri::command]
-pub async fn doc_open(app: tauri::AppHandle, path: PathBuf, watch: tauri::State<'_, Watcher>) -> Result<LoadedDoc, DocError> {
-    let doc = open(&path)?;
+pub async fn doc_open(app: tauri::AppHandle, path: PathBuf, watch: tauri::State<'_, Watcher>, grants: tauri::State<'_, Grants>) -> Result<LoadedDoc, DocError> {
+    let doc = open_granted(&grants, &path)?;
     watch.record(&path);
     crate::doc::image::note_doc(&app, &path);
     crate::commands::grant_asset_dir(&app, &path);
@@ -229,13 +248,15 @@ pub async fn doc_open(app: tauri::AppHandle, path: PathBuf, watch: tauri::State<
 
 /// Read a file again as the encoding the user chose ("Reopen with encoding").
 #[tauri::command]
-pub async fn doc_reopen(path: PathBuf, encoding: Enc, watch: tauri::State<'_, Watcher>) -> Result<LoadedDoc, DocError> {
+pub async fn doc_reopen(path: PathBuf, encoding: Enc, watch: tauri::State<'_, Watcher>, grants: tauri::State<'_, Grants>) -> Result<LoadedDoc, DocError> {
+    grants.check(&path)?;
     let doc = open_as(&path, Some(&encoding))?;
     watch.record(&path);
     Ok(doc)
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn doc_save(
     app: tauri::AppHandle,
     path: PathBuf,
@@ -245,8 +266,9 @@ pub async fn doc_save(
     eol: Eol,
     watch: tauri::State<'_, Watcher>,
     history: tauri::State<'_, History>,
+    grants: tauri::State<'_, Grants>,
 ) -> Result<SaveInfo, DocError> {
-    let info = save_tracked(&path, &text, &encoding, bom, eol, &watch, &history)?;
+    let info = save_granted(&grants, &path, &text, &encoding, bom, eol, &watch, &history)?;
     crate::doc::image::note_doc(&app, &path);
     crate::commands::grant_asset_dir(&app, &path);
     Ok(info)
@@ -284,6 +306,34 @@ mod tests {
         assert_eq!((as_latin.text.as_str(), as_latin.eol, as_latin.lossy), ("caf\u{e9}\n", Eol::Crlf, false));
         // Nothing was written: the file is exactly as it was.
         assert_eq!(std::fs::read(&f).unwrap(), [b'c', b'a', b'f', 0xe9, b'\r', b'\n']);
+    }
+
+    #[test]
+    fn open_and_save_take_only_granted_paths() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().canonicalize().unwrap();
+        let (granted, other) = (dir.join("granted.md"), dir.join("key.pem"));
+        std::fs::write(&granted, "mine").unwrap();
+        std::fs::write(&other, "secret").unwrap();
+        let g = Grants::default();
+        let watch = Watcher::new(Duration::from_millis(50), Arc::new(|_| {}));
+        let h = History::new(d.path().join("history"));
+        assert_eq!(open_granted(&g, &granted).unwrap_err(), DocError::PathNotGranted);
+        assert_eq!(save_granted(&g, &granted, "x", &Enc::Utf8, false, Eol::Lf, &watch, &h).unwrap_err(), DocError::PathNotGranted);
+        assert_eq!(std::fs::read_to_string(&granted).unwrap(), "mine", "a refused save writes nothing");
+        g.grant_file(&granted);
+        assert_eq!(open_granted(&g, &granted).unwrap().text, "mine");
+        save_granted(&g, &granted, "saved", &Enc::Utf8, false, Eol::Lf, &watch, &h).unwrap();
+        // Opening a document does not open the non-documents beside it, for reading or writing.
+        assert_eq!(open_granted(&g, &other).unwrap_err(), DocError::PathNotGranted);
+        assert_eq!(save_granted(&g, &other, "x", &Enc::Utf8, false, Eol::Lf, &watch, &h).unwrap_err(), DocError::PathNotGranted);
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "secret");
+        // Save as to a name the dialog returned.
+        let new = dir.join("copy.md");
+        assert_eq!(save_granted(&g, &new, "c", &Enc::Utf8, false, Eol::Lf, &watch, &h).unwrap_err(), DocError::PathNotGranted);
+        g.grant_file(&new);
+        save_granted(&g, &new, "c", &Enc::Utf8, false, Eol::Lf, &watch, &h).unwrap();
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "c");
     }
 
     #[test]

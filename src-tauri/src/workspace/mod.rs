@@ -29,6 +29,15 @@ pub enum WsError {
     BadPattern(String),
     #[error("{0}")]
     Io(String),
+    /// The folder did not come from a dialog, a drop, the command line or the recent list (R131).
+    #[error("MarkFlow has not been given access to that folder.")]
+    PathNotGranted,
+}
+
+impl From<crate::grants::PathNotGranted> for WsError {
+    fn from(_: crate::grants::PathNotGranted) -> Self {
+        WsError::PathNotGranted
+    }
 }
 
 impl WsError {
@@ -41,6 +50,7 @@ impl WsError {
             WsError::NotFound => "NotFound",
             WsError::BadPattern(_) => "BadPattern",
             WsError::Io(_) => "Io",
+            WsError::PathNotGranted => "PathNotGranted",
         }
     }
 }
@@ -76,5 +86,13 @@ pub struct Workspace {
 impl Workspace {
     pub fn root(&self) -> Result<PathBuf, WsError> {
         self.root.lock().ok().and_then(|r| r.clone()).ok_or(WsError::NoFolder)
+    }
+
+    /// The root, refused unless it is (still) below a granted folder. `workspace_open` only records a granted
+    /// root; this repeats the check for every command that works inside it.
+    pub fn granted_root(&self, grants: &crate::grants::Grants) -> Result<PathBuf, WsError> {
+        let root = self.root()?;
+        grants.check(&root)?;
+        Ok(root)
     }
 }

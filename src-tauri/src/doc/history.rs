@@ -190,7 +190,8 @@ pub async fn diff_lines(old: String, new: String) -> Vec<DiffLine> {
 }
 
 #[tauri::command]
-pub async fn history_list(path: PathBuf, history: tauri::State<'_, History>) -> Result<Vec<HistoryEntry>, String> {
+pub async fn history_list(path: PathBuf, history: tauri::State<'_, History>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<Vec<HistoryEntry>, String> {
+    grants.check(&path).map_err(|e| e.to_string())?;
     Ok(history.list(&path))
 }
 

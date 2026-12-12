@@ -30,6 +30,7 @@ beforeEach(() => {
     switch (cmd) {
       case 'doc_open':
         calls.opens.push(a.path);
+        if (a.path.startsWith('C:/secret/')) throw { kind: 'PathNotGranted', message: 'MarkFlow has not been given access to that file or folder.' };
         return loaded(a.path);
       case 'doc_save':
         if (saveError) throw saveError;
@@ -166,6 +167,22 @@ describe('documents store', () => {
     expect(await documents.open('C:/n/nope.md')).toBeNull();
     expect(documents.bar?.message).toBe("Couldn't find C:/n/nope.md");
     expect(documents.list).toHaveLength(1);
+  });
+
+  it('a path MarkFlow was not given shows a calm bar that says how to open it, and adds no tab', async () => {
+    expect(await documents.open('C:/secret/x.md')).toBeNull();
+    expect(documents.bar).toMatchObject({ tone: 'error' });
+    expect(documents.bar?.message).toBe("Couldn't open x.md: MarkFlow hasn't been given access to it. Choose it with Open.");
+    expect(documents.list).toHaveLength(1);
+  });
+
+  it('a save MarkFlow was not given access to says to use Save as', async () => {
+    files['C:/n/a.md'] = { text: 'a' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    documents.setText(id, 'b');
+    saveError = { kind: 'PathNotGranted', message: 'x' };
+    expect(await documents.save(id)).toBe(false);
+    expect(documents.bar?.message).toBe("Couldn't save a.md: MarkFlow hasn't been given access to that file, so use Save as to choose where it goes. Save a copy somewhere else?");
   });
 
   it('untitled numbering fills the lowest gap', () => {

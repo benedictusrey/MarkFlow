@@ -4,7 +4,18 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
-export type DocErrorKind = 'NotFound' | 'PermissionDenied' | 'ReadOnly' | 'Locked' | 'DiskFull' | 'InvalidEncoding' | 'UnsupportedImage' | 'ImageTooLarge' | 'Io';
+export type DocErrorKind =
+  | 'NotFound'
+  | 'PermissionDenied'
+  | 'ReadOnly'
+  | 'Locked'
+  | 'DiskFull'
+  | 'InvalidEncoding'
+  | 'UnsupportedImage'
+  | 'ImageTooLarge'
+  | 'Io'
+  /** The path did not come from a dialog, a drop, the command line, the recent list or an open folder (R131). */
+  | 'PathNotGranted';
 export interface DocErrorInfo {
   kind: DocErrorKind;
   message: string;
@@ -245,7 +256,7 @@ export interface ExportOptions {
   margins: 'narrow' | 'normal' | 'wide';
   headerFooter: boolean;
 }
-/** Saved (with the path written) or cancelled in the dialog. Rejects with a short code: `bad-extension`, `same-file`, `io`, `too-large`, `pdf-timeout`, `pdf-failed`. */
+/** Saved (with the path written) or cancelled in the dialog. Rejects with a short code: `bad-extension`, `same-file`, `io`, `too-large`, `pdf-timeout`, `pdf-failed`, `not-granted`. */
 export type ExportResult = { status: 'saved'; path: string } | { status: 'cancelled' };
 export const exportHtml = (input: ExportInput, opts: ExportOptions) => invoke<ExportResult>('export_html', { input, opts });
 export const exportPdf = (input: ExportInput, opts: ExportOptions) => invoke<ExportResult>('export_pdf', { input, opts });

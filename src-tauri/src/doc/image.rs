@@ -85,8 +85,9 @@ pub fn note_doc(app: &tauri::AppHandle, path: &Path) {
 }
 
 pub fn save_checked(known: &KnownPaths, doc_path: &Path, bytes: &[u8], now: NaiveDateTime) -> Result<String, DocError> {
+    // Only a document opened or saved through the granted `doc_open`/`doc_save` is known (R131).
     if !known.has_doc(doc_path) {
-        return Err(DocError::PermissionDenied);
+        return Err(DocError::PathNotGranted);
     }
     if bytes.len() as u64 > MAX_IMAGE_BYTES {
         return Err(DocError::ImageTooLarge);
@@ -95,11 +96,14 @@ pub fn save_checked(known: &KnownPaths, doc_path: &Path, bytes: &[u8], now: Naiv
 }
 
 pub fn import_checked(known: &KnownPaths, doc_path: &Path, source: &Path, now: NaiveDateTime) -> Result<String, DocError> {
-    if !known.has_doc(doc_path) || !known.take_drop(source) {
+    if !known.has_doc(doc_path) {
+        return Err(DocError::PathNotGranted);
+    }
+    if !known.take_drop(source) {
         return Err(DocError::PermissionDenied);
     }
     use std::io::Read;
-    let mut file = std::fs::File::open(source).map_err(map_io)?;
+    let file = std::fs::File::open(source).map_err(map_io)?;
     if file.metadata().map_err(map_io)?.len() > MAX_IMAGE_BYTES {
         return Err(DocError::ImageTooLarge);
     }
@@ -142,7 +146,7 @@ pub async fn image_save(request: tauri::ipc::Request<'_>, known: tauri::State<'_
         .get("x-doc-path")
         .and_then(|v| v.to_str().ok())
         .map(|v| PathBuf::from(percent_decode(v)))
-        .ok_or(DocError::PermissionDenied)?;
+        .ok_or(DocError::PathNotGranted)?;
     if bytes.len() as u64 > MAX_IMAGE_BYTES {
         return Err(DocError::ImageTooLarge);
     }
@@ -168,7 +172,7 @@ pub async fn image_import(doc_path: PathBuf, source: PathBuf, known: tauri::Stat
 /// decoded. Only documents the app opened or saved can be asked about, and only relative targets.
 fn beside(known: &KnownPaths, doc_path: &Path, target: &str) -> Result<(PathBuf, PathBuf), DocError> {
     if !known.has_doc(doc_path) {
-        return Err(DocError::PermissionDenied);
+        return Err(DocError::PathNotGranted);
     }
     let bare = target.split(['#', '?']).next().unwrap_or("");
     let decoded = percent_decode(bare);
@@ -378,7 +382,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let k = KnownPaths::default();
         let doc = dir.path().join("notes.md");
-        assert_eq!(save_checked(&k, &doc, &PNG, at()), Err(DocError::PermissionDenied));
+        assert_eq!(save_checked(&k, &doc, &PNG, at()), Err(DocError::PathNotGranted));
         assert!(!dir.path().join("assets").exists());
     }
 
@@ -407,7 +411,7 @@ mod tests {
         assert_eq!(import_checked(&k, &doc, &txt, at()), Err(DocError::UnsupportedImage));
         let k2 = KnownPaths::default();
         k2.note_drop(&[txt.clone()]);
-        assert_eq!(import_checked(&k2, &doc, &txt, at()), Err(DocError::PermissionDenied));
+        assert_eq!(import_checked(&k2, &doc, &txt, at()), Err(DocError::PathNotGranted));
     }
 
     #[test]
@@ -477,7 +481,7 @@ mod tests {
         std::fs::write(dir.path().join("assets").join("a b.png"), PNG).unwrap();
         std::fs::write(dir.path().join("other.txt"), "t").unwrap();
         let known = KnownPaths::default();
-        assert!(matches!(exists_beside(&known, &doc, "other.txt"), Err(DocError::PermissionDenied)), "unknown document");
+        assert!(matches!(exists_beside(&known, &doc, "other.txt"), Err(DocError::PathNotGranted)), "unknown document");
         known.note_doc(&doc);
         assert!(exists_beside(&known, &doc, "assets/a%20b.png#frag").unwrap());
         assert!(!exists_beside(&known, &doc, "missing.md").unwrap());

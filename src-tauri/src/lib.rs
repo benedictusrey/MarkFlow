@@ -3,6 +3,7 @@ pub mod backstage;
 pub mod commands;
 pub mod doc;
 pub mod error;
+pub mod grants;
 pub mod platform;
 pub mod render;
 pub mod settings;
@@ -17,6 +18,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             use tauri::{Emitter, Manager};
             let paths = commands::paths_from_args(argv.into_iter().skip(1), Some(std::path::Path::new(&cwd)));
+            // A second launch is a Rust-side origin: what it names is granted before the page hears of it (R131).
+            grants::grant_paths(app, &paths);
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
@@ -43,11 +46,16 @@ pub fn run() {
             let dir = config_dir(app.handle())?;
             app.manage(doc::recent::RecentState { dir: dir.clone(), lock: std::sync::Mutex::new(()) });
             app.manage(doc::image::KnownPaths::default());
+            app.manage(grants::Grants::default());
             app.manage(workspace::Workspace::default());
             app.manage(ai::commands::AiState::new(std::sync::Arc::new(ai::keystore::OsKeyStore)));
             app.manage(render::export_html::LastExport::default());
             app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()), generation: Default::default() });
 
+            // A PDF export cut short by a crash leaves its page (the document's text) in the cache: remove it.
+            if let Ok(cache) = cache_dir(app.handle()) {
+                render::export_pdf::sweep_stale(&cache, std::process::id());
+            }
             let data = data_dir(app.handle())?;
             app.manage(backstage::TemplatesState { dir: data.join("templates") });
             app.manage(themes::ThemesState { dir: data.join("themes"), lock: std::sync::Mutex::new(()) });
@@ -90,12 +98,14 @@ pub fn run() {
                     a.cancel_all();
                 }
             }
-            // The files the user drops are the only ones `image_import` will copy.
+            // The files the user drops are the only ones `image_import` will copy, and they (a dropped folder with
+            // everything below it) are granted before the page is told about the drop (R131).
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 use tauri::Manager;
                 if let Some(k) = window.app_handle().try_state::<doc::image::KnownPaths>() {
                     k.note_drop(paths);
                 }
+                grants::grant_paths(window.app_handle(), paths);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -239,6 +249,29 @@ mod tests {
     #[test]
     fn crate_builds() {
         assert_eq!(env!("CARGO_PKG_NAME"), "markflow");
+    }
+
+    /// The webview's content security policy: scripts only from the app, no eval, no remote script or connect
+    /// sources (AI and update requests go from Rust), no plugins, frames, workers or base/form redirection.
+    #[test]
+    fn the_csp_allows_no_eval_and_no_remote_scripts_or_connections() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let csp = conf["app"]["security"]["csp"].as_str().expect("a CSP string");
+        assert!(conf["app"]["security"]["devCsp"].is_null(), "no looser dev policy");
+        let directive = |name: &str| -> Vec<String> {
+            csp.split(';')
+                .map(str::trim)
+                .find_map(|d| d.strip_prefix(name).filter(|r| r.is_empty() || r.starts_with(' ')).map(|r| r.split_whitespace().map(String::from).collect()))
+                .unwrap_or_else(|| panic!("{name} is missing"))
+        };
+        assert!(!csp.contains("unsafe-eval") && !csp.contains("wasm-unsafe-eval"));
+        assert_eq!(directive("default-src"), ["'self'"]);
+        assert_eq!(directive("script-src"), ["'self'"]);
+        assert_eq!(directive("connect-src"), ["ipc:", "http://ipc.localhost"]);
+        for none in ["object-src", "base-uri", "form-action", "frame-src", "worker-src"] {
+            assert_eq!(directive(none), ["'none'"], "{none}");
+        }
+        assert!(conf["app"]["security"]["assetProtocol"]["scope"].as_array().is_some_and(|s| s.is_empty()), "the asset scope is fed only from grants");
     }
 
     #[test]

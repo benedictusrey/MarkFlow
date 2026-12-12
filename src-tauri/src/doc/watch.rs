@@ -143,8 +143,13 @@ impl Watcher {
 }
 
 #[tauri::command]
-pub async fn watch_set(paths: Vec<PathBuf>, watcher: tauri::State<'_, Watcher>) -> Result<(), String> {
-    watcher.set(paths)
+pub async fn watch_set(paths: Vec<PathBuf>, watcher: tauri::State<'_, Watcher>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<(), String> {
+    watcher.set(granted_only(paths, &grants))
+}
+
+/// Only granted files are watched (R131); an ungranted one is left out so the others are still watched.
+pub fn granted_only(paths: Vec<PathBuf>, grants: &crate::grants::Grants) -> Vec<PathBuf> {
+    paths.into_iter().filter(|p| grants.check(p).is_ok()).collect()
 }
 
 

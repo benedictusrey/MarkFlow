@@ -124,8 +124,8 @@ pub fn search(root: &Path, query: &str, opts: Opts, cap: usize, cancelled: &dyn 
 }
 
 #[tauri::command]
-pub async fn workspace_search(query: String, opts: Opts, ws: tauri::State<'_, Workspace>) -> Result<SearchOut, WsError> {
-    let root = ws.root()?;
+pub async fn workspace_search(query: String, opts: Opts, ws: tauri::State<'_, Workspace>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<SearchOut, WsError> {
+    let root = ws.granted_root(&grants)?;
     // A new search takes the next id; any older one sees it has been replaced and stops.
     let id = ws.search_gen.fetch_add(1, Ordering::SeqCst) + 1;
     let gen = ws.search_gen.clone();

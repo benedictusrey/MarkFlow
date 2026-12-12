@@ -95,7 +95,14 @@ pub fn headings_of(text: &str) -> Vec<crate::render::markdown::Heading> {
 }
 
 #[tauri::command]
-pub async fn workspace_open(dir: std::path::PathBuf, app: tauri::AppHandle, ws: tauri::State<'_, Workspace>) -> Result<Tree, WsError> {
+pub async fn workspace_open(
+    dir: std::path::PathBuf,
+    app: tauri::AppHandle,
+    ws: tauri::State<'_, Workspace>,
+    grants: tauri::State<'_, crate::grants::Grants>,
+) -> Result<Tree, WsError> {
+    // Only a folder from the Open folder dialog, a drop, the command line or the recent list, or one below it (R131).
+    grants.check(&dir)?;
     let root = super::confine::canonical_root(&dir)?;
     let (r2, root_for_list) = (root.clone(), root.clone());
     let entries = tauri::async_runtime::spawn_blocking(move || list_dir(&root_for_list, &root_for_list)).await.map_err(|e| WsError::Io(e.to_string()))??;
@@ -127,20 +134,24 @@ pub async fn workspace_close(ws: tauri::State<'_, Workspace>) -> Result<(), WsEr
 }
 
 #[tauri::command]
-pub async fn workspace_list(dir: std::path::PathBuf, ws: tauri::State<'_, Workspace>) -> Result<Vec<Entry>, WsError> {
-    let root = ws.root()?;
+pub async fn workspace_list(dir: std::path::PathBuf, ws: tauri::State<'_, Workspace>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<Vec<Entry>, WsError> {
+    let root = ws.granted_root(&grants)?;
     tauri::async_runtime::spawn_blocking(move || list_dir(&root, &dir)).await.map_err(|e| WsError::Io(e.to_string()))?
 }
 
 #[tauri::command]
-pub async fn workspace_index(ws: tauri::State<'_, Workspace>) -> Result<Index, WsError> {
-    let root = ws.root()?;
+pub async fn workspace_index(ws: tauri::State<'_, Workspace>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<Index, WsError> {
+    let root = ws.granted_root(&grants)?;
     tauri::async_runtime::spawn_blocking(move || build_index(&root, INDEX_CAP)).await.map_err(|e| WsError::Io(e.to_string()))
 }
 
 #[tauri::command]
-pub async fn workspace_headings(path: std::path::PathBuf, ws: tauri::State<'_, Workspace>) -> Result<Vec<crate::render::markdown::Heading>, WsError> {
-    let root = ws.root()?;
+pub async fn workspace_headings(
+    path: std::path::PathBuf,
+    ws: tauri::State<'_, Workspace>,
+    grants: tauri::State<'_, crate::grants::Grants>,
+) -> Result<Vec<crate::render::markdown::Heading>, WsError> {
+    let root = ws.granted_root(&grants)?;
     tauri::async_runtime::spawn_blocking(move || {
         let p = existing_inside(&root, &path)?;
         let doc = crate::doc::io::open(&p).map_err(|e| WsError::Io(e.to_string()))?;

@@ -78,8 +78,9 @@ pub fn delete_with(root: &Path, path: &Path, trash: &dyn Fn(&Path) -> Result<(),
 }
 
 #[tauri::command]
-pub async fn workspace_create(parent: PathBuf, name: String, kind: NewKind, ws: tauri::State<'_, Workspace>) -> Result<String, WsError> {
-    let root = ws.root()?;
+pub async fn workspace_create(parent: PathBuf, name: String, kind: NewKind, ws: tauri::State<'_, Workspace>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<String, WsError> {
+    // What is made lies inside the root, so it is granted through the root's grant.
+    let root = ws.granted_root(&grants)?;
     tauri::async_runtime::spawn_blocking(move || create(&root, &parent, &name, kind)).await.map_err(|e| WsError::Io(e.to_string()))?
 }
 
@@ -91,9 +92,12 @@ pub async fn workspace_rename(
     ws: tauri::State<'_, Workspace>,
     history: tauri::State<'_, crate::doc::history::History>,
     ignores: tauri::State<'_, crate::suggest::ignores::IgnoreStore>,
+    grants: tauri::State<'_, crate::grants::Grants>,
 ) -> Result<String, WsError> {
-    let root = ws.root()?;
+    let root = ws.granted_root(&grants)?;
     let (from, to) = tauri::async_runtime::spawn_blocking(move || rename(&root, &path, &new_name)).await.map_err(|e| WsError::Io(e.to_string()))??;
+    // A rename keeps the grant (R131).
+    grants.rename(&from, &to);
     history_follows(&history, &from, &to);
     sidecars_follow(&ignores, &from, &to);
     Ok(shown(&to))
@@ -152,8 +156,8 @@ pub fn files_moved(from: &Path, to: &Path) -> Vec<(PathBuf, PathBuf)> {
 }
 
 #[tauri::command]
-pub async fn workspace_delete(path: PathBuf, ws: tauri::State<'_, Workspace>) -> Result<(), WsError> {
-    let root = ws.root()?;
+pub async fn workspace_delete(path: PathBuf, ws: tauri::State<'_, Workspace>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<(), WsError> {
+    let root = ws.granted_root(&grants)?;
     tauri::async_runtime::spawn_blocking(move || delete_with(&root, &path, &|p| trash::delete(p).map_err(|e| e.to_string()).map(|_| ())).map(|_| ()))
         .await
         .map_err(|e| WsError::Io(e.to_string()))?

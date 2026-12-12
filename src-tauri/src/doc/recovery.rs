@@ -2,6 +2,7 @@
 //! the app has been idle for a while, and immediately on exit or Windows shutdown.
 use super::encoding::Eol;
 use super::io::atomic_write;
+use crate::grants::Grants;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
@@ -134,9 +135,29 @@ impl Drop for Inner {
     }
 }
 
+/// A snapshot keeps the path of a document only when that path is granted: the next session grants what it
+/// recovers (R131), so an ungranted path here would be laundered into a grant. Such a document comes back untitled.
+pub fn granted_only(mut docs: Vec<SnapshotDoc>, grants: &Grants) -> Vec<SnapshotDoc> {
+    for d in &mut docs {
+        if d.path.as_deref().is_some_and(|p| grants.check(p).is_err()) {
+            d.path = None;
+        }
+    }
+    docs
+}
+
+/// The recovered documents, their paths granted.
+pub fn list_granted(recovery: &Recovery, grants: &Grants) -> Vec<SnapshotDoc> {
+    let docs = recovery.list();
+    for p in docs.iter().filter_map(|d| d.path.as_deref()) {
+        grants.grant_file(p);
+    }
+    docs
+}
+
 #[tauri::command]
-pub async fn recovery_push(docs: Vec<SnapshotDoc>, recovery: tauri::State<'_, Recovery>) -> Result<(), String> {
-    recovery.push(docs);
+pub async fn recovery_push(docs: Vec<SnapshotDoc>, recovery: tauri::State<'_, Recovery>, grants: tauri::State<'_, Grants>) -> Result<(), String> {
+    recovery.push(granted_only(docs, &grants));
     Ok(())
 }
 
@@ -147,8 +168,8 @@ pub async fn recovery_flush(recovery: tauri::State<'_, Recovery>) -> Result<(), 
 }
 
 #[tauri::command]
-pub async fn recovery_list(recovery: tauri::State<'_, Recovery>) -> Result<Vec<SnapshotDoc>, String> {
-    Ok(recovery.list())
+pub async fn recovery_list(recovery: tauri::State<'_, Recovery>, grants: tauri::State<'_, Grants>) -> Result<Vec<SnapshotDoc>, String> {
+    Ok(list_granted(&recovery, &grants))
 }
 
 #[tauri::command]
@@ -259,4 +280,29 @@ mod tests {
         std::fs::write(dir.join("session.json"), "{not json").unwrap();
         assert!(Recovery::new(dir, Duration::from_secs(1)).list().is_empty());
     }
+
+    #[test]
+    fn only_granted_paths_are_kept_and_recovered_paths_are_granted() {
+        let d = tempfile::tempdir().unwrap();
+        let (mine, other) = (d.path().join("mine.md"), d.path().join("other.md"));
+        std::fs::write(&mine, "m").unwrap();
+        let g = Grants::default();
+        g.grant_file(&mine);
+        let mut a = snap("a", "x");
+        a.path = Some(mine.clone());
+        let mut b = snap("b", "y");
+        b.path = Some(other.clone());
+        let kept = granted_only(vec![a, b, snap("c", "z")], &g);
+        assert_eq!(kept[0].path.as_deref(), Some(mine.as_path()));
+        assert_eq!(kept[1].path, None, "an ungranted path is dropped, the text kept");
+        assert_eq!(kept[1].text, "y");
+        let r = Recovery::new(d.path().join("recovery"), Duration::from_secs(60));
+        r.push(kept);
+        r.flush();
+        let next = Grants::default();
+        assert_eq!(list_granted(&r, &next).len(), 3);
+        assert!(next.check(&mine).is_ok());
+        assert!(next.check(&other).is_err());
+    }
+
 }

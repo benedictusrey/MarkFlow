@@ -72,6 +72,38 @@ fn note_picked(app: &tauri::AppHandle, paths: &[PathBuf]) {
     }
 }
 
+/// What the user picked becomes usable: an image may be copied once (`image_import`); a file or folder is granted
+/// (R131), a folder with everything below it.
+fn note_dialog_pick(app: &tauri::AppHandle, kind: PickKind, picked: &[PathBuf]) {
+    match kind {
+        PickKind::Image => note_picked(app, picked),
+        PickKind::File => {
+            use tauri::Manager;
+            if let Some(g) = app.try_state::<crate::grants::Grants>() {
+                for p in picked {
+                    g.grant_file(p);
+                }
+            }
+        }
+        PickKind::Folder => {
+            use tauri::Manager;
+            if let Some(g) = app.try_state::<crate::grants::Grants>() {
+                for p in picked {
+                    g.grant_root(p);
+                }
+            }
+        }
+    }
+}
+
+/// The Save as target the user chose is granted (it may not exist yet).
+fn note_save_target(app: &tauri::AppHandle, path: Option<&PathBuf>) {
+    use tauri::Manager;
+    if let (Some(p), Some(g)) = (path, app.try_state::<crate::grants::Grants>()) {
+        g.grant_file(p);
+    }
+}
+
 fn into_paths(v: Vec<FilePath>) -> Vec<PathBuf> {
     v.into_iter().filter_map(|p| p.into_path().ok()).collect()
 }
@@ -133,9 +165,7 @@ pub async fn dialog_open(app: tauri::AppHandle, kind: PickKind, multiple: bool) 
     #[cfg(debug_assertions)]
     if let Some(scripted) = scripted::next() {
         let picked = scripted.unwrap_or_default();
-        if matches!(kind, PickKind::Image) {
-            note_picked(&app, &picked);
-        }
+        note_dialog_pick(&app, kind, &picked);
         return Ok(picked);
     }
     let handle = app.clone();
@@ -148,9 +178,7 @@ pub async fn dialog_open(app: tauri::AppHandle, kind: PickKind, multiple: bool) 
             (PickKind::Image, true) => add_image_filters(b).blocking_pick_files().map(into_paths).unwrap_or_default(),
             (PickKind::Image, false) => add_image_filters(b).blocking_pick_file().map(|p| into_paths(vec![p])).unwrap_or_default(),
         };
-        if matches!(kind, PickKind::Image) {
-            note_picked(&handle, &picked);
-        }
+        note_dialog_pick(&handle, kind, &picked);
         Ok(picked)
     })
     .await
@@ -161,17 +189,23 @@ pub async fn dialog_open(app: tauri::AppHandle, kind: PickKind, multiple: bool) 
 pub async fn dialog_save(app: tauri::AppHandle, default_name: String, default_dir: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
     #[cfg(debug_assertions)]
     if let Some(scripted) = scripted::next() {
-        return Ok(scripted.and_then(|v| v.into_iter().next()));
+        let picked = scripted.and_then(|v| v.into_iter().next());
+        note_save_target(&app, picked.as_ref());
+        return Ok(picked);
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    let handle = app.clone();
+    // `default_dir` only says where the dialog starts; the user still chooses, and only that choice is granted.
+    let picked = tauri::async_runtime::spawn_blocking(move || {
         let mut b = add_filters(app.dialog().file()).set_file_name(default_name);
         if let Some(dir) = default_dir {
             b = b.set_directory(dir);
         }
-        Ok(b.blocking_save_file().and_then(|p| p.into_path().ok()))
+        b.blocking_save_file().and_then(|p| p.into_path().ok())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    note_save_target(&handle, picked.as_ref());
+    Ok(picked)
 }
 
 /// Paths from a process argument list: flags are skipped, relative paths resolve against `cwd`.
@@ -236,10 +270,12 @@ pub fn open_external(app: tauri::AppHandle, url: String) -> Result<(), String> {
     app.opener().open_url(checked, None::<&str>).map_err(|e| e.to_string())
 }
 
-/// Files named on the command line when the app was launched.
+/// Files named on the command line when the app was launched. They are granted (R131).
 #[tauri::command]
-pub fn startup_paths() -> Vec<String> {
-    paths_from_args(std::env::args().skip(1), None)
+pub fn startup_paths(app: tauri::AppHandle) -> Vec<String> {
+    let paths = paths_from_args(std::env::args().skip(1), None);
+    crate::grants::grant_paths(&app, &paths);
+    paths
 }
 
 #[cfg(test)]

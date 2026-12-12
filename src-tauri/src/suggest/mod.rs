@@ -327,8 +327,12 @@ pub async fn suggest_check(
     families: Families,
     checker: tauri::State<'_, Checker>,
     ws: tauri::State<'_, Workspace>,
+    grants: tauri::State<'_, crate::grants::Grants>,
 ) -> Result<CheckResponse, String> {
-    let root = ws.root().ok();
+    let root = ws.granted_root(&grants).ok();
+    // The link checks look beside the document: only a granted document's folder is looked at (R131). An ungranted
+    // path is checked as an untitled document would be.
+    let doc_path = doc_path.filter(|p| grants.check(p).is_ok());
     let c = checker.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         c.respond(&Request { blocks: &blocks, outline: &outline, anchors: &anchors, outline_complete, level, families, doc_path: doc_path.as_deref(), root: root.as_deref(), language: &language })

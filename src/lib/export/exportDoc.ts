@@ -27,6 +27,8 @@ function message(code: string, kind: ExportKind, name: string): string {
       return t('export.tooLarge', { name });
     case 'io':
       return t('export.ioFailed');
+    case 'not-granted':
+      return t('export.notGranted');
     default:
       return t('export.kindFailed', { name });
   }

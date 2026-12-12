@@ -57,5 +57,8 @@ describe('exportDocument', () => {
     answer = new Error('pdf-timeout');
     await exportDocument('pdf');
     expect(documents.bar?.message).toMatch(/too long/);
+    answer = new Error('not-granted');
+    await exportDocument('docx');
+    expect(documents.bar?.message).toBe("Couldn't export: MarkFlow hasn't been given access to this document's file. Save it with Save as, then export again.");
   });
 });

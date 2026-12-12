@@ -1,5 +1,6 @@
 //! Recent files and folders: `<config>/MarkFlow/recent.json`, pinned entries first, then most recent.
 use crate::error::SettingsError;
+use crate::grants::Grants;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -137,16 +138,34 @@ pub fn touch(dir: &Path, path: &Path, kind: Kind) {
     let _ = add_at(dir, path, kind, now_ms());
 }
 
-#[tauri::command]
-pub fn recent_list(state: tauri::State<'_, RecentState>) -> Recent {
-    let _g = state.lock.lock().unwrap_or_else(|e| e.into_inner());
-    list(&state.dir)
+/// The recent list, read from Rust storage, is a grant origin (R131): its files and folders may be opened again.
+pub fn list_granted(dir: &Path, grants: &Grants) -> Recent {
+    let r = list(dir);
+    for e in &r.files {
+        grants.grant_file(&e.path);
+    }
+    for e in &r.folders {
+        grants.grant_root(&e.path);
+    }
+    r
+}
+
+/// Only what is already granted may be added: otherwise the list would launder any path into a grant.
+pub fn add_granted(dir: &Path, grants: &Grants, path: &Path, kind: Kind, now: u64) -> Result<(), SettingsError> {
+    grants.check(path).map_err(|e| SettingsError::State(e.to_string()))?;
+    add_at(dir, path, kind, now)
 }
 
 #[tauri::command]
-pub fn recent_add(state: tauri::State<'_, RecentState>, path: PathBuf, kind: Kind) -> Result<(), SettingsError> {
+pub fn recent_list(state: tauri::State<'_, RecentState>, grants: tauri::State<'_, Grants>) -> Recent {
     let _g = state.lock.lock().unwrap_or_else(|e| e.into_inner());
-    add_at(&state.dir, &path, kind, now_ms())
+    list_granted(&state.dir, &grants)
+}
+
+#[tauri::command]
+pub fn recent_add(state: tauri::State<'_, RecentState>, grants: tauri::State<'_, Grants>, path: PathBuf, kind: Kind) -> Result<(), SettingsError> {
+    let _g = state.lock.lock().unwrap_or_else(|e| e.into_inner());
+    add_granted(&state.dir, &grants, &path, kind, now_ms())
 }
 
 #[tauri::command]
@@ -237,4 +256,26 @@ mod tests {
         remove(d.path(), &p(9)).unwrap();
         assert_eq!(list(d.path()).files.len(), 1);
     }
+
+    #[test]
+    fn listed_entries_are_granted_and_only_granted_paths_are_added() {
+        let store = tempfile::tempdir().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let (f, other, folder) = (d.path().join("a.md"), d.path().join("b.md"), d.path().join("notes"));
+        std::fs::write(&f, "a").unwrap();
+        std::fs::write(&other, "b").unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        let g = Grants::default();
+        assert!(add_granted(store.path(), &g, &other, Kind::File, 1).is_err());
+        assert!(list(store.path()).files.is_empty(), "nothing laundered into the list");
+        add_at(store.path(), &f, Kind::File, 1).unwrap();
+        add_at(store.path(), &folder, Kind::Folder, 1).unwrap();
+        let fresh = Grants::default();
+        list_granted(store.path(), &fresh);
+        assert!(fresh.check(&f).is_ok());
+        assert!(fresh.check(&folder.join("x.md")).is_ok());
+        assert!(fresh.check(&other).is_err());
+        assert!(add_granted(store.path(), &fresh, &f, Kind::File, 2).is_ok());
+    }
+
 }
