@@ -118,7 +118,7 @@ class Documents {
   beforeSave: ((id: string) => Promise<void>) | null = null;
   /** Called after a document was written to its own file (Save, Save as): the shell reloads settings.json from here. */
   /** Called after any document was written (the checks that look at the disk look again). */
-  readonly savedListeners = new Set<() => void>();
+  readonly savedListeners = new Set<(path: string | null) => void>();
   afterSave: ((doc: Doc) => void) | null = null;
   /** Called when Save as gave a document a new path (things kept per file move with it). */
   afterSaveAs: ((doc: Doc) => void) | null = null;
@@ -461,7 +461,7 @@ class Documents {
     if (this.bar?.docId === doc.id || this.bar?.conflictDocId === doc.id) this.bar = null;
     void this.#recent(doc.path, 'file');
     this.afterSave?.(doc);
-    this.savedListeners.forEach((f) => f());
+    this.savedListeners.forEach((f) => f(doc.path));
     return true;
   }
 
@@ -520,7 +520,7 @@ class Documents {
     this.bar = null;
     void this.#recent(path, 'file');
     this.afterSave?.(doc);
-    this.savedListeners.forEach((f) => f());
+    this.savedListeners.forEach((f) => f(doc.path));
     return true;
   }
 

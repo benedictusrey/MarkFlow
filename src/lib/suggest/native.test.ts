@@ -16,8 +16,9 @@ import { ignores, setDocPathProvider } from './engine.svelte';
 import { registerBuiltinSources } from './hygiene';
 import { collectBlocks } from './blocks';
 import { documents } from '../state/documents.svelte';
-import { watcherEvents } from '../state/workspace.svelte';
-import { forgetChecked, lintSource, registerNativeSources, spellingSource, styleSource } from './native';
+import { watcherEvents, workspace } from '../state/workspace.svelte';
+import { forgetChecked, lintSource, refreshDiskChecks, registerNativeSources, spellingSource, styleSource } from './native';
+import { subscribeSources } from './sources';
 import { diagnosticSources } from './sources';
 import type { Diagnostic, SourceContext, TextRange } from './types';
 
@@ -404,13 +405,15 @@ describe('what is remembered goes stale', () => {
     const sentAfter = async (fire: () => void) => {
       const n = checks().length;
       fire();
+      // The refresh waits for a burst of events to end.
+      await ms(800);
       await run();
       expect(checks()).toHaveLength(n + 1);
       return checks().at(-1)!.blocks.map((x) => x.text);
     };
     expect(await sentAfter(() => window.dispatchEvent(new Event('focus')))).toEqual(['[a](x.md)', '[ref]: y.md']);
-    await sentAfter(() => watcherEvents.forEach((f) => f()));
-    await sentAfter(() => documents.savedListeners.forEach((f) => f()));
+    await sentAfter(() => watcherEvents.forEach((f) => f(['C:\\notes\\x.md'])));
+    await sentAfter(() => documents.savedListeners.forEach((f) => f('C:\\notes\\other.md')));
     await run();
     const n = checks().length;
     await vi.advanceTimersByTimeAsync(31_000);
@@ -428,11 +431,11 @@ describe('what is remembered goes stale', () => {
     expect(host.querySelectorAll('.mf-diag').length).toBe(1);
     exists = true;
     window.dispatchEvent(new Event('focus'));
-    await ms(700);
+    await ms(1500);
     expect(host.querySelectorAll('.mf-diag').length).toBe(0);
     exists = false;
-    watcherEvents.forEach((f) => f());
-    await ms(700);
+    watcherEvents.forEach((f) => f(['C:\\notes\\x.md']));
+    await ms(1500);
     expect(host.querySelectorAll('.mf-diag').length).toBe(1);
   });
 
@@ -495,5 +498,107 @@ describe('a view that is shown again', () => {
     pane.removeAttribute('inert');
     await ms(1500);
     expect(pane.querySelector('.mf-diag-style')?.textContent).toBe('thing');
+  });
+});
+
+describe('a spell recovery keeps what was found', () => {
+  it('keeps the marks of remembered blocks in the scan that learns the generation moved, and sends them again after', async () => {
+    const text = 'say teh thing\n\nanother para';
+    answer = (a) => a.blocks.map((b) => ({ id: b.id, diags: b.text.includes('teh') ? [spellDiag(4, 7)] : [] }));
+    const s1 = stateOf('say teh thing');
+    const first = await spellingSource.run(s1.doc, whole(s1), ctxOf(s1));
+    expect(first).toHaveLength(1);
+    let told = 0;
+    const off = subscribeSources(() => told++);
+    offs.push(off);
+    // The spell checker moved on while the first block was remembered; a second block makes the next request.
+    spellState = { generation: 2, available: true };
+    const s2 = stateOf(text);
+    const out = await spellingSource.run(s2.doc, whole(s2), ctxOf(s2));
+    expect(checks()).toHaveLength(2);
+    expect(checks()[1]!.blocks.map((b) => b.text)).toEqual(['another para']);
+    expect(out.map((d) => d.rule)).toEqual(['spelling.misspelled']);
+    expect(told).toBeGreaterThan(0);
+    // The remembered block was dropped, so the next scan sends it with the new generation.
+    const out2 = await spellingSource.run(s2.doc, [...whole(s2)], ctxOf(s2));
+    expect(checks()[2]!.blocks.map((b) => b.text)).toEqual(['say teh thing']);
+    expect(out2).toHaveLength(1);
+  });
+});
+
+describe('disk rechecks are throttled', () => {
+  const listen = () => {
+    const n = { count: 0 };
+    offs.push(subscribeSources(() => n.count++));
+    return n;
+  };
+  const remember = async (text: string) => {
+    const state = stateOf(text);
+    await lintSource.run(state.doc, whole(state), ctxOf(state));
+  };
+
+  it('turns a burst of 20 watcher events into one refresh', async () => {
+    offs.push(registerNativeSources());
+    await remember('[a](x.md)\n');
+    const n = listen();
+    for (let i = 0; i < 20; i++) {
+      watcherEvents.forEach((f) => f(['C:\\notes']));
+      await ms(30);
+    }
+    expect(n.count).toBe(0);
+    await ms(800);
+    expect(n.count).toBe(1);
+  });
+
+  it('does nothing on focus when no remembered block depends on the disk', async () => {
+    offs.push(registerNativeSources());
+    await remember('plain text only\n');
+    const n = listen();
+    window.dispatchEvent(new Event('focus'));
+    await ms(1000);
+    expect(n.count).toBe(0);
+  });
+
+  it('ignores paths outside the folder, and the echo of a save of the same file', async () => {
+    offs.push(registerNativeSources());
+    workspace.root = 'C:\\notes';
+    await remember('[a](x.md)\n');
+    const n = listen();
+    watcherEvents.forEach((f) => f(['D:\\elsewhere']));
+    await ms(1000);
+    expect(n.count).toBe(0);
+    // A save refreshes once; the watcher's echo of that same write (the file, or its folder) adds nothing.
+    documents.savedListeners.forEach((f) => f('C:\\notes\\main.md'));
+    watcherEvents.forEach((f) => f(['C:\\notes']));
+    watcherEvents.forEach((f) => f(['C:\\notes\\main.md']));
+    await ms(1000);
+    expect(n.count).toBe(1);
+    workspace.root = null;
+  });
+
+  it('wakes only the editors that hold blocks with links', async () => {
+    offs.push(registerNativeSources());
+    const ids: string[][] = [];
+    offs.push(subscribeSources((d) => ids.push([...(d ?? [])])));
+    const a = stateOf('[a](x.md)\n');
+    await lintSource.run(a.doc, whole(a), { ...ctxOf(a), docId: 'd1' });
+    const b = stateOf('plain\n');
+    await lintSource.run(b.doc, whole(b), { ...ctxOf(b), docId: 'd2' });
+    window.dispatchEvent(new Event('focus'));
+    await ms(1000);
+    expect(ids).toEqual([['d1']]);
+    forgetChecked('d2');
+  });
+
+  it('does not keep what was asked before a refresh when its answer arrives after it', async () => {
+    const state = stateOf('[a](x.md)\n');
+    answer = (a) => {
+      refreshDiskChecks();
+      return a.blocks.map((b) => ({ id: b.id, diags: [] }));
+    };
+    await lintSource.run(state.doc, whole(state), ctxOf(state));
+    answer = (a) => a.blocks.map((b) => ({ id: b.id, diags: [] }));
+    await lintSource.run(state.doc, [...whole(state)], ctxOf(state));
+    expect(checks()).toHaveLength(2);
   });
 });

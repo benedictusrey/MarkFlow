@@ -7,7 +7,7 @@ import { settings } from '../state/settings.svelte';
 import { forgetAnchors, scanDocument, type Block } from './blocks';
 import { docPath, suggestionEnabled } from './engine.svelte';
 import { documents } from '../state/documents.svelte';
-import { watcherEvents } from '../state/workspace.svelte';
+import { watcherEvents, workspace } from '../state/workspace.svelte';
 import { notifySourcesChanged, registerDiagnosticSource } from './sources';
 import type { DiagKind, Diagnostic, DiagnosticSource, Fix, SourceContext, TextRange } from './types';
 
@@ -65,17 +65,53 @@ export function forgetChecked(docId?: string): void {
   }
 }
 
-/** Forget what depends on the disk, in every document, and have the editors look at their documents again. */
+/** Bumped by every refresh of what depends on the disk; an answer asked for before one is not kept for those blocks. */
+let diskEpoch = 0;
+
+/** Forget what depends on the disk, and have the editors that hold such blocks look at their documents again. */
 export function refreshDiskChecks(): void {
-  for (const m of checked.values()) {
+  diskEpoch++;
+  const holders = new Set<string>();
+  for (const [docId, m] of checked) {
     for (const [k, f] of m.found) {
       if (f.disk) {
+        holders.add(docId);
         m.found.delete(k);
         m.chars -= k.length;
       }
     }
   }
-  notifySourcesChanged();
+  if (holders.size > 0) notifySourcesChanged(holders);
+}
+
+/** Events come in bursts (a save, a build, a sync): one refresh follows when they have stopped. */
+const REFRESH_DELAY_MS = 750;
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleDiskRefresh(): void {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(refreshDiskChecks, REFRESH_DELAY_MS);
+}
+
+const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const parentOf = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf('/')));
+/** The last save: its echo from the file watcher (the file, or its folder) is not news. */
+let lastSave: { at: number; path: string | null } = { at: 0, path: null };
+const ECHO_MS = 2000;
+
+function onSaved(path: string | null): void {
+  lastSave = { at: Date.now(), path: path === null ? null : norm(path) };
+  scheduleDiskRefresh();
+}
+
+function onWatched(paths: string[] | null): void {
+  if (paths) {
+    const root = workspace.root === null ? null : norm(workspace.root);
+    const inside = paths.map(norm).filter((p) => root === null || p === root || p.startsWith(`${root}/`));
+    if (inside.length === 0) return;
+    const echo = lastSave.path !== null && Date.now() - lastSave.at < ECHO_MS && inside.every((p) => p === lastSave.path || p === parentOf(lastSave.path!));
+    if (echo) return;
+  }
+  scheduleDiskRefresh();
 }
 
 function hashOf(s: string): string {
@@ -114,7 +150,10 @@ async function ask(doc: unknown, changed: TextRange[], ctx: SourceContext): Prom
     if (f && f.disk && now - f.at > DISK_TTL_MS) return undefined;
     return f;
   };
-  const fresh = blocks.filter((b) => !known(b));
+  // What is remembered now is what these blocks show, whatever the answer does to the memory afterwards.
+  const remembered = new Map(blocks.map((b) => [b.id, known(b)?.diags]));
+  const fresh = blocks.filter((b) => remembered.get(b.id) === undefined);
+  const asked = diskEpoch;
   const got = new Map<number, NativeDiag[]>();
   if (fresh.length > 0) {
     const answer = await suggestCheck({
@@ -130,9 +169,12 @@ async function ask(doc: unknown, changed: TextRange[], ctx: SourceContext): Prom
     });
     if (answer && Array.isArray(answer.blocks)) {
       // The spell checker moved on (a word was added, it went away or came back): what was found before is stale.
-      if (memory.spell !== null && memory.spell !== answer.spell.generation) {
+      const moved = memory.spell !== null && memory.spell !== answer.spell.generation;
+      if (moved) {
         memory.found.clear();
         memory.chars = 0;
+        // The blocks that were remembered are shown as they were; the next scan sends them with the new generation.
+        queueMicrotask(() => notifySourcesChanged(new Set([ctx.docId])));
       }
       memory.spell = answer.spell.generation;
       // An answer made without the checker, or against an outline that was not whole, is used once and not kept.
@@ -142,7 +184,7 @@ async function ask(doc: unknown, changed: TextRange[], ctx: SourceContext): Prom
         if (!sent.has(r.id)) continue;
         got.set(r.id, r.diags);
         const b = blocks.find((x) => x.id === r.id)!;
-        if (!keepSpelling || (!scan.complete && usesOutline(b))) continue;
+        if (!keepSpelling || (!scan.complete && usesOutline(b)) || (usesDisk(b) && asked !== diskEpoch)) continue;
         const k = keys.get(r.id)!;
         if (memory.found.size >= REMEMBER_MAX || memory.chars + k.length > REMEMBER_CHARS) {
           memory.found.clear();
@@ -155,7 +197,7 @@ async function ask(doc: unknown, changed: TextRange[], ctx: SourceContext): Prom
   }
   const out: Diagnostic[] = [];
   for (const block of blocks) {
-    for (const d of got.get(block.id) ?? known(block)?.diags ?? []) {
+    for (const d of got.get(block.id) ?? remembered.get(block.id) ?? []) {
       const diag = toDiagnostic(d, block);
       if (diag) out.push(diag);
     }
@@ -194,13 +236,15 @@ export function registerNativeSources(): () => void {
   const offs = [registerDiagnosticSource(lintSource), registerDiagnosticSource(spellingSource), registerDiagnosticSource(styleSource)];
   // What looked at the disk is looked at again when the window comes back, a document was saved, or the files under
   // the folder (or the folder itself) changed.
-  window.addEventListener('focus', refreshDiskChecks);
-  documents.savedListeners.add(refreshDiskChecks);
-  watcherEvents.add(refreshDiskChecks);
+  window.addEventListener('focus', scheduleDiskRefresh);
+  documents.savedListeners.add(onSaved);
+  watcherEvents.add(onWatched);
   return () => {
     offs.forEach((off) => off());
-    window.removeEventListener('focus', refreshDiskChecks);
-    documents.savedListeners.delete(refreshDiskChecks);
-    watcherEvents.delete(refreshDiskChecks);
+    clearTimeout(refreshTimer);
+    lastSave = { at: 0, path: null };
+    window.removeEventListener('focus', scheduleDiskRefresh);
+    documents.savedListeners.delete(onSaved);
+    watcherEvents.delete(onWatched);
   };
 }

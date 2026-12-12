@@ -7,7 +7,9 @@
 import type { DiagnosticSource } from './types';
 
 const sources = new Map<string, DiagnosticSource>();
-const listeners = new Set<() => void>();
+/** Told that what sources say may be different now; `docIds` names the documents concerned (all of them when absent). */
+type Listener = (docIds?: ReadonlySet<string>) => void;
+const listeners = new Set<Listener>();
 
 /** Add a source; the returned function removes it. A second source with the same id is refused. */
 export function registerDiagnosticSource(source: DiagnosticSource): () => void {
@@ -25,12 +27,12 @@ export function registerDiagnosticSource(source: DiagnosticSource): () => void {
 export const diagnosticSources = (): DiagnosticSource[] => [...sources.values()];
 
 /** Called when a source comes or goes (editors look at their documents again). */
-export function subscribeSources(cb: () => void): () => void {
+export function subscribeSources(cb: Listener): () => void {
   listeners.add(cb);
   return () => listeners.delete(cb);
 }
 
 /** Tell the editors that what a source says may be different now (a word was added to the dictionary): they look again. */
-export function notifySourcesChanged(): void {
-  listeners.forEach((cb) => cb());
+export function notifySourcesChanged(docIds?: ReadonlySet<string>): void {
+  listeners.forEach((cb) => cb(docIds));
 }

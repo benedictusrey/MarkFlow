@@ -484,7 +484,9 @@ class Scanner implements PluginValue {
     this.gutterSlot = opts.gutterSlot;
     this.offs.push(
       onSuggestionSettings(() => this.refilter()),
-      subscribeSources(() => this.rescanAll()),
+      subscribeSources((ids) => {
+        if (!ids || ids.has(this.docId)) this.rescanAll();
+      }),
       ignores.subscribe(() => this.refilter()),
       subscribeSurface(() => this.surfaceChanged()),
     );
