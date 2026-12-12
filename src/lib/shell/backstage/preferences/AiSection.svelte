@@ -114,7 +114,7 @@
   {:else}
     <ul>
       {#each profiles as p (p.id)}
-        <li class:current={editing?.id === p.id}>
+        <li class:current={editing?.id === p.id} aria-current={editing?.id === p.id ? 'true' : undefined}>
           <div class="who">
             <span class="name">{p.name}</span>
             <span class="meta">{t(p.model ? 'ai.profile.metaModel' : 'ai.profile.metaNoModel', { preset: presetOf(p.preset).name, model: p.model, key: p.auth.kind === 'none' ? t('ai.profile.noKeyNeeded') : p.hasKey ? t('ai.profile.keySaved') : t('ai.profile.noKey') })}</span>
@@ -209,7 +209,7 @@
     border-radius: var(--radius-control);
   }
   li.current {
-    border-color: var(--border-subtle);
+    border-color: var(--border-control);
     background: var(--bg-panel);
   }
   .who {

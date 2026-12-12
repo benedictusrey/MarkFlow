@@ -33,6 +33,11 @@ describe('colours of controls and text', () => {
     // Two that are controls although their selector is plain.
     expect(all.filter(([f, sel, d]) => /ModeSwitch|NewPage/.test(f) && /^(\.switch|\.card)$/.test(sel) && d.startsWith('border:') && d.includes('--border-subtle'))).toEqual([]);
   });
+  it('the current item of a list is marked by more than a tint: a control border and aria-current', () => {
+    const bad = all.filter(([, sel, d]) => /\.current$/.test(sel) && /^border-color:/.test(d) && !d.includes('var(--border-control)'));
+    expect(bad).toEqual([]);
+    expect(readFileSync(join(src, 'lib', 'shell', 'backstage', 'preferences', 'AiSection.svelte'), 'utf8')).toContain('aria-current');
+  });
   it('text in a signal colour uses its -ink', () => {
     const bad = all.filter(([, , d]) => /^color:\s*var\(--(signal-(teal|coral|amber)|brand-violet)\)/.test(d)).map(([f, sel, d]) => `${f.slice(src.length)}: ${sel} { ${d} }`);
     expect(bad).toEqual([]);

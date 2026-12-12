@@ -63,6 +63,8 @@ export function defaultSettings(): Settings {
 export const settings: Settings = $state(defaultSettings());
 
 function replace(next: Settings) {
+  // Settings that came from the backend are the real ones: whoever waited for them can go on.
+  settingsLoad.done = true;
   // The shortcuts take effect as soon as the settings are known, wherever they came from.
   setKeyOverrides(next.keys?.overrides ?? {});
   Object.assign(settings, next);
@@ -73,12 +75,9 @@ export const settingsLoad = $state({ done: false });
 export const markSettingsLoaded = (): void => void (settingsLoad.done = true);
 export const resetSettingsLoaded = (): void => void (settingsLoad.done = false);
 
+/** Read the saved settings. When they cannot be read the flag stays off, so what was drawn from memory (the theme) stays. */
 export async function loadSettings(): Promise<void> {
-  try {
-    replace(await invoke<Settings>('settings_get'));
-  } finally {
-    markSettingsLoaded();
-  }
+  replace(await invoke<Settings>('settings_get'));
 }
 
 /** Deep-merge `patch` into the stored settings; a `null` value resets that key to its default. */

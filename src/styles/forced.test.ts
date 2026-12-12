@@ -56,9 +56,13 @@ describe('forced colours', () => {
     expect(declarationsFor('.mf-ai-card')).toMatch(/border:\s*1px solid CanvasText/);
   });
   it('covers the dimmed text, the sidebar, tooltips, the notice bar and the mode switch', () => {
-    for (const sel of ['.cm-md-dim', '.host', '.tooltip', '.cm-tooltip', '.bar', '.pill', '.seg[aria-checked=\'true\']']) expect(declarationsFor(sel), sel).not.toBe('');
+    for (const sel of ['.cm-md-dim', 'aside.host', '[role=\'tooltip\']', '.cm-tooltip', '.bar[role=\'status\']', '.bar[role=\'alert\']', '.switch .pill', '.switch .seg[aria-checked=\'true\']']) expect(declarationsFor(sel), sel).not.toBe('');
     expect(declarationsFor('.cm-md-dim')).not.toMatch(/opacity:\s*0?\.[0-3]/);
-    expect(declarationsFor('.pill')).toMatch(/background:\s*Highlight/);
+    expect(declarationsFor('.switch .pill')).toMatch(/background:\s*Highlight/);
+  });
+  it('does not use bare class names that other components share', () => {
+    // `.bar` is also the swatch bar of the theme gallery and a docs bar; `.host` the editor's own host; `.pill` and `.seg` are generic.
+    for (const sel of ['.bar', '.host', '.pill', '.seg', '.tooltip']) expect(declarationsFor(sel), sel).toBe('');
   });
   it('draws the selection with a fill that lets the text through and an outline that survives', () => {
     const d = declarationsFor('.cm-selectionBackground');

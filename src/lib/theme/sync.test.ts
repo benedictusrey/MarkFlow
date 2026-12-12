@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { settings, defaultSettings, markSettingsLoaded, resetSettingsLoaded } from '../state/settings.svelte';
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
+import { settings, defaultSettings, loadSettings, markSettingsLoaded, resetSettingsLoaded, settingsLoad } from '../state/settings.svelte';
 import { builtinTheme } from './builtin';
 import { bootTheme, showTheme, startThemeSync, themeState } from './sync.svelte';
 
@@ -110,6 +111,32 @@ describe('theme sync', () => {
     // And if they say something else, that is shown.
     settings.theme.id = 'fjord';
     flushSync();
+    expect(themeState.id).toBe('fjord');
+  });
+  it('keeps the remembered theme when the saved settings cannot be read', async () => {
+    localStorage.setItem('mf-theme', 'linen');
+    resetSettingsLoaded();
+    bootTheme();
+    stop = startThemeSync();
+    mockIPC(() => {
+      throw new Error('unreadable');
+    });
+    await loadSettings().catch(() => {});
+    flushSync();
+    clearMocks();
+    expect(settingsLoad.done).toBe(false);
+    expect(themeState.id).toBe('linen');
+    expect(bg()).toContain(builtinTheme('linen')!.colors['--bg-editor']);
+    expect(localStorage.getItem('mf-theme')).toBe('linen');
+  });
+  it('a settings reply from a save counts as the settings being known', async () => {
+    resetSettingsLoaded();
+    mockIPC(() => ({ ...defaultSettings(), theme: { id: 'fjord', followSystem: false, dark: 'dusk', light: 'dawn' } }));
+    stop = startThemeSync();
+    const { update } = await import('../state/settings.svelte');
+    await update({ theme: { id: 'fjord' } });
+    flushSync();
+    clearMocks();
     expect(themeState.id).toBe('fjord');
   });
   it('showTheme shows a theme at once, and the settings arriving later for the same theme change nothing', () => {

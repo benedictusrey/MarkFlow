@@ -104,11 +104,34 @@ describe('the theme gallery', () => {
     await fireEvent.click(screen.getByRole('radio', { name: /High contrast dark/ }));
     expect(patches.at(-1)).toEqual({ theme: { id: 'hc-dark', followSystem: false } });
   });
-  it('goes back to the theme that was showing when the settings cannot be saved', async () => {
+  it('goes back to the theme that was showing when the settings cannot be saved, and says so', async () => {
     fail = true;
     render(ThemesPopup, { done: () => {} });
     await fireEvent.click(screen.getByRole('radio', { name: 'Graphite' }));
     await new Promise((r) => setTimeout(r, 20));
     expect(themeState.id).toBe('dusk');
+    expect(documents.bar?.message).toBe('Could not save the theme choice.');
+  });
+  it('a pick that fails after a later pick never overwrites it', async () => {
+    let rejectA: (e: Error) => void = () => {};
+    let calls = 0;
+    clearMocks();
+    mockIPC((cmd, args) => {
+      if (cmd !== 'settings_set') return null;
+      calls++;
+      if (calls === 1) return new Promise((_, rej) => (rejectA = rej));
+      patches.push((args as { patch: unknown }).patch);
+      return defaultSettings();
+    });
+    render(ThemesPopup, { done: () => {} });
+    await fireEvent.click(screen.getByRole('radio', { name: 'Graphite' }));
+    cleanup();
+    render(ThemesPopup, { done: () => {} });
+    await fireEvent.click(screen.getByRole('radio', { name: 'Tidewater' }));
+    expect(themeState.id).toBe('tidewater');
+    rejectA(new Error('disk'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(themeState.id).toBe('tidewater');
+    expect(documents.bar?.message).toBe('Could not save the theme choice.');
   });
 });

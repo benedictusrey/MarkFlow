@@ -380,6 +380,7 @@
   "view.outline": "Outline",
   "view.themeStudio": "Theme Studio",
   "view.themes": "Themes",
+  "theme.saveFailed": "Could not save the theme choice.",
   "theme.stoppedFollowing": "Stopped following the system theme so {name} shows now.",
   "theme.dusk": "Dusk",
   "theme.dawn": "Dawn",

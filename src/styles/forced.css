@@ -133,11 +133,12 @@
   }
 
   /* Side panels, tooltips and notices: flat surfaces with an edge. */
-  .host,
-  .tooltip,
+  aside.host,
+  [role='tooltip'],
   .cm-tooltip,
   .keytip,
-  .bar {
+  .bar[role='status'],
+  .bar[role='alert'] {
     background: Canvas;
     color: CanvasText;
     border-color: CanvasText;
@@ -145,12 +146,12 @@
   }
 
   /* The mode switch: the pill is the selection, so it must be a fill that survives. */
-  .pill {
+  .switch .pill {
     background: Highlight !important;
     box-shadow: none;
     forced-color-adjust: none;
   }
-  .seg[aria-checked='true'] {
+  .switch .seg[aria-checked='true'] {
     background: transparent !important;
     color: HighlightText !important;
     forced-color-adjust: none;

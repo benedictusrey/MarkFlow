@@ -1,26 +1,28 @@
 // Imported only when a document has a mermaid fence.
 import mermaid from 'mermaid';
-import { resolveColor } from './colors';
+import { resolveColors } from './colors';
+
+const COLORS = ['--bg-editor', '--bg-elevated', '--text-primary', '--accent', '--bg-panel', '--text-muted', '--border-subtle'] as const;
 
 function themeVariables(): Record<string, string | boolean> {
   const cs = getComputedStyle(document.documentElement);
-  // Resolved through a probe: in forced-colours mode the variables hold system colour keywords, not colours.
-  const v = resolveColor;
+  // Resolved through a probe, once per render: in forced-colours mode the variables hold system colour keywords, not colours.
+  const c = resolveColors(COLORS);
   return {
     darkMode: cs.colorScheme.includes('dark'),
-    background: v('--bg-editor'),
-    mainBkg: v('--bg-elevated'),
-    primaryColor: v('--bg-elevated'),
-    primaryTextColor: v('--text-primary'),
-    primaryBorderColor: v('--accent'),
-    secondaryColor: v('--bg-panel'),
-    tertiaryColor: v('--bg-panel'),
-    lineColor: v('--text-muted'),
-    textColor: v('--text-primary'),
-    nodeBorder: v('--accent'),
-    clusterBkg: v('--bg-panel'),
-    clusterBorder: v('--border-subtle'),
-    edgeLabelBackground: v('--bg-editor'),
+    background: c['--bg-editor']!,
+    mainBkg: c['--bg-elevated']!,
+    primaryColor: c['--bg-elevated']!,
+    primaryTextColor: c['--text-primary']!,
+    primaryBorderColor: c['--accent']!,
+    secondaryColor: c['--bg-panel']!,
+    tertiaryColor: c['--bg-panel']!,
+    lineColor: c['--text-muted']!,
+    textColor: c['--text-primary']!,
+    nodeBorder: c['--accent']!,
+    clusterBkg: c['--bg-panel']!,
+    clusterBorder: c['--border-subtle']!,
+    edgeLabelBackground: c['--bg-editor']!,
     fontFamily: cs.getPropertyValue('--font-ui').trim(),
   };
 }

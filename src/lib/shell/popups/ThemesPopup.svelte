@@ -26,7 +26,11 @@
     const before = themeState.id;
     showTheme(id, started);
     if (chosen.stoppedFollowing) notify(t('theme.stoppedFollowing', { name: t(`theme.${id}`) }));
-    void update(chosen.patch).catch(() => showTheme(before));
+    void update(chosen.patch).catch(() => {
+      notify(t('theme.saveFailed'), 'warning');
+      // Only while this pick is still what shows: a later pick is never undone by an earlier failure.
+      if (themeState.id === id) showTheme(before);
+    });
   }
 
   function onkeydown(e: KeyboardEvent) {

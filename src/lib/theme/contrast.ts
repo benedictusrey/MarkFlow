@@ -97,7 +97,8 @@ export function contrastChecks(def: ThemeDef): ContrastCheck[] {
   add('--text-on-accent', ['--accent'], text, 'text');
   // Signal colours and violet as text, on every surface they appear on.
   for (const k of ['--signal-teal-ink', '--signal-coral-ink', '--signal-amber-ink', '--brand-violet-ink'] as const) add(k, SURFACES, text, 'text');
-  // The text colours on the selection: the selection laid over the editor.
+  // The text colours on the selection: the selection laid over the editor. (Over a code block it is never seen: CodeMirror
+  // draws the selection layer behind the lines and a code block's background is opaque. selection.test.ts holds that.)
   for (const k of ['--text-primary', '--text-muted', '--md-link', '--prose-link'] as const) add(k, ['--selection'], text, 'text');
 
   for (const k of ['--accent', '--signal-teal', '--signal-coral', '--signal-amber', '--brand-violet'] as const) add(k, SURFACES, ui, 'ui');
