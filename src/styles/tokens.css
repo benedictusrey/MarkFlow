@@ -11,13 +11,19 @@
   --bg-panel: #161d2d;
   --bg-elevated: #1c2436;
   --border-subtle: #263048;
+  --border-control: #676f82;
   --text-primary: #e6eaf2;
   --text-muted: #9aa4b8;
   --accent: #6d8bff;
+  --text-on-accent: #121826;
   --signal-teal: #4fc8b8;
   --signal-coral: #f08a7e;
   --signal-amber: #e8b45c;
   --brand-violet: #9b6bde;
+  --signal-teal-ink: #4fc8b8;
+  --signal-coral-ink: #f08a7e;
+  --signal-amber-ink: #e8b45c;
+  --brand-violet-ink: #a377e1;
 
   /* Window close button: coral, with the text colour that reads on it. */
   --close-hover-bg: #f08a7e;
@@ -26,11 +32,11 @@
   --shadow-popover: 0 8px 24px rgb(0 0 0 / 0.28);
   --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 1px rgb(255 255 255 / 0.03);
   --scrim: rgb(4 8 16 / 0.55);
-  --selection: rgb(109 139 255 / 0.32);
+  --selection: rgb(109 139 255 / 0.28);
 
   /* The live styled Markdown in the editor */
   --md-heading: #e6eaf2;
-  --md-link: #6d8bff;
+  --md-link: #88a0fc;
   --md-mark: #9aa4b8;
   --md-code-bg: #161d2d;
   --md-quote-bar: #263048;
@@ -39,7 +45,7 @@
   --syntax-keyword: #b794f0;
   --syntax-string: #5fd3c0;
   --syntax-number: #e8b45c;
-  --syntax-comment: #7f8aa3;
+  --syntax-comment: #9ca5b9;
   --syntax-function: #8fa8ff;
   --syntax-type: #7fc4ff;
   --syntax-property: #aebcf0;
@@ -47,7 +53,7 @@
   --syntax-invalid: #f08a7e;
 
   /* The reading surface */
-  --prose-link: #6d8bff;
+  --prose-link: #88a0fc;
   --prose-quote-bar: #263048;
   --prose-code-bg: #161d2d;
   --prose-table-rule: #263048;

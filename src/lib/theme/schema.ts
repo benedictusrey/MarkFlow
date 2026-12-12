@@ -1,20 +1,30 @@
 // What a theme is. Every token is the name of a CSS custom property, so a theme file is a list of
 // `--name: value` pairs and applying it is writing them to :root. Nothing else about a theme exists.
 
-/** The chrome, the surfaces, the ribbon colours and the window close button. */
+/**
+ * The chrome, the surfaces, the ribbon colours and the window close button.
+ * `border-subtle` is for quiet dividers; `border-control` is the edge of anything whose only cue is its edge (3:1).
+ * The `*-ink` colours are the signal colours and brand violet as text (4.5:1); the plain ones stay for fills and icons.
+ */
 export const UI_TOKENS = [
   '--bg-editor',
   '--bg-chrome',
   '--bg-panel',
   '--bg-elevated',
   '--border-subtle',
+  '--border-control',
   '--text-primary',
   '--text-muted',
   '--accent',
+  '--text-on-accent',
   '--signal-teal',
   '--signal-coral',
   '--signal-amber',
   '--brand-violet',
+  '--signal-teal-ink',
+  '--signal-coral-ink',
+  '--signal-amber-ink',
+  '--brand-violet-ink',
   '--close-hover-bg',
   '--close-hover-text',
   '--shadow-popover',

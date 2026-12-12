@@ -447,7 +447,7 @@
     color: var(--text-muted);
   }
   .error {
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
   }
   .empty {
     display: grid;
@@ -475,7 +475,7 @@
   button.primary,
   .buttons button {
     padding: var(--space-2) var(--space-5);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-panel);
     color: var(--text-primary);
@@ -485,7 +485,7 @@
   button.primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--bg-editor);
+    color: var(--text-on-accent);
   }
   .menuitem {
     display: block;

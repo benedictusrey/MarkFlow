@@ -1,10 +1,12 @@
 <script lang="ts">
-  // The theme gallery: one tile per theme, drawn in that theme's own colours. Picking one applies it at once.
+  // The theme gallery: one tile per theme, drawn in that theme's own colours, a radio group. Picking one shows it at
+  // once (before the settings are saved) and saves it; Enter or Space picks, the arrow keys only move.
+  import { notify } from '../../commands/builtin/util';
   import { t } from '../../i18n/t';
   import { settings, update } from '../../state/settings.svelte';
   import { BUILTIN_THEMES } from '../../theme/builtin';
   import { pickThemePatch } from '../../theme/select';
-  import { themeState } from '../../theme/sync.svelte';
+  import { showTheme, themeState } from '../../theme/sync.svelte';
   import Icon from '../Icon.svelte';
 
   interface Props {
@@ -12,36 +14,42 @@
   }
   let { done }: Props = $props();
 
+  // The tab stop: the tile that shows, else the first. It follows the focus.
+  let stop = $state<string | null>(null);
+  const stopId = $derived(stop ?? (BUILTIN_THEMES.some((x) => x.id === themeState.id) ? themeState.id : BUILTIN_THEMES[0]!.id));
+
   function pick(id: string) {
-    const patch = pickThemePatch(id, settings.theme);
+    const started = performance.now();
+    const chosen = pickThemePatch(id, settings.theme, themeState.systemDark);
     done();
-    if (patch) void update(patch);
+    if (!chosen) return;
+    const before = themeState.id;
+    showTheme(id, started);
+    if (chosen.stoppedFollowing) notify(t('theme.stoppedFollowing', { name: t(`theme.${id}`) }));
+    void update(chosen.patch).catch(() => showTheme(before));
   }
 
-  // Arrow keys move over the tiles (two columns); Home and End go to the ends.
   function onkeydown(e: KeyboardEvent) {
-    const tiles = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
-    const at = tiles.indexOf(document.activeElement as HTMLElement);
-    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 2, ArrowUp: -2 }[e.key];
-    let to = -1;
-    if (step !== undefined) to = Math.min(tiles.length - 1, Math.max(0, at < 0 ? 0 : at + step));
-    else if (e.key === 'Home') to = 0;
-    else if (e.key === 'End') to = tiles.length - 1;
-    if (to < 0) return;
+    const tiles = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]')];
+    const at = Math.max(0, tiles.indexOf(document.activeElement as HTMLElement));
+    const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: tiles.length - 1 }[e.key];
+    if (to === undefined) return;
     e.preventDefault();
-    tiles[to]?.focus();
+    const next = tiles[(to + tiles.length) % tiles.length]!;
+    stop = next.dataset.theme ?? null;
+    next.focus();
   }
 
-  // The tile that shows is the one to start on.
+  // Opens on the tile that shows.
   function start(node: HTMLElement) {
-    queueMicrotask(() => (node.querySelector<HTMLElement>('[aria-checked="true"]') ?? node.querySelector<HTMLElement>('[role="menuitemradio"]'))?.focus());
+    queueMicrotask(() => node.querySelector<HTMLElement>('[tabindex="0"]')?.focus());
   }
 </script>
 
-<div class="gallery" role="menu" tabindex="-1" aria-label={t('view.themes')} {onkeydown} use:start>
+<div class="gallery" role="radiogroup" tabindex="-1" aria-label={t('view.themes')} {onkeydown} use:start>
   {#each BUILTIN_THEMES as { id, def } (id)}
     {@const active = themeState.id === id}
-    <button type="button" role="menuitemradio" aria-checked={active} aria-label={t(`theme.${id}`)} data-theme={id} class="tile" onclick={() => pick(id)}>
+    <button type="button" role="radio" aria-checked={active} aria-label={t(`theme.${id}`)} tabindex={stopId === id ? 0 : -1} data-theme={id} class="tile" onclick={() => pick(id)}>
       <span class="swatch" style:--sw-bg={def.colors['--bg-editor']} style:--sw-chrome={def.colors['--bg-chrome']} style:--sw-text={def.colors['--text-primary']} style:--sw-muted={def.colors['--text-muted']} style:--sw-accent={def.colors['--accent']} style:--sw-line={def.colors['--border-subtle']} aria-hidden="true">
         <span class="bar"></span>
         <span class="aa">Aa</span>

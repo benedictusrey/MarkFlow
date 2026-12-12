@@ -82,7 +82,7 @@
   .card {
     inline-size: 100%;
     padding: var(--space-6) var(--space-5);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-menu);
     background: var(--bg-panel);
     color: var(--text-primary);

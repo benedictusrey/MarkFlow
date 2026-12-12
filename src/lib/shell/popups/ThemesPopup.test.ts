@@ -1,18 +1,24 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { documents } from '../../state/documents.svelte';
+import { defaultSettings, settings } from '../../state/settings.svelte';
 import { BUILTIN_THEMES } from '../../theme/builtin';
 import { themeState } from '../../theme/sync.svelte';
-import { defaultSettings, settings } from '../../state/settings.svelte';
 import ThemesPopup from './ThemesPopup.svelte';
 
 let patches: unknown[] = [];
+let fail = false;
 beforeEach(() => {
   patches = [];
+  fail = false;
   Object.assign(settings, defaultSettings());
   themeState.id = 'dusk';
+  themeState.systemDark = true;
+  documents.bar = null;
   mockIPC((cmd, args) => {
     if (cmd === 'settings_set') {
+      if (fail) throw new Error('disk');
       patches.push((args as { patch: unknown }).patch);
       return defaultSettings();
     }
@@ -22,34 +28,87 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   clearMocks();
+  document.getElementById('mf-theme')?.remove();
 });
 
+const tiles = () => screen.getAllByRole('radio');
+
 describe('the theme gallery', () => {
-  it('shows a tile for each theme, named and painted in its own colours', () => {
+  it('is a radio group with a tile for each theme, painted in its own colours', () => {
     render(ThemesPopup, { done: () => {} });
-    const tiles = screen.getAllByRole('menuitemradio');
-    expect(tiles).toHaveLength(8);
-    expect(tiles.map((t) => t.getAttribute('aria-label') ?? t.textContent?.trim())).toContain('Linen');
+    expect(screen.getByRole('radiogroup', { name: 'Themes' })).toBeTruthy();
+    expect(tiles()).toHaveLength(8);
+    expect(screen.getByRole('radio', { name: 'Linen' })).toBeTruthy();
     const linen = BUILTIN_THEMES.find((t) => t.id === 'linen')!.def;
-    const swatch = tiles.find((t) => t.dataset.theme === 'linen')!.querySelector<HTMLElement>('.swatch')!;
+    const swatch = tiles().find((t) => t.dataset.theme === 'linen')!.querySelector<HTMLElement>('.swatch')!;
     expect(swatch.getAttribute('style')).toContain(linen.colors['--bg-editor']);
   });
-  it('checks the theme that is showing', () => {
+  it('checks the theme that is showing, and that tile is the one in the tab order and focused', async () => {
     themeState.id = 'fjord';
     render(ThemesPopup, { done: () => {} });
-    const checked = screen.getAllByRole('menuitemradio').filter((t) => t.getAttribute('aria-checked') === 'true');
-    expect(checked.map((t) => t.dataset.theme)).toEqual(['fjord']);
+    expect(tiles().filter((t) => t.getAttribute('aria-checked') === 'true').map((t) => t.dataset.theme)).toEqual(['fjord']);
+    expect(tiles().filter((t) => t.tabIndex === 0).map((t) => t.dataset.theme)).toEqual(['fjord']);
+    await Promise.resolve();
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Fjord' }));
   });
-  it('picking a theme patches the settings and closes', async () => {
+  it('starts on the first tile when none is checked', async () => {
+    themeState.id = 'custom-gone';
+    render(ThemesPopup, { done: () => {} });
+    expect(tiles()[0]!.tabIndex).toBe(0);
+    await Promise.resolve();
+    expect(document.activeElement).toBe(tiles()[0]);
+  });
+  it('moves with the arrow keys, Home and End, and the tab stop follows', async () => {
+    render(ThemesPopup, { done: () => {} });
+    await Promise.resolve();
+    const key = (k: string) => fireEvent.keyDown(document.activeElement!, { key: k });
+    await key('ArrowRight');
+    expect(document.activeElement).toBe(tiles()[1]);
+    expect(tiles().filter((t) => t.tabIndex === 0)).toEqual([tiles()[1]]);
+    await key('ArrowDown');
+    expect(document.activeElement).toBe(tiles()[2]);
+    await key('ArrowLeft');
+    await key('ArrowUp');
+    expect(document.activeElement).toBe(tiles()[0]);
+    await key('ArrowUp');
+    expect(document.activeElement).toBe(tiles()[7]);
+    await key('Home');
+    expect(document.activeElement).toBe(tiles()[0]);
+    await key('End');
+    expect(document.activeElement).toBe(tiles()[7]);
+    await key('ArrowRight');
+    expect(document.activeElement).toBe(tiles()[0]);
+  });
+  it('picking shows the theme at once, patches the settings and closes', async () => {
     let closed = false;
     render(ThemesPopup, { done: () => (closed = true) });
-    await fireEvent.click(screen.getByRole('menuitemradio', { name: /Tidewater/ }));
-    expect(patches.at(-1)).toEqual({ theme: { id: 'tidewater', dark: 'tidewater' } });
+    await fireEvent.click(screen.getByRole('radio', { name: 'Graphite' }));
+    // Before the settings call has come back.
+    expect(themeState.id).toBe('graphite');
+    expect(document.getElementById('mf-theme')?.textContent).toContain(BUILTIN_THEMES.find((t) => t.id === 'graphite')!.def.colors['--bg-editor']);
+    await Promise.resolve();
+    expect(patches.at(-1)).toEqual({ theme: { id: 'graphite', dark: 'graphite' } });
     expect(closed).toBe(true);
+    expect(documents.bar).toBeNull();
+  });
+  it('a theme of the other kind than the system stops following it, and says so', async () => {
+    render(ThemesPopup, { done: () => {} });
+    await fireEvent.click(screen.getByRole('radio', { name: 'Linen' }));
+    expect(themeState.id).toBe('linen');
+    expect(patches.at(-1)).toEqual({ theme: { id: 'linen', followSystem: false } });
+    expect(documents.bar?.message).toBe('Stopped following the system theme so Linen shows now.');
+    expect(documents.bar?.tone).toBe('info');
   });
   it('picking a high contrast theme turns following the system off', async () => {
     render(ThemesPopup, { done: () => {} });
-    await fireEvent.click(screen.getByRole('menuitemradio', { name: /High contrast dark/ }));
+    await fireEvent.click(screen.getByRole('radio', { name: /High contrast dark/ }));
     expect(patches.at(-1)).toEqual({ theme: { id: 'hc-dark', followSystem: false } });
+  });
+  it('goes back to the theme that was showing when the settings cannot be saved', async () => {
+    fail = true;
+    render(ThemesPopup, { done: () => {} });
+    await fireEvent.click(screen.getByRole('radio', { name: 'Graphite' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(themeState.id).toBe('dusk');
   });
 });

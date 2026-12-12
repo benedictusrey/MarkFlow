@@ -35,6 +35,28 @@ describe('every built-in theme passes AA', () => {
       if (def.kind === 'hc') expect(checks.some((c) => c.fg === 'border-subtle' && c.min >= 3)).toBe(true);
     }
   });
+  it('also checks the pairs R117 and R120 added', () => {
+    for (const { id, def } of BUILTIN_THEMES) {
+      const checks = contrastChecks(def);
+      const has = (fg: string, bg: string, min: number) => expect(checks.some((c) => c.fg === fg && c.bg === bg && c.min >= min), `${id}: ${fg} on ${bg} at ${min}`).toBe(true);
+      const text = def.kind === 'hc' ? 7 : 4.5;
+      const ui = def.kind === 'hc' ? 4.5 : 3;
+      for (const bg of ['bg-editor', 'bg-chrome', 'bg-panel', 'bg-elevated']) {
+        has('border-control', bg, ui);
+        for (const ink of ['signal-teal-ink', 'signal-coral-ink', 'signal-amber-ink', 'brand-violet-ink']) has(ink, bg, text);
+      }
+      has('text-on-accent', 'accent', text);
+      has('text-muted', 'md-code-bg', text);
+      has('text-muted', 'prose-code-bg', text);
+      for (const k of ['keyword', 'string', 'number', 'comment', 'function', 'type', 'property', 'punctuation', 'invalid']) {
+        has(`syntax-${k}`, 'md-code-bg', text);
+        has(`syntax-${k}`, 'selection', text);
+      }
+      has('text-muted', 'selection', text);
+      has('md-link', 'selection', text);
+      has('prose-link', 'prose-code-bg', text);
+    }
+  });
   it('catches a theme that fails', () => {
     const dusk = BUILTIN_THEMES.find((t) => t.id === 'dusk')!.def;
     const bad = { ...dusk, colors: { ...dusk.colors, '--text-muted': '#1c2436' } };

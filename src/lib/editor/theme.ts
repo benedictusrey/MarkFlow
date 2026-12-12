@@ -91,7 +91,7 @@ export const editorTheme = EditorView.theme({
   '.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' },
   '.cm-search .cm-textfield': {
     padding: 'var(--space-2) var(--space-3)',
-    border: '1px solid var(--border-subtle)',
+    border: '1px solid var(--border-control)',
     borderRadius: 'var(--radius-control)',
     backgroundColor: 'var(--bg-editor)',
     color: 'var(--text-primary)',
@@ -100,7 +100,7 @@ export const editorTheme = EditorView.theme({
   '.cm-search .cm-textfield:focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '-1px' },
   '.cm-search .cm-button': {
     padding: 'var(--space-2) var(--space-4)',
-    border: '1px solid var(--border-subtle)',
+    border: '1px solid var(--border-control)',
     borderRadius: 'var(--radius-control)',
     backgroundColor: 'var(--bg-elevated)',
     backgroundImage: 'none',
@@ -140,10 +140,10 @@ export const editorTheme = EditorView.theme({
   },
   '.mf-gutter-bulb:hover': { backgroundColor: 'var(--bg-elevated)' },
 
-  // AI: the text a result card works on is tinted, and ghost text is the muted colour after the caret.
+  // AI: the text a result card works on is tinted, and ghost text is the muted colour after the caret (at full strength: 4.5:1 is tested for it).
   '.mf-ai-target': { backgroundColor: 'color-mix(in srgb, var(--accent) 14%, transparent)' },
   '.mf-ai-card': { display: 'block', marginBlock: 'var(--space-3)' },
-  '.mf-ghost': { color: 'var(--text-muted)', opacity: '0.85', pointerEvents: 'none', whiteSpace: 'pre-wrap' },
+  '.mf-ghost': { color: 'var(--text-muted)', pointerEvents: 'none', whiteSpace: 'pre-wrap' },
 
   // Focus mode, typewriter scrolling, and the style preview of the Styles gallery
   '.cm-md-dim': { opacity: '0.38' },

@@ -59,13 +59,13 @@
     background: color-mix(in srgb, var(--signal-teal) 18%, transparent);
   }
   .row.add .gutter {
-    color: var(--signal-teal);
+    color: var(--signal-teal-ink);
   }
   .row.del {
     background: color-mix(in srgb, var(--signal-coral) 18%, transparent);
   }
   .row.del .gutter {
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
   }
   .sr-only {
     position: absolute;

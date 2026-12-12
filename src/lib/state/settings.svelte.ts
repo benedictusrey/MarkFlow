@@ -68,8 +68,17 @@ function replace(next: Settings) {
   Object.assign(settings, next);
 }
 
+/** Whether the saved settings have been read (or could not be) yet: before that the settings are only defaults. */
+export const settingsLoad = $state({ done: false });
+export const markSettingsLoaded = (): void => void (settingsLoad.done = true);
+export const resetSettingsLoaded = (): void => void (settingsLoad.done = false);
+
 export async function loadSettings(): Promise<void> {
-  replace(await invoke<Settings>('settings_get'));
+  try {
+    replace(await invoke<Settings>('settings_get'));
+  } finally {
+    markSettingsLoaded();
+  }
 }
 
 /** Deep-merge `patch` into the stored settings; a `null` value resets that key to its default. */

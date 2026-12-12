@@ -121,7 +121,7 @@
     padding: var(--space-3) var(--space-4);
     background: var(--bg-editor);
     color: var(--text-primary);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     font: inherit;
   }
@@ -132,7 +132,7 @@
   }
   button {
     padding: var(--space-2) var(--space-4);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-elevated);
     color: var(--text-primary);
@@ -146,7 +146,7 @@
   button.primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--bg-editor);
+    color: var(--text-on-accent);
   }
   button:focus-visible,
   textarea:focus-visible,

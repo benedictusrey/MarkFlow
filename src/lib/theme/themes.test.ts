@@ -43,23 +43,30 @@ describe('schema', () => {
 });
 
 describe('tokens.css', () => {
-  const block = (selector: string) => {
-    const at = css.indexOf(selector);
-    return at < 0 ? '' : css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at));
+  /** Every rule of the sheet outside @media blocks: [selector, declarations]. */
+  const rules = (): Array<[string, Record<string, string>]> => {
+    const flat = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    const out: Array<[string, Record<string, string>]> = [];
+    for (const m of flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const decls = Object.fromEntries([...m[2]!.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((d) => [d[1]!, d[2]!.trim().replace(/\s+/g, ' ')]));
+      out.push([m[1]!.trim(), decls]);
+    }
+    return out;
   };
-  const props = (body: string) => Object.fromEntries([...body.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim().replace(/\s+/g, ' ')]));
 
   it('keeps Dusk as the :root fallback, matching the Dusk JSON exactly', () => {
-    const fallback = props(block(':root {'));
+    const holder = rules().filter(([, d]) => '--bg-editor' in d);
+    expect(holder.map(([sel]) => sel)).toEqual([':root']);
+    const fallback = holder[0]![1];
     const dusk = builtinTheme('dusk')!;
     const all = { ...dusk.colors, ...dusk.syntax, ...dusk.preview };
     for (const [k, v] of Object.entries(all)) expect(fallback[k], k).toBe(v);
-    expect(fallback['color-scheme'] ?? css).toBeTruthy();
-    expect(block(':root {')).toContain('color-scheme: dark');
+    for (const k of Object.keys(fallback)) expect(k in all, `${k} is in tokens.css but not in the Dusk JSON`).toBe(true);
+    expect(css).toMatch(/color-scheme:\s*dark/);
   });
-  it('has no other theme block: Dawn lives in its JSON only', () => {
-    expect(css).not.toMatch(/data-theme/);
-    expect(css).not.toMatch(/#ffffff|#f3f5f9/i);
+  it('has no other theme: no selector names a theme, and no second rule holds theme colours', () => {
+    for (const [sel] of rules()) expect(sel).not.toContain('data-theme');
+    expect(rules().filter(([, d]) => '--accent' in d || '--text-primary' in d)).toHaveLength(1);
   });
 });
 
@@ -88,6 +95,12 @@ describe('applyTheme', () => {
     expect(document.documentElement.dataset.themeKind).toBe('hc');
     expect(themeCss(builtinTheme('hc-dark')!)).toContain('color-scheme:dark');
     expect(themeCss(builtinTheme('hc-light')!)).toContain('color-scheme:light');
+  });
+  it('needs no literal colours of its own: the scheme of a high contrast theme comes from its luminance', () => {
+    const src = readFileSync(join(root, 'src', 'lib', 'theme', 'apply.ts'), 'utf8').replace(/\/\/.*$/gm, '');
+    expect(src).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i);
+    const flipped = { ...builtinTheme('hc-dark')!, colors: { ...builtinTheme('hc-dark')!.colors, '--bg-editor': '#f0f0f0' } };
+    expect(themeCss(flipped)).toContain('color-scheme:light');
   });
   it('refuses a value that could break out of the rule', () => {
     const bad = { ...dawn, colors: { ...dawn.colors, '--accent': 'red;}body{display:none' } } as ThemeDef;
@@ -118,19 +131,24 @@ describe('which theme is showing', () => {
   });
 });
 
-describe('picking a theme', () => {
+describe('picking a theme (R118: it always shows at once)', () => {
   const on = { id: 'dusk', followSystem: true, dark: 'dusk', light: 'dawn' };
-  it('sets the id, and the slot of its kind while following the system', () => {
-    expect(pickThemePatch('tidewater', on)).toEqual({ theme: { id: 'tidewater', dark: 'tidewater' } });
-    expect(pickThemePatch('linen', on)).toEqual({ theme: { id: 'linen', light: 'linen' } });
+  it('writes the slot of its kind while following the system when the kind is the system\'s', () => {
+    expect(pickThemePatch('tidewater', on, true)).toEqual({ patch: { theme: { id: 'tidewater', dark: 'tidewater' } }, stoppedFollowing: false });
+    expect(pickThemePatch('linen', on, false)).toEqual({ patch: { theme: { id: 'linen', light: 'linen' } }, stoppedFollowing: false });
+  });
+  it('stops following the system when the kind is not the system\'s, so the theme shows now', () => {
+    expect(pickThemePatch('linen', on, true)).toEqual({ patch: { theme: { id: 'linen', followSystem: false } }, stoppedFollowing: true });
+    expect(pickThemePatch('graphite', on, false)).toEqual({ patch: { theme: { id: 'graphite', followSystem: false } }, stoppedFollowing: true });
   });
   it('sets only the id when not following the system', () => {
-    expect(pickThemePatch('linen', { ...on, followSystem: false })).toEqual({ theme: { id: 'linen' } });
+    expect(pickThemePatch('linen', { ...on, followSystem: false }, true)).toEqual({ patch: { theme: { id: 'linen' } }, stoppedFollowing: false });
   });
   it('turns following off for a high contrast theme', () => {
-    expect(pickThemePatch('hc-dark', on)).toEqual({ theme: { id: 'hc-dark', followSystem: false } });
+    expect(pickThemePatch('hc-dark', on, true)).toEqual({ patch: { theme: { id: 'hc-dark', followSystem: false } }, stoppedFollowing: true });
+    expect(pickThemePatch('hc-dark', { ...on, followSystem: false }, true)?.stoppedFollowing).toBe(false);
   });
   it('ignores a theme that does not exist', () => {
-    expect(pickThemePatch('nope', on)).toBeNull();
+    expect(pickThemePatch('nope', on, true)).toBeNull();
   });
 });

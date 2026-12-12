@@ -107,7 +107,7 @@
   input {
     min-inline-size: 240px;
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);
     color: var(--text-primary);
@@ -119,7 +119,7 @@
   }
   .problem {
     margin: 0;
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
   }
   .actions {
     display: flex;
@@ -128,7 +128,7 @@
   }
   button {
     padding: var(--space-2) var(--space-4);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-elevated);
     color: var(--text-primary);

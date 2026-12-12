@@ -310,7 +310,7 @@
     border: 0;
     border-radius: var(--radius-control);
     background: var(--accent);
-    color: var(--bg-chrome);
+    color: var(--text-on-accent);
     font: inherit;
     font-weight: 600;
     cursor: default;

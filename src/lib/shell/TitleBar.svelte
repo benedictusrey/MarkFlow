@@ -267,7 +267,7 @@
     inline-size: clamp(160px, 28vw, 320px);
     block-size: 26px;
     padding-inline: var(--space-4);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-panel);
     color: var(--text-muted);

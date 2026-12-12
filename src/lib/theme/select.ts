@@ -20,14 +20,23 @@ export function effectiveThemeId(theme: ThemeSetting, systemDark: boolean): stri
   return systemDark ? DEFAULT_DARK : DEFAULT_LIGHT;
 }
 
+export interface Pick {
+  patch: { theme: Partial<ThemeSetting> };
+  /** The pick turned following the system off (it was on): say so. */
+  stoppedFollowing: boolean;
+}
+
 /**
- * The settings patch for picking `id` in the gallery. It sets `id`; while following the system it also sets the slot of the
- * theme's kind; a high contrast theme turns following off, because it is a need, not a mood. Null for an unknown theme.
+ * The settings patch for picking `id` in the gallery; a pick always shows at once. It sets `id`. While following the
+ * system: a theme of the system's own kind (dark on a dark system) also sets the slot of that kind; any other theme
+ * (and every high contrast theme, which is a need, not a mood) turns following off, because the system would
+ * otherwise keep showing the other one. Null for an unknown theme.
  */
-export function pickThemePatch(id: string, current: ThemeSetting): { theme: Partial<ThemeSetting> } | null {
+export function pickThemePatch(id: string, current: ThemeSetting, systemDark: boolean): Pick | null {
   const found = BUILTIN_THEMES.find((t) => t.id === id);
   if (!found) return null;
   const kind = found.def.kind;
-  if (kind === 'hc') return { theme: { id, followSystem: false } };
-  return { theme: current.followSystem ? { id, [kind === 'dark' ? 'dark' : 'light']: id } : { id } };
+  if (!current.followSystem) return { patch: { theme: { id } }, stoppedFollowing: false };
+  if (kind === 'hc' || (kind === 'dark') !== systemDark) return { patch: { theme: { id, followSystem: false } }, stoppedFollowing: true };
+  return { patch: { theme: { id, [kind === 'dark' ? 'dark' : 'light']: id } }, stoppedFollowing: false };
 }

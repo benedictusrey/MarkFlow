@@ -223,11 +223,11 @@
   }
   /* Colour is never the only cue: a deletion is struck through, an insertion underlined. */
   .del {
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
     text-decoration: line-through;
   }
   .add {
-    color: var(--signal-teal);
+    color: var(--signal-teal-ink);
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
@@ -238,7 +238,7 @@
   }
   button {
     padding: var(--space-2) var(--space-5);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-panel);
     color: var(--text-primary);
@@ -252,7 +252,7 @@
   button.primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--bg-editor);
+    color: var(--text-on-accent);
   }
   button:focus-visible,
   .card:focus-visible {

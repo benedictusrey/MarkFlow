@@ -161,13 +161,13 @@
     color: var(--text-muted);
   }
   .problem {
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
   }
   .raw {
     margin: 0;
     padding: var(--space-4) var(--space-5);
     overflow: auto;
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);
     font-family: var(--font-mono);
@@ -200,7 +200,7 @@
   input {
     min-inline-size: 0;
     padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);
     color: var(--text-primary);
@@ -213,7 +213,7 @@
   }
   button {
     padding: var(--space-3) var(--space-5);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-elevated);
     color: var(--text-primary);

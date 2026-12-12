@@ -220,7 +220,7 @@
     border-color: color-mix(in srgb, var(--accent) 40%, transparent);
   }
   .tool.lock {
-    color: var(--signal-amber);
+    color: var(--signal-amber-ink);
   }
   .strip {
     flex: 1 1 0;

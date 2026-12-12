@@ -52,7 +52,7 @@
     box-sizing: border-box;
     margin-block-end: var(--space-4);
     padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);
     color: var(--text-primary);

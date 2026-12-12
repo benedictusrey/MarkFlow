@@ -99,7 +99,7 @@
   }
   .cell {
     block-size: 14px;
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: 2px;
     background: var(--bg-editor);
   }

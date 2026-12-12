@@ -337,7 +337,7 @@
     max-inline-size: 460px;
     box-sizing: border-box;
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);
     color: var(--text-primary);
@@ -373,11 +373,11 @@
   }
   .error {
     min-block-size: 0;
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
     font-size: var(--text-sm);
   }
   .saved {
-    color: var(--signal-teal);
+    color: var(--signal-teal-ink);
   }
   .buttons {
     display: flex;
@@ -387,7 +387,7 @@
   }
   button {
     padding: var(--space-2) var(--space-4);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-elevated);
     color: var(--text-primary);
@@ -408,14 +408,14 @@
   .primary {
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--bg-editor);
+    color: var(--text-on-accent);
   }
   .primary:hover:not(:disabled) {
     background: var(--accent);
     opacity: 0.85;
   }
   .danger {
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
   }
   .link {
     justify-self: start;
@@ -427,9 +427,9 @@
   }
   .note.bad,
   .result.bad p {
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
   }
   .result:not(.bad) p:first-child:not(:empty) {
-    color: var(--signal-teal);
+    color: var(--signal-teal-ink);
   }
 </style>

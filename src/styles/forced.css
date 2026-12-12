@@ -9,13 +9,19 @@
     --bg-panel: Canvas;
     --bg-elevated: Canvas;
     --border-subtle: CanvasText;
+    --border-control: ButtonText;
     --text-primary: CanvasText;
     --text-muted: GrayText;
     --accent: Highlight;
+    --text-on-accent: HighlightText;
     --signal-teal: CanvasText;
     --signal-coral: CanvasText;
     --signal-amber: CanvasText;
     --brand-violet: CanvasText;
+    --signal-teal-ink: CanvasText;
+    --signal-coral-ink: CanvasText;
+    --signal-amber-ink: CanvasText;
+    --brand-violet-ink: CanvasText;
     --close-hover-bg: Highlight;
     --close-hover-text: HighlightText;
     --shadow-popover: none;
@@ -88,13 +94,66 @@
   .cm-md-link {
     color: LinkText;
   }
+  /* The selection is drawn by CodeMirror behind the text: a see-through fill would be lost in forced colours, so it
+     keeps its own colours and an outline that reads whatever colour the text is. Check by hand with a contrast theme. */
   .cm-selectionBackground,
   .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
-    background: Highlight !important;
+    forced-color-adjust: none;
+    background: color-mix(in srgb, Highlight 30%, transparent) !important;
+    outline: 1px solid Highlight;
   }
   .cm-cursor,
   .cm-dropCursor {
     border-inline-start-color: CanvasText;
+  }
+
+  /* Text that is only marked by a colour or a tint gets a mark of another kind. */
+  .mf-ghost {
+    color: GrayText;
+    font-style: italic;
+    text-decoration: underline dotted;
+  }
+  .mf-ai-target {
+    outline: 1px dashed Highlight;
+    background-image: none;
+  }
+  .mf-ai-card {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+  .cm-md-dim {
+    opacity: 1;
+    color: GrayText;
+  }
+  .cm-searchMatch,
+  .cm-searchMatch-selected,
+  .mf-prose mark {
+    background: Canvas;
+    outline: 1px solid Highlight;
+  }
+
+  /* Side panels, tooltips and notices: flat surfaces with an edge. */
+  .host,
+  .tooltip,
+  .cm-tooltip,
+  .keytip,
+  .bar {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+
+  /* The mode switch: the pill is the selection, so it must be a fill that survives. */
+  .pill {
+    background: Highlight !important;
+    box-shadow: none;
+    forced-color-adjust: none;
+  }
+  .seg[aria-checked='true'] {
+    background: transparent !important;
+    color: HighlightText !important;
+    forced-color-adjust: none;
   }
 
   /* The state of a control must not depend on a fill we just removed. */

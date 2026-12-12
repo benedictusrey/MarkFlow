@@ -17,6 +17,13 @@ function forcedBlock(): string {
 }
 const block = forcedBlock();
 
+/** The declarations of the rule(s) in the block whose selector list names `sel`. */
+function declarationsFor(sel: string): string {
+  let out = '';
+  for (const m of block.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1]!.split(',').some((x) => x.trim() === sel)) out += m[2];
+  return out;
+}
+
 describe('forced colours', () => {
   it('has a forced-colors: active media block', () => {
     expect(block.length).toBeGreaterThan(200);
@@ -41,6 +48,23 @@ describe('forced colours', () => {
   });
   it('wins over the theme style (more specific than :root)', () => {
     expect(block).toContain(':root:root');
+  });
+  it('gives ghost text and AI-marked text a cue that is not a colour', () => {
+    expect(declarationsFor('.mf-ghost')).toMatch(/font-style:\s*italic/);
+    expect(declarationsFor('.mf-ghost')).toMatch(/text-decoration:[^;]*dotted/);
+    expect(declarationsFor('.mf-ai-target')).toMatch(/outline:\s*1px (solid|dashed|dotted) Highlight|text-decoration:[^;]*underline/);
+    expect(declarationsFor('.mf-ai-card')).toMatch(/border:\s*1px solid CanvasText/);
+  });
+  it('covers the dimmed text, the sidebar, tooltips, the notice bar and the mode switch', () => {
+    for (const sel of ['.cm-md-dim', '.host', '.tooltip', '.cm-tooltip', '.bar', '.pill', '.seg[aria-checked=\'true\']']) expect(declarationsFor(sel), sel).not.toBe('');
+    expect(declarationsFor('.cm-md-dim')).not.toMatch(/opacity:\s*0?\.[0-3]/);
+    expect(declarationsFor('.pill')).toMatch(/background:\s*Highlight/);
+  });
+  it('draws the selection with a fill that lets the text through and an outline that survives', () => {
+    const d = declarationsFor('.cm-selectionBackground');
+    expect(d).toMatch(/outline:\s*1px solid Highlight/);
+    expect(d).toMatch(/forced-color-adjust:\s*none/);
+    expect(d).not.toMatch(/background:\s*Highlight\b(?!\))/);
   });
   it('uses no literal colours', () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);

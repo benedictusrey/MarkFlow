@@ -107,9 +107,9 @@
     min-block-size: 1.4em;
     margin: 0;
     padding-inline: var(--space-5);
-    color: var(--signal-teal);
+    color: var(--signal-teal-ink);
   }
   .problem {
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
   }
 </style>

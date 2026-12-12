@@ -157,7 +157,7 @@
     flex: 1;
     min-inline-size: 0;
     padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);
     color: var(--text-primary);
@@ -170,7 +170,7 @@
   .toggle {
     flex: none;
     inline-size: 28px;
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-muted);
@@ -206,7 +206,7 @@
   .error {
     margin: 0;
     padding: var(--space-2) var(--space-5);
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
   }
   .results {
     flex: 1;
@@ -288,7 +288,7 @@
     border: 1px solid var(--accent);
     border-radius: var(--radius-control);
     background: var(--accent);
-    color: var(--bg-editor);
+    color: var(--text-on-accent);
     font: inherit;
     cursor: default;
   }

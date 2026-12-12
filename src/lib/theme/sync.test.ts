@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
-import { settings, defaultSettings } from '../state/settings.svelte';
+import { settings, defaultSettings, markSettingsLoaded, resetSettingsLoaded } from '../state/settings.svelte';
 import { builtinTheme } from './builtin';
-import { startThemeSync, themeState } from './sync.svelte';
+import { bootTheme, showTheme, startThemeSync, themeState } from './sync.svelte';
 
 type Listener = () => void;
 let dark = true;
@@ -22,11 +22,15 @@ beforeEach(() => {
   }));
   Object.assign(settings, defaultSettings());
   localStorage.clear();
+  markSettingsLoaded();
+  themeState.rev = 0;
+  themeState.id = 'dusk';
 });
 afterEach(() => {
   stop?.();
   stop = undefined;
   document.getElementById('mf-theme')?.remove();
+  resetSettingsLoaded();
   vi.unstubAllGlobals();
 });
 
@@ -84,6 +88,59 @@ describe('theme sync', () => {
     stop = startThemeSync();
     flushSync();
     expect(localStorage.getItem('mf-theme')).toBe('linen');
+  });
+  it('keeps the remembered theme until the saved settings are known (no defaults in between)', () => {
+    localStorage.setItem('mf-theme', 'linen');
+    resetSettingsLoaded();
+    bootTheme();
+    expect(themeState.id).toBe('linen');
+    const rev = themeState.rev;
+    stop = startThemeSync();
+    flushSync();
+    // The settings are still the defaults (follow system, dark system): nothing may be shown, nothing remembered over it.
+    expect(themeState.id).toBe('linen');
+    expect(themeState.rev).toBe(rev);
+    expect(bg()).toContain(builtinTheme('linen')!.colors['--bg-editor']);
+    expect(localStorage.getItem('mf-theme')).toBe('linen');
+    // The saved settings arrive and say Linen too: still no intermediate show.
+    settings.theme = { id: 'linen', followSystem: false, dark: 'dusk', light: 'dawn' };
+    markSettingsLoaded();
+    flushSync();
+    expect(themeState.rev).toBe(rev);
+    // And if they say something else, that is shown.
+    settings.theme.id = 'fjord';
+    flushSync();
+    expect(themeState.id).toBe('fjord');
+  });
+  it('showTheme shows a theme at once, and the settings arriving later for the same theme change nothing', () => {
+    stop = startThemeSync();
+    flushSync();
+    showTheme('tidewater');
+    const rev = themeState.rev;
+    expect(themeState.id).toBe('tidewater');
+    settings.theme = { id: 'tidewater', followSystem: false, dark: 'dusk', light: 'dawn' };
+    flushSync();
+    expect(themeState.rev).toBe(rev);
+  });
+  it('times a switch from the call until after the next paint', async () => {
+    stop = startThemeSync();
+    flushSync();
+    await new Promise((r) => setTimeout(r, 120)); // the frames of earlier tests
+    performance.clearMeasures('mf-theme-switch');
+    showTheme('graphite', performance.now() - 5);
+    await new Promise((r) => setTimeout(r, 120));
+    const m = performance.getEntriesByName('mf-theme-switch');
+    expect(m).toHaveLength(1);
+    expect(m[0]!.duration).toBeGreaterThanOrEqual(5);
+  });
+  it('knows whether the system is dark', () => {
+    stop = startThemeSync();
+    flushSync();
+    expect(themeState.systemDark).toBe(true);
+    dark = false;
+    listeners.forEach((l) => l());
+    flushSync();
+    expect(themeState.systemDark).toBe(false);
   });
   it('stops listening when stopped', () => {
     stop = startThemeSync();

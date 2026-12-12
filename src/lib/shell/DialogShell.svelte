@@ -130,7 +130,7 @@
   }
   .dialog :global(.buttons button) {
     padding: var(--space-3) var(--space-6);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-panel);
     color: var(--text-primary);
@@ -147,7 +147,7 @@
   .dialog :global(.buttons button[data-default]) {
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--bg-editor);
+    color: var(--text-on-accent);
   }
   @keyframes fade-in {
     from {

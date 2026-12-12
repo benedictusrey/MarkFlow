@@ -84,18 +84,25 @@ export function contrastChecks(def: ThemeDef): ContrastCheck[] {
   const add = (fg: ContrastToken, bgs: readonly ContrastToken[], min: number, kind: Wanted['kind']) => bgs.forEach((bg) => wanted.push({ fg, bg, min, kind }));
 
   add('--text-primary', [...SURFACES, '--md-code-bg', '--prose-code-bg'], text, 'text');
-  add('--text-muted', SURFACES, text, 'text');
+  add('--text-muted', [...SURFACES, '--md-code-bg', '--prose-code-bg'], text, 'text');
   add('--md-heading', ['--bg-editor'], text, 'text');
   add('--md-link', ['--bg-editor', '--md-code-bg'], text, 'text');
   add('--md-mark', ['--bg-editor', '--md-code-bg'], text, 'text');
   add('--prose-link', ['--bg-editor', '--prose-code-bg'], text, 'text');
-  for (const k of ['keyword', 'string', 'number', 'comment', 'function', 'type', 'property', 'punctuation', 'invalid'])
-    add(`--syntax-${k}` as MdToken, ['--bg-editor', ...CODE_SURFACES.filter((s) => s !== '--md-code-bg')], text, 'text');
+  for (const k of ['keyword', 'string', 'number', 'comment', 'function', 'type', 'property', 'punctuation', 'invalid']) {
+    add(`--syntax-${k}` as MdToken, ['--bg-editor', ...CODE_SURFACES], text, 'text');
+    add(`--syntax-${k}` as MdToken, ['--selection'], text, 'text');
+  }
   add('--close-hover-text', ['--close-hover-bg'], text, 'text');
-  // The text colour on the selection: the selection laid over the editor.
-  add('--text-primary', ['--selection'], text, 'text');
+  add('--text-on-accent', ['--accent'], text, 'text');
+  // Signal colours and violet as text, on every surface they appear on.
+  for (const k of ['--signal-teal-ink', '--signal-coral-ink', '--signal-amber-ink', '--brand-violet-ink'] as const) add(k, SURFACES, text, 'text');
+  // The text colours on the selection: the selection laid over the editor.
+  for (const k of ['--text-primary', '--text-muted', '--md-link', '--prose-link'] as const) add(k, ['--selection'], text, 'text');
 
   for (const k of ['--accent', '--signal-teal', '--signal-coral', '--signal-amber', '--brand-violet'] as const) add(k, SURFACES, ui, 'ui');
+  // The edge of a control whose only cue is its edge.
+  add('--border-control', SURFACES, ui, 'ui');
   // Rules between things. A quiet divider is allowed to be quiet (A13 fixes Dusk's and Dawn's); a high contrast theme is not.
   if (hc) add('--border-subtle', ['--bg-editor', '--bg-chrome', '--bg-panel', '--bg-elevated'], ui, 'rule');
   if (hc) for (const k of ['--md-quote-bar', '--prose-quote-bar', '--prose-table-rule'] as const) add(k, ['--bg-editor'], ui, 'rule');

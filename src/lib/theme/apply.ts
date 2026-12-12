@@ -1,14 +1,16 @@
 // Putting a theme on the page: one <style id="mf-theme"> holding `:root{...}` custom properties. The editor, the
 // preview and the chrome all read those variables, so a switch is one style recalculation and nothing is rebuilt.
-import { contrastRatio } from './contrast';
+import { luminance, parseColor } from './contrast';
 import { isSafeValue, type ThemeDef } from './schema';
 
 export const THEME_STYLE_ID = 'mf-theme';
 
-/** `dark` or `light`: the kind, and for high contrast the lightness of its editor background. */
+/** `dark` or `light`: the kind, and for high contrast the luminance of its editor background. */
 export function colorSchemeOf(def: ThemeDef): 'dark' | 'light' {
   if (def.kind !== 'hc') return def.kind;
-  return contrastRatio(def.colors['--bg-editor'], '#000000') < contrastRatio(def.colors['--bg-editor'], '#ffffff') ? 'dark' : 'light';
+  const bg = parseColor(def.colors['--bg-editor']);
+  // Below this luminance white text beats black text: the background is a dark one.
+  return bg && luminance(bg) < 0.179 ? 'dark' : 'light';
 }
 
 /** The rule for a theme. Throws for a value that is not a plain CSS value, so a theme file cannot write other rules. */

@@ -130,12 +130,15 @@
   });
 
   // Diagrams carry the colours they were drawn in, so a new theme draws them again. Nothing else on the page needs it.
+  // Each change numbers its redraw; a diagram that finishes after a newer change was asked for is thrown away.
   let seenTheme = themeState.rev;
+  let redrawRev = 0;
   $effect(() => {
     const rev = themeState.rev;
     if (rev === seenTheme) return;
     seenTheme = rev;
-    untrack(() => void redrawDiagrams(body, () => alive));
+    const mine = ++redrawRev;
+    untrack(() => void redrawDiagrams(body, () => alive && mine === redrawRev));
   });
 
   onDestroy(() => {
@@ -222,7 +225,7 @@
   }
   .mf-prose :global(.mf-load-image) {
     padding: var(--space-2) var(--space-4);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-elevated);
     color: var(--text-primary);
@@ -250,7 +253,7 @@
   }
   .large button {
     padding: var(--space-3) var(--space-6);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-elevated);
     color: var(--text-primary);

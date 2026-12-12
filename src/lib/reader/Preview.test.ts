@@ -460,6 +460,24 @@ describe('Preview and themes', () => {
     await settle();
     expect(body().querySelectorAll('svg')).toHaveLength(1);
   });
+  it('drops a diagram that finished drawing after a newer theme change', async () => {
+    h.render.mockResolvedValue(out('<pre data-sourcepos="1:1-3:3"><code class="language-mermaid">graph TD; A--&gt;B</code></pre>', { hasMermaid: true }));
+    render(Preview, { text: 'a', path: null, docId: 'race' });
+    await vi.waitFor(() => expect(body().querySelector('svg')).not.toBeNull());
+    const gates: Array<(svg: string) => void> = [];
+    h.renderMermaid.mockImplementation(() => new Promise<string>((res) => gates.push(res)));
+    themeState.rev++;
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    themeState.rev++;
+    await vi.waitFor(() => expect(gates).toHaveLength(2));
+    // The newer draw comes back first; the older one limps in afterwards and must not replace it.
+    gates[1]!('<svg data-rev="new"></svg>');
+    await vi.waitFor(() => expect(body().querySelector('svg')?.getAttribute('data-rev')).toBe('new'));
+    gates[0]!('<svg data-rev="old"></svg>');
+    await settle();
+    expect(body().querySelector('svg')?.getAttribute('data-rev')).toBe('new');
+    h.renderMermaid.mockImplementation(async (_id: string, src: string) => `<svg data-src="${src}"></svg>`);
+  });
   it('does not wake Mermaid for a document without diagrams', async () => {
     h.render.mockResolvedValue(out('<p>plain</p>'));
     render(Preview, { text: 'a', path: null, docId: 'plain' });

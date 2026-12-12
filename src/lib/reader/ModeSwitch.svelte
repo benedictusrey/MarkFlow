@@ -75,7 +75,7 @@
     padding: 2px;
     box-sizing: border-box;
     background: var(--bg-panel);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
   }
   .pill {

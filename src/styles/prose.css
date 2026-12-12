@@ -304,6 +304,7 @@
 /* GitHub alerts: a signal-coloured rule and a plain title, no icon */
 .mf-prose .markdown-alert {
   --alert: var(--accent);
+  --alert-ink: var(--prose-link);
   padding: var(--space-5) var(--space-7);
   border-inline-start: 3px solid var(--alert);
   border-start-end-radius: var(--radius-menu);
@@ -312,15 +313,19 @@
 }
 .mf-prose .markdown-alert-tip {
   --alert: var(--signal-teal);
+  --alert-ink: var(--signal-teal-ink);
 }
 .mf-prose .markdown-alert-important {
   --alert: var(--text-primary);
+  --alert-ink: var(--text-primary);
 }
 .mf-prose .markdown-alert-warning {
   --alert: var(--signal-amber);
+  --alert-ink: var(--signal-amber-ink);
 }
 .mf-prose .markdown-alert-caution {
   --alert: var(--signal-coral);
+  --alert-ink: var(--signal-coral-ink);
 }
 .mf-prose .markdown-alert > * + * {
   margin-block-start: 0.6em;
@@ -333,7 +338,7 @@
   font-family: var(--font-ui);
   font-size: 0.88em;
   font-weight: 650;
-  color: var(--alert);
+  color: var(--alert-ink);
 }
 .mf-prose .markdown-alert-important .markdown-alert-title {
   color: var(--text-primary);
@@ -450,7 +455,7 @@
   margin-block-end: var(--space-3);
   font-family: var(--font-ui);
   font-size: var(--text-sm);
-  color: var(--signal-coral);
+  color: var(--signal-coral-ink);
 }
 .mf-prose span.mf-render-error {
   display: inline-block;

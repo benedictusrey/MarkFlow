@@ -344,7 +344,7 @@
     flex: 1;
   }
   .failed {
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
   }
   .failed svg {
     fill: none;

@@ -96,7 +96,7 @@
   }
   .problem {
     margin: 0;
-    color: var(--signal-coral);
+    color: var(--signal-coral-ink);
   }
   .split {
     display: grid;
@@ -150,7 +150,7 @@
     border: 1px solid var(--accent);
     border-radius: var(--radius-control);
     background: var(--accent);
-    color: var(--bg-editor);
+    color: var(--text-on-accent);
     font: inherit;
     cursor: default;
   }
