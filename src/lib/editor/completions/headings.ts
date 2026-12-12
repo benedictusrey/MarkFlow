@@ -33,11 +33,12 @@ const LEVEL = /^(?:ATXHeading|SetextHeading)([1-6])$/;
 const cache = new WeakMap<Text, DocHeading[]>();
 
 /** The headings of the document in `state`, in order. Cached per document text. */
-export function headingsOfState(state: EditorState): DocHeading[] {
+export function headingsOfState(state: EditorState, parsed?: Tree | null): DocHeading[] {
   const doc = state.doc;
   const known = cache.get(doc);
   if (known) return known;
-  const tree = ensureSyntaxTree(state, doc.length, 100);
+  // A caller that has parsed the document already hands the tree over (`null`: it could not be parsed to the end).
+  const tree = parsed === undefined ? ensureSyntaxTree(state, doc.length, 100) : parsed;
   const out: DocHeading[] = [];
   if (!tree) return out;
   const fm = frontMatterRange(doc);

@@ -8,33 +8,58 @@ use ::windows::Win32::Globalization::{
 use ::windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, IEnumString, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, sync_channel, Sender};
-use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 type Answer = Result<Vec<Option<Vec<String>>>, String>;
 
 enum Request {
-    Languages(Sender<Result<Vec<Language>, String>>),
-    Check { language: String, words: Vec<String>, reply: Sender<Answer> },
+    Languages { reply: Sender<Result<Vec<Language>, String>>, deadline: Instant },
+    Check { language: String, words: Vec<String>, reply: Sender<Answer>, deadline: Instant },
 }
 
+/// How long a caller waits for the checker.
+const WAIT: Duration = Duration::from_secs(20);
+
 pub struct WindowsSpell {
-    worker: OnceLock<Result<Mutex<Sender<Request>>, String>>,
+    /// The channel to the worker thread; None until first use, and again after the worker was lost.
+    worker: Mutex<Option<Sender<Request>>>,
 }
 
 impl WindowsSpell {
     pub fn new() -> Self {
-        WindowsSpell { worker: OnceLock::new() }
+        WindowsSpell { worker: Mutex::new(None) }
     }
 
-    fn worker(&self) -> Result<&Mutex<Sender<Request>>, String> {
-        self.worker.get_or_init(start).as_ref().map_err(|e| e.clone())
-    }
-
-    fn ask<T>(&self, make: impl FnOnce(Sender<T>) -> Request) -> Result<T, String> {
+    /// Send a request to the worker, starting it when there is none (or when its channel has closed). A worker that
+    /// did not answer in time is dropped, so the next request starts a fresh one; its queued requests are skipped by
+    /// their deadline.
+    fn ask<T>(&self, make: impl Fn(Sender<T>, Instant) -> Request) -> Result<T, String> {
         let (tx, rx) = channel();
-        self.worker()?.lock().map_err(|_| "The spell check thread stopped.".to_string())?.send(make(tx)).map_err(|_| "The spell check thread stopped.".to_string())?;
-        rx.recv_timeout(Duration::from_secs(20)).map_err(|_| "The spell checker did not answer.".to_string())
+        let deadline = Instant::now() + WAIT;
+        {
+            let mut slot = self.worker.lock().map_err(|_| "The spell check thread stopped.".to_string())?;
+            let mut req = make(tx, deadline);
+            for _ in 0..2 {
+                if slot.is_none() {
+                    *slot = Some(start()?);
+                }
+                match slot.as_ref().expect("started above").send(req) {
+                    Ok(()) => break,
+                    Err(back) => {
+                        *slot = None;
+                        req = back.0;
+                    }
+                }
+            }
+            if slot.is_none() {
+                return Err("The spell check thread stopped.".into());
+            }
+        }
+        rx.recv_timeout(WAIT).map_err(|_| {
+            *self.worker.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            "The spell checker did not answer.".to_string()
+        })
     }
 }
 
@@ -43,7 +68,7 @@ impl SpellBackend for WindowsSpell {
         "Windows"
     }
     fn languages(&self) -> Result<Vec<Language>, String> {
-        self.ask(Request::Languages)?
+        self.ask(|reply, deadline| Request::Languages { reply, deadline })?
     }
     fn user_locale(&self) -> Option<String> {
         let mut buf = [0u16; 85];
@@ -52,7 +77,7 @@ impl SpellBackend for WindowsSpell {
         (n > 1).then(|| String::from_utf16_lossy(&buf[..(n as usize) - 1]))
     }
     fn check(&self, language: &str, words: &[String]) -> Answer {
-        self.ask(|reply| Request::Check { language: language.to_string(), words: words.to_vec(), reply })?
+        self.ask(|reply, deadline| Request::Check { language: language.to_string(), words: words.to_vec(), reply, deadline })?
     }
 }
 
@@ -121,7 +146,7 @@ unsafe fn check_word(checker: &ISpellChecker, word: &str) -> Result<Option<Vec<S
     Ok(Some(out))
 }
 
-fn start() -> Result<Mutex<Sender<Request>>, String> {
+fn start() -> Result<Sender<Request>, String> {
     let (tx, rx) = channel::<Request>();
     let (ready_tx, ready_rx) = sync_channel::<Result<(), String>>(1);
     std::thread::Builder::new()
@@ -144,13 +169,19 @@ fn start() -> Result<Mutex<Sender<Request>>, String> {
                 let mut checkers: HashMap<String, ISpellChecker> = HashMap::new();
                 while let Ok(req) = rx.recv() {
                     match req {
-                        Request::Languages(reply) => {
+                        Request::Languages { reply, deadline } => {
+                            if Instant::now() > deadline {
+                                continue;
+                            }
                             let r = factory.SupportedLanguages().map(|e| strings(&e)).map_err(|e| e.message()).map(|tags| {
                                 tags.into_iter().map(|tag| Language { name: display_name(&tag), tag }).collect()
                             });
                             let _ = reply.send(r);
                         }
-                        Request::Check { language, words, reply } => {
+                        Request::Check { language, words, reply, deadline } => {
+                            if Instant::now() > deadline {
+                                continue;
+                            }
                             let r = (|| -> Answer {
                                 if !checkers.contains_key(&language) {
                                     let w = wide(&language);
@@ -168,7 +199,7 @@ fn start() -> Result<Mutex<Sender<Request>>, String> {
         })
         .map_err(|e| e.to_string())?;
     ready_rx.recv_timeout(Duration::from_secs(20)).map_err(|_| "The spell checker did not start.".to_string())??;
-    Ok(Mutex::new(tx))
+    Ok(tx)
 }
 
 #[cfg(test)]

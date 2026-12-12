@@ -171,6 +171,37 @@ fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
     cell.get_or_init(|| Regex::new(pattern).expect("a fixed pattern"))
 }
 
+static ID_ATTRS: OnceLock<Regex> = OnceLock::new();
+static FOOTNOTE_DEFS: OnceLock<Regex> = OnceLock::new();
+
+/// The anchors of a document besides its headings, in the forms the preview gives them: the `id` and `name` values of
+/// its HTML (the preview prefixes ids with `user-content-`, and both forms are valid targets) and the targets of its
+/// footnotes (`fn-x` and `fnref-x`, with the same prefix).
+pub fn extra_anchors(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |name: &str| {
+        for n in [name.to_string(), format!("user-content-{name}")] {
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+    };
+    let attrs = re(&ID_ATTRS, r#"(?i)<[a-z][^<>]*?\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#);
+    for c in attrs.captures_iter(text) {
+        if let Some(v) = c.get(1).or(c.get(2)).or(c.get(3)) {
+            if !v.as_str().is_empty() {
+                add(v.as_str());
+            }
+        }
+    }
+    let defs = re(&FOOTNOTE_DEFS, r"(?m)^ {0,3}\[\^([^\]\s]+)\]:");
+    for c in defs.captures_iter(text) {
+        add(&format!("fn-{}", &c[1]));
+        add(&format!("fnref-{}", &c[1]));
+    }
+    out
+}
+
 static TAGS: OnceLock<Regex> = OnceLock::new();
 static URLS: OnceLock<Regex> = OnceLock::new();
 static EMAILS: OnceLock<Regex> = OnceLock::new();

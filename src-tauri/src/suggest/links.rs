@@ -234,6 +234,8 @@ pub fn encode_name(name: &str) -> String {
 static SCHEME: OnceLock<regex::Regex> = OnceLock::new();
 
 pub fn classify(raw: &str) -> Target {
+    // Offsets are given from the start of `raw` as it came, blanks included.
+    let lead = raw.len() - raw.trim_start().len();
     let raw = raw.trim();
     if raw.is_empty() {
         return Target::Skip;
@@ -262,7 +264,7 @@ pub fn classify(raw: &str) -> Target {
             _ => Target::Skip,
         };
     }
-    Target::File { path: percent_decode(path_raw), raw_len: path_raw.len(), frag: frag.filter(|f| !f.is_empty()) }
+    Target::File { path: percent_decode(path_raw), raw_len: lead + path_raw.len(), frag: frag.filter(|f| !f.is_empty()) }
 }
 
 #[cfg(test)]

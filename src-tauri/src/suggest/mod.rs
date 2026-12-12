@@ -144,6 +144,10 @@ fn convert(hits: Vec<Hit>, text: &str) -> Vec<Diag> {
 pub struct Request<'a> {
     pub blocks: &'a [BlockText],
     pub outline: &'a [OutlineItem],
+    /// Other anchors of the document: HTML `id`/`name` values and footnote targets.
+    pub anchors: &'a [String],
+    /// False when the editor could not read the whole outline (a parse that timed out): no check that needs it runs.
+    pub outline_complete: bool,
     pub level: Intensity,
     pub families: Families,
     pub doc_path: Option<&'a Path>,
@@ -184,8 +188,19 @@ impl Checker {
         CacheStats { hits: self.0.hits.load(Ordering::Relaxed), misses: self.0.misses.load(Ordering::Relaxed) }
     }
 
-    /// The diagnostics of each block, in the order the blocks came.
+    /// The diagnostics of each block, in the order the blocks came. A panic in a check is caught, logged and answered
+    /// with no diagnostics, so one bad block does not take the editor down (in a build that unwinds).
     pub fn check(&self, req: &Request) -> Vec<BlockDiags> {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.check_blocks(req))) {
+            Ok(d) => d,
+            Err(_) => {
+                eprintln!("markflow: a suggestion check failed; this request is answered without diagnostics");
+                req.blocks.iter().map(|b| BlockDiags { id: b.id, diags: Vec::new() }).collect()
+            }
+        }
+    }
+
+    fn check_blocks(&self, req: &Request) -> Vec<BlockDiags> {
         if req.level == Intensity::Off {
             return req.blocks.iter().map(|b| BlockDiags { id: b.id, diags: Vec::new() }).collect();
         }
@@ -193,6 +208,11 @@ impl Checker {
         let language = if req.families.spelling || req.families.style { spell.resolve(req.language) } else { String::new() };
         let english = language.to_ascii_lowercase().starts_with("en");
         let outline_key = outline_hash(req.outline);
+        let anchors_key = {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            req.anchors.hash(&mut h);
+            h.finish()
+        };
         req.blocks
             .iter()
             .map(|b| {
@@ -205,10 +225,12 @@ impl Checker {
                 (&b.text, kind, req.level as u8, req.families.lint, req.families.spelling, req.families.style, &language, spell.generation()).hash(&mut h);
                 if uses_outline {
                     // A heading depends on the ones before it; a link, on the slugs of the document.
-                    (outline_key, req.outline.iter().position(|o| o.block == b.id)).hash(&mut h);
+                    (outline_key, anchors_key, req.outline_complete, req.outline.iter().position(|o| o.block == b.id)).hash(&mut h);
                 }
                 let key = h.finish();
-                let cached = self.0.cache.lock().expect("cache lock").get(&key).cloned();
+                // An outline that is not whole answers nothing that is kept: it is neither read from nor written to the cache.
+                let keep = req.outline_complete || !uses_outline;
+                let cached = if keep { self.0.cache.lock().expect("cache lock").get(&key).cloned() } else { None };
                 let mut diags: Vec<Diag> = match cached {
                     Some(d) => {
                         self.0.hits.fetch_add(1, Ordering::Relaxed);
@@ -217,17 +239,19 @@ impl Checker {
                     None => {
                         self.0.misses.fetch_add(1, Ordering::Relaxed);
                         let found = convert(self.compute(b, kind, req, &language, english), &b.text);
-                        let mut cache = self.0.cache.lock().expect("cache lock");
-                        if cache.len() >= CACHE_CAP {
-                            cache.clear();
+                        if keep {
+                            let mut cache = self.0.cache.lock().expect("cache lock");
+                            if cache.len() >= CACHE_CAP {
+                                cache.clear();
+                            }
+                            cache.insert(key, Arc::new(found.clone()));
                         }
-                        cache.insert(key, Arc::new(found.clone()));
                         found
                     }
                 };
                 // What depends on the disk is asked every time.
                 if req.families.lint && (b.text.contains("](") || kind == Kind::Reference) {
-                    let env = lint::FileEnv { doc: req.doc_path, root: req.root, outline: req.outline };
+                    let env = lint::FileEnv { doc: req.doc_path, root: req.root, outline: req.outline, anchors: req.anchors, complete: req.outline_complete };
                     diags.extend(convert(lint::files(b, kind, &env), &b.text));
                 }
                 diags.sort_by_key(|d| (d.from, d.to));
@@ -239,7 +263,7 @@ impl Checker {
     fn compute(&self, b: &BlockText, kind: Kind, req: &Request, language: &str, english: bool) -> Vec<Hit> {
         let mut hits = Vec::new();
         if req.families.lint {
-            hits.extend(lint::pure(b, kind, req.outline));
+            hits.extend(lint::pure(b, kind, req.outline, req.anchors, req.outline_complete));
         }
         if kind.is_code() || !(req.families.spelling || req.families.style) {
             return hits;
@@ -247,7 +271,7 @@ impl Checker {
         let masked = scan::prose_masked(&b.text, kind);
         if req.families.spelling {
             let spell = &self.0.spell;
-            hits.extend(proof::check(&masked, spell.available().then_some((spell, language))));
+            hits.extend(proof::check(&b.text, &masked, spell.available().then_some((spell, language))));
         }
         // Style hints are a Helpful-mode thing, and only for English.
         if req.families.style && req.level == Intensity::Helpful && english {
@@ -272,6 +296,8 @@ pub async fn suggest_check(
     blocks: Vec<BlockText>,
     level: Intensity,
     outline: Vec<OutlineItem>,
+    anchors: Vec<String>,
+    outline_complete: bool,
     doc_path: Option<PathBuf>,
     language: String,
     families: Families,
@@ -281,7 +307,7 @@ pub async fn suggest_check(
     let root = ws.root().ok();
     let c = checker.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        c.check(&Request { blocks: &blocks, outline: &outline, level, families, doc_path: doc_path.as_deref(), root: root.as_deref(), language: &language })
+        c.check(&Request { blocks: &blocks, outline: &outline, anchors: &anchors, outline_complete, level, families, doc_path: doc_path.as_deref(), root: root.as_deref(), language: &language })
     })
     .await
     .map_err(|e| e.to_string())
@@ -338,6 +364,8 @@ mod tests {
     struct Run<'a> {
         blocks: Vec<BlockText>,
         outline: Vec<OutlineItem>,
+        anchors: Vec<String>,
+        complete: bool,
         level: Intensity,
         doc: Option<&'a Path>,
         root: Option<&'a Path>,
@@ -345,11 +373,14 @@ mod tests {
         families: Families,
     }
     fn run(blocks: Vec<BlockText>) -> Run<'static> {
-        Run { blocks, outline: Vec::new(), level: Intensity::Helpful, doc: None, root: None, language: "auto", families: ALL }
+        Run { blocks, outline: Vec::new(), anchors: Vec::new(), complete: true, level: Intensity::Helpful, doc: None, root: None, language: "auto", families: ALL }
     }
     impl Run<'_> {
         fn go(&self, c: &Checker) -> Vec<BlockDiags> {
-            c.check(&Request { blocks: &self.blocks, outline: &self.outline, level: self.level, families: self.families, doc_path: self.doc, root: self.root, language: self.language })
+            c.check(&Request { blocks: &self.blocks, outline: &self.outline, anchors: &self.anchors, outline_complete: self.complete, level: self.level, families: self.families, doc_path: self.doc, root: self.root, language: self.language })
+        }
+        fn go_uncaught(&self, c: &Checker) -> Vec<BlockDiags> {
+            c.check_blocks(&Request { blocks: &self.blocks, outline: &self.outline, anchors: &self.anchors, outline_complete: self.complete, level: self.level, families: self.families, doc_path: self.doc, root: self.root, language: self.language })
         }
         fn rules(&self, c: &Checker) -> Vec<Vec<String>> {
             self.go(c).into_iter().map(|d| d.diags.into_iter().map(|d| d.rule).collect()).collect()
@@ -692,5 +723,129 @@ mod tests {
         assert_eq!(found.len(), 1, "{:?}", c.spell().languages());
         assert_eq!((found[0].from, found[0].to), (11, 14));
         assert!(found[0].fixes.iter().any(|f| f.params["word"] == "the"));
+    }
+
+    // ---- Fix round 1 ----
+
+    #[test]
+    fn html_ids_and_footnote_targets_are_valid_anchors() {
+        let (c, _) = checker(None);
+        let mut r = run(vec![b(5, "Paragraph", "[go](#x) [f](#fn-1) [r](#fnref-1) [p](#user-content-x) [no](#y)")]);
+        r.outline = vec![o(0, 1, "Intro")];
+        assert_eq!(only_rule(&c, &r, "hygiene.broken-anchor").len(), 5);
+        r.anchors = scan::extra_anchors("<a id=\"x\"></a>\n\nText[^1].\n\n[^1]: One.\n");
+        let found = only_rule(&c, &r, "hygiene.broken-anchor");
+        assert_eq!(found.iter().map(|d| d.params["anchor"].as_str()).collect::<Vec<_>>(), ["y"]);
+    }
+
+    #[test]
+    fn extra_anchors_read_ids_names_and_footnote_labels() {
+        let a = scan::extra_anchors("<a id=\"x\"></a> <a name='n'>t</a>\n[^note]: Two.\n    [^no]: indented\n");
+        for want in ["x", "user-content-x", "n", "fn-note", "fnref-note", "user-content-fn-note"] {
+            assert!(a.iter().any(|v| v == want), "{want} missing in {a:?}");
+        }
+        assert!(!a.iter().any(|v| v == "fn-no" || v == "fnref-no"));
+    }
+
+    #[test]
+    fn anchors_in_another_file_include_its_html_ids_and_footnotes() {
+        let (_d, root) = site();
+        std::fs::write(root.join("docs/other.md"), "# Real heading\n\n<a id=\"deep\"></a>\n\nSee[^1].\n\n[^1]: Note.\n").unwrap();
+        let (c, _) = checker(None);
+        let doc = root.join("docs/main.md");
+        let mut r = run(vec![b(0, "Paragraph", "[a](other.md#deep) [b](other.md#fn-1) [c](other.md#nope)")]);
+        r.doc = Some(&doc);
+        r.root = Some(&root);
+        let found = only_rule(&c, &r, "hygiene.broken-anchor");
+        assert_eq!(found.iter().map(|d| d.params["anchor"].as_str()).collect::<Vec<_>>(), ["nope"]);
+    }
+
+    #[test]
+    fn an_incomplete_outline_makes_no_anchor_jump_or_duplicate_diagnostics_and_caches_nothing() {
+        let (c, _) = checker(None);
+        let mut r = run(vec![b(0, "ATXHeading", "# One"), b(10, "ATXHeading", "### Three"), b(30, "ATXHeading", "# One"), b(40, "Paragraph", "[x](#nope)")]);
+        r.outline = vec![o(0, 1, "One"), o(10, 3, "Three"), o(30, 1, "One")];
+        r.complete = false;
+        assert!(r.rules(&c).iter().all(|d| d.is_empty()), "{:?}", r.rules(&c));
+        r.complete = true;
+        let rules = r.rules(&c);
+        assert_eq!(rules[1], ["hygiene.heading-jump"]);
+        assert_eq!(rules[2], ["hygiene.duplicate-heading"]);
+        assert_eq!(rules[3], ["hygiene.broken-anchor"]);
+    }
+
+    #[test]
+    fn destinations_with_multibyte_text_and_spaces_do_not_panic_and_point_at_the_name() {
+        let (_d, root) = site();
+        let (c, _) = checker(None);
+        let doc = root.join("docs/main.md");
+        for (text, want) in [
+            ("[a](<  \u{e9}\u{e9}.md>)", "\u{e9}\u{e9}.md"),
+            ("[a](<\u{e9}\u{e9}.md  >)", "\u{e9}\u{e9}.md"),
+            ("[a](  \u{e9}\u{e9}.md  )", "\u{e9}\u{e9}.md"),
+            ("[a](<\u{3000}\u{e9}.md#\u{e9}>)", "\u{e9}.md"),
+        ] {
+            let mut r = run(vec![b(0, "Paragraph", text)]);
+            r.doc = Some(&doc);
+            let found = only_rule(&c, &r, "hygiene.broken-link");
+            assert_eq!(found.len(), 1, "{text}");
+            let units: Vec<u16> = text.encode_utf16().collect();
+            assert_eq!(String::from_utf16_lossy(&units[found[0].from as usize..found[0].to as usize]), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_panic_in_a_check_gives_no_diagnostics_and_the_next_call_works() {
+        let c = Checker::new(SpellService::new(Arc::new(spell::fake::Panics), None));
+        let r = run(vec![b(0, "Paragraph", "Some words here."), b(20, "Paragraph", "More words.")]);
+        let out = r.go(&c);
+        assert_eq!(out.len(), 2);
+        assert!(out.iter().all(|d| d.diags.is_empty()));
+        let (ok, _) = checker(None);
+        assert!(!run(vec![b(0, "Paragraph", "teh")]).go(&ok)[0].diags.is_empty());
+    }
+
+    #[test]
+    fn a_repeated_word_is_not_found_across_code_or_math() {
+        let (c, _) = checker(None);
+        let r = run(vec![b(0, "Paragraph", "the `x` the and the $x$ the and the <b>x</b> the, then the  the ok")]);
+        let found = only_rule(&c, &r, "spelling.repeated-word");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].from, 60);
+    }
+
+    #[test]
+    fn a_hyphenated_word_is_checked_whole_and_by_parts_only_when_the_whole_is_unknown() {
+        let (c, _) = checker(None);
+        let r = run(vec![b(0, "Paragraph", "A co-op and teh-foo and teh.")]);
+        let words: Vec<_> = only_rule(&c, &r, "spelling.misspelled").iter().map(|d| (d.from, d.to)).collect();
+        // `co-op` is known whole (its parts `co` and `op` would not be); `teh-foo` is not, so its parts are looked at.
+        assert_eq!(words, vec![(12, 15), (24, 27)]);
+    }
+
+    #[test]
+    fn multibyte_text_around_every_construct_never_panics() {
+        let (_d, root) = site();
+        let (c, _) = checker(None);
+        let doc = root.join("docs/main.md");
+        let atoms = ["\u{e9}", "\u{1F600}", "\u{3000}", " ", "[", "](", ")", "<", ">", "`", "$", "#", "*", "-", "_", "!", "[^", "]:", "\n", "http://", "a.md", "\u{2019}", "```", "~~~", "<a id=", "| a |", "1. ", "\u{200b}"];
+        let mut seed = 12345u64;
+        let mut next = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as usize
+        };
+        for round in 0..600 {
+            let text: String = (0..(4 + next() % 14)).map(|_| atoms[next() % atoms.len()]).collect();
+            for kind in ["Paragraph", "ATXHeading", "List", "Table", "LinkReference", "Blockquote", "FencedCode", "SetextHeading"] {
+                let mut r = run(vec![b(0, kind, &text)]);
+                r.doc = Some(&doc);
+                r.root = Some(&root);
+                r.level = Intensity::Helpful;
+                r.families = ALL;
+                // `check_blocks`, not `check`: a panic caught there would hide the failure.
+                let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r.go_uncaught(&c)));
+                assert!(out.is_ok(), "round {round}, {kind}: {text:?}");
+            }
+        }
     }
 }

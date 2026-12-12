@@ -554,8 +554,15 @@ class Scanner implements PluginValue {
         this.policy.noteKeystroke();
         this.editAt = u.state.selection.main.head;
       } else if (this.editAt !== null) this.editAt = u.changes.mapPos(this.editAt, -1);
-    } else if (u.viewportChanged) {
-      // Whatever scrolls into view is looked at (the checks that run in Rust cover only the blocks on screen).
+    } else if (u.viewportChanged || this.deferred) {
+      // Whatever scrolls into view is looked at: the checks that run in Rust cover only the blocks on screen, and
+      // what was checked before is answered from memory there, so a scroll over known blocks costs no request.
+      // (A view that was hidden gets its turn when it is shown and measured again.)
+      if (this.hidden()) {
+        this.deferred = true;
+        return;
+      }
+      this.deferred = false;
       this.dirty.push({ from: u.view.viewport.from, to: u.view.viewport.to });
     } else if (!u.selectionSet && !u.transactions.some((tr) => tr.effects.some((e) => e.is(removeDiagnostics) || e.is(ignoreOnceMark)))) return;
     this.schedule();
@@ -600,7 +607,20 @@ class Scanner implements PluginValue {
     },
   };
 
+  /** Is the editor out of sight (Preview mode, a pane being switched) or not in the page yet? Nothing is scanned then. */
+  private hidden(): boolean {
+    const dom = this.view.dom;
+    return !dom.isConnected || dom.closest('[inert], [hidden]') !== null;
+  }
+
+  /** A scan was due while the view was hidden; the next update that finds it shown looks at what is on screen. */
+  private deferred = false;
+
   private schedule(): void {
+    if (this.hidden()) {
+      this.deferred = true;
+      return;
+    }
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.tick(), QUIET_MS);
   }
@@ -668,6 +688,10 @@ class Scanner implements PluginValue {
 
   private async tick(): Promise<void> {
     if (this.destroyed) return;
+    if (this.hidden()) {
+      this.deferred = true;
+      return;
+    }
     // A drag ends with its own event, which schedules again. A composition is looked at again soon, so one whose
     // end never came cannot hold suggestions back for good.
     if (this.syncComposition()) {

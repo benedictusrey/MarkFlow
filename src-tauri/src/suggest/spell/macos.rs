@@ -1,5 +1,11 @@
 //! NSSpellChecker on macOS. Not compiled on Windows and not verified there: it is written to the same trait as the
 //! Windows backend and needs a build on a Mac before it is relied on.
+//!
+//! Known limitation: AppKit documents `NSSpellChecker` as a main-thread object, while the suggestion checks run on
+//! worker threads (`spawn_blocking`). The generated bindings of objc2-app-kit 0.3 do not demand a `MainThreadMarker`
+//! for it, so this compiles, but the calls below are not guaranteed safe off the main thread. Before this backend is
+//! enabled for users, route `languages` and `check` through the main thread (for example with `dispatch2` or the
+//! Tauri `run_on_main_thread`) and verify it on a Mac. Until then it is unverified and may be wrong.
 use super::{Language, SpellBackend, SUGGESTIONS};
 use objc2_app_kit::NSSpellChecker;
 use objc2_foundation::{NSLocale, NSRange, NSString};

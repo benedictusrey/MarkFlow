@@ -1,6 +1,7 @@
 // The checks that run in Rust (Task 18) as diagnostic sources: what the editor sends, how the answer is mapped,
 // and what the kinds and the intensity switch off.
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import * as language from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,9 +15,15 @@ import { ui } from '../state/ui.svelte';
 import { ignores, setDocPathProvider } from './engine.svelte';
 import { registerBuiltinSources } from './hygiene';
 import { collectBlocks } from './blocks';
-import { lintSource, spellingSource, styleSource } from './native';
+import { forgetChecked, lintSource, spellingSource, styleSource } from './native';
 import { diagnosticSources } from './sources';
 import type { Diagnostic, SourceContext, TextRange } from './types';
+
+// Every call to the parser goes through this spy, so a test can count them or make one run out of time.
+vi.mock('@codemirror/language', async (orig) => {
+  const real = await orig<typeof import('@codemirror/language')>();
+  return { ...real, ensureSyntaxTree: vi.fn(real.ensureSyntaxTree) };
+});
 
 Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => new DOMRect();
@@ -26,6 +33,8 @@ interface CheckArgs {
   blocks: Array<{ id: number; kind: string; text: string }>;
   level: string;
   outline: Array<{ block: number; level: number; slug: string; text: string }>;
+  anchors: string[];
+  outlineComplete: boolean;
   docPath: string | null;
   language: string;
   families: { lint: boolean; spelling: boolean; style: boolean };
@@ -75,6 +84,7 @@ afterEach(() => {
   offs.forEach((off) => off());
   ignores.forget('d1');
   forgetSnapshots();
+  forgetChecked();
   setDocPathProvider(() => null);
   clearMocks();
   vi.useRealTimers();
@@ -257,5 +267,95 @@ describe('the dictionary and the language', () => {
     await execute('review.language');
     expect(ui.statusMenu).toBe('language');
     ui.statusMenu = null;
+  });
+});
+
+describe('anchors besides the headings', () => {
+  it('sends the ids and names of the HTML and the footnote targets with the outline', async () => {
+    const state = stateOf('# T\n\n<a id="x"></a> and <a name=\'n\'>y</a>\n\nSee[^1] and [go](#x).\n\n[^1]: Note.\n');
+    await lintSource.run(state.doc, whole(state), ctxOf(state));
+    const a = checks()[0]!;
+    expect(a.outlineComplete).toBe(true);
+    for (const want of ['x', 'user-content-x', 'n', 'fn-1', 'fnref-1', 'user-content-fn-1']) expect(a.anchors).toContain(want);
+  });
+
+  it('says the outline is not whole when the document could not be parsed to its end, and keeps nothing of that answer', async () => {
+    const state = stateOf('# T\n\n[go](#nowhere)\n');
+    vi.mocked(language.ensureSyntaxTree).mockReturnValueOnce(null);
+    await lintSource.run(state.doc, whole(state), ctxOf(state));
+    expect(checks()[0]!.outlineComplete).toBe(false);
+    expect(checks()[0]!.outline).toEqual([]);
+    // The same text again is asked again (nothing was kept), and this time it is whole.
+    await lintSource.run(state.doc, [...whole(state)], ctxOf(state));
+    expect(checks()).toHaveLength(2);
+    expect(checks()[1]!.outlineComplete).toBe(true);
+    expect(checks()[1]!.outline).toHaveLength(1);
+  });
+
+  it('parses the document once for a scan', async () => {
+    const state = stateOf('# T\n\ntext\n\n## U\n');
+    vi.mocked(language.ensureSyntaxTree).mockClear();
+    await lintSource.run(state.doc, whole(state), ctxOf(state));
+    expect(vi.mocked(language.ensureSyntaxTree)).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what was checked is not sent again', () => {
+  it('sends a block once, answers a repeat from what it found, and sends the one that changed', async () => {
+    const t1 = 'say teh thing\n\nanother para';
+    answer = (a) => a.blocks.map((b) => ({ id: b.id, diags: b.text.includes('teh') ? [spellDiag(4, 7)] : [] }));
+    const s1 = stateOf(t1);
+    const first = await spellingSource.run(s1.doc, whole(s1), ctxOf(s1));
+    expect(checks()).toHaveLength(1);
+    // Scrolling back over the same blocks (a new array each time, as every scan has): no request, same findings.
+    const again = await spellingSource.run(s1.doc, [{ from: 0, to: t1.length }], ctxOf(s1));
+    expect(checks()).toHaveLength(1);
+    expect(again.map((d) => [d.from, d.to])).toEqual(first.map((d) => [d.from, d.to]));
+    // One paragraph is edited, and so moves the other: only the edited one goes out.
+    const s2 = stateOf('say teh thing, really\n\nanother para');
+    const out = await spellingSource.run(s2.doc, whole(s2), ctxOf(s2));
+    expect(checks()).toHaveLength(2);
+    expect(checks()[1]!.blocks.map((b) => b.text)).toEqual(['say teh thing, really']);
+    expect(out).toHaveLength(1);
+  });
+
+  it('asks again after the dictionary or a setting changed', async () => {
+    const state = stateOf('say teh thing');
+    await spellingSource.run(state.doc, whole(state), ctxOf(state));
+    await spellingSource.run(state.doc, [...whole(state)], ctxOf(state));
+    expect(checks()).toHaveLength(1);
+    forgetChecked();
+    await spellingSource.run(state.doc, [...whole(state)], ctxOf(state));
+    expect(checks()).toHaveLength(2);
+    settings.suggestions.spellingLanguage = 'de-DE';
+    await spellingSource.run(state.doc, [...whole(state)], ctxOf(state));
+    expect(checks()).toHaveLength(3);
+  });
+
+  it('asks again for a heading or a link when the outline changed, and not for a plain paragraph', async () => {
+    const a = stateOf('# One\n\n[go](#two)\n\nplain text\n');
+    await lintSource.run(a.doc, whole(a), ctxOf(a));
+    const b = stateOf('# One\n\n## Two\n\n[go](#two)\n\nplain text\n');
+    await lintSource.run(b.doc, whole(b), ctxOf(b));
+    const sent = checks()[1]!.blocks.map((x) => x.text);
+    expect(sent).toContain('[go](#two)');
+    expect(sent).not.toContain('plain text');
+  });
+});
+
+describe('a view that cannot be seen', () => {
+  it('schedules no scan while the editor is hidden, and scans when it is shown again and edited', async () => {
+    offs.push(registerBuiltinSources());
+    const pane = document.createElement('div');
+    pane.setAttribute('inert', '');
+    host.append(pane);
+    ed = createEditor(pane, 'say teh thing\n', { docId: 'd1' });
+    setActiveEditor(ed);
+    await ms(1500);
+    expect(checks()).toHaveLength(0);
+    pane.removeAttribute('inert');
+    ed.view.dispatch({ changes: { from: 0, insert: 'oh ' } });
+    await ms(900);
+    expect(checks().length).toBeGreaterThan(0);
   });
 });

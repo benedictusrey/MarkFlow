@@ -181,10 +181,11 @@ fn bare_url_hits(kind: Kind, masked: &[u8], links: &[Link], out: &mut Vec<Hit>) 
 }
 
 /// What does not depend on the disk.
-pub fn pure(block: &BlockText, kind: Kind, outline: &[OutlineItem]) -> Vec<Hit> {
+pub fn pure(block: &BlockText, kind: Kind, outline: &[OutlineItem], anchors: &[String], complete: bool) -> Vec<Hit> {
     let mut out = Vec::new();
     let text = block.text.as_str();
-    if kind.is_heading() {
+    // Without the whole outline a jump, a repeat or an anchor cannot be judged.
+    if kind.is_heading() && complete {
         heading_hits(block, kind, outline, &mut out);
     }
     if kind == Kind::FencedCode {
@@ -201,7 +202,7 @@ pub fn pure(block: &BlockText, kind: Kind, outline: &[OutlineItem]) -> Vec<Hit> 
             out.push(hit(l.open - 1, l.text.1 + 1, MISSING_ALT, Vec::new(), Vec::new()));
         }
         if let Target::Anchor(frag) = classify(&text[l.dest.0..l.dest.1]) {
-            if !has_anchor(outline, &frag) {
+            if complete && !has_anchor(outline, anchors, &frag) {
                 out.push(hit(l.dest.0, l.dest.1, BROKEN_ANCHOR, vec![("anchor", frag)], Vec::new()));
             }
         }
@@ -213,9 +214,9 @@ pub fn pure(block: &BlockText, kind: Kind, outline: &[OutlineItem]) -> Vec<Hit> 
     out
 }
 
-fn has_anchor(outline: &[OutlineItem], frag: &str) -> bool {
+fn has_anchor(outline: &[OutlineItem], anchors: &[String], frag: &str) -> bool {
     let f = frag.to_lowercase();
-    f == "top" || outline.iter().any(|h| h.slug.to_lowercase() == f)
+    f == "top" || outline.iter().any(|h| h.slug.to_lowercase() == f) || anchors.iter().any(|a| a.to_lowercase() == f)
 }
 
 // ---- Files ------------------------------------------------------------------------------------------------
@@ -225,11 +226,15 @@ pub struct FileEnv<'a> {
     pub doc: Option<&'a Path>,
     pub root: Option<&'a Path>,
     pub outline: &'a [OutlineItem],
+    pub anchors: &'a [String],
+    pub complete: bool,
 }
 
 /// A path on a disk of this machine (not a network share or a mapped drive). Nothing else is ever touched.
 pub fn is_local(path: &Path) -> bool {
-    let s = path.to_string_lossy();
+    let full = path.to_string_lossy();
+    // `\\?\C:\x` is the same drive as `C:\x`; `\\?\UNC\` is a share.
+    let s = full.strip_prefix(r"\\?\").filter(|rest| !rest.starts_with("UNC\\")).unwrap_or(&full);
     if s.starts_with(r"\\") || s.starts_with("//") {
         return false;
     }
@@ -290,7 +295,9 @@ fn slugs_of(path: &Path) -> Option<Vec<String>> {
         return None;
     }
     let doc = crate::doc::io::open(path).ok()?;
-    Some(crate::workspace::index::headings_of(&doc.text).into_iter().map(|h| h.slug.to_lowercase()).collect())
+    let mut all: Vec<String> = crate::workspace::index::headings_of(&doc.text).into_iter().map(|h| h.slug.to_lowercase()).collect();
+    all.extend(super::scan::extra_anchors(&doc.text).into_iter().map(|a| a.to_lowercase()));
+    Some(all)
 }
 
 /// Another document's headings may be read only inside the opened folder or below the folder of this document.
@@ -315,6 +322,8 @@ pub fn files(block: &BlockText, kind: Kind, env: &FileEnv) -> Vec<Hit> {
     for l in block_links(text, kind, &masked) {
         let raw = &text[l.dest.0..l.dest.1];
         let Target::File { path, raw_len, frag } = classify(raw) else { continue };
+        // `raw_len` counts from the start of `raw`; the name itself starts after the blanks the writer left.
+        let lead = raw.len() - raw.trim_start().len();
         let target = folder.join(path.replace('\\', "/"));
         if !is_local(&target) {
             continue;
@@ -327,7 +336,12 @@ pub fn files(block: &BlockText, kind: Kind, env: &FileEnv) -> Vec<Hit> {
                 }
                 let Some(real) = may_read(&target, folder, env.root) else { continue };
                 let same_doc = doc.canonicalize().ok().map(|d| crate::workspace::confine::simplify(&d)).is_some_and(|d| d == real);
-                let known = if same_doc { Some(env.outline.iter().map(|h| h.slug.to_lowercase()).collect::<Vec<_>>()) } else { slugs_of(&real) };
+                let known = if same_doc {
+                    // The outline of this document is only known when the editor read all of it.
+                    env.complete.then(|| env.outline.iter().map(|h| h.slug.to_lowercase()).chain(env.anchors.iter().map(|a| a.to_lowercase())).collect::<Vec<_>>())
+                } else {
+                    slugs_of(&real)
+                };
                 if let Some(slugs) = known {
                     if frag != "top" && !slugs.contains(&frag.to_lowercase()) {
                         let at = l.dest.0 + raw_len;
@@ -351,10 +365,24 @@ pub fn files(block: &BlockText, kind: Kind, env: &FileEnv) -> Vec<Hit> {
                         }
                     }
                 }
-                out.push(hit(l.dest.0, l.dest.0 + raw_len, BROKEN_LINK, vec![("target", percent_decode(&raw[..raw_len]))], fixes));
+                out.push(hit(l.dest.0 + lead, l.dest.0 + raw_len, BROKEN_LINK, vec![("target", percent_decode(raw[lead..raw_len].trim_end()))], fixes));
             }
             Err(_) => {}
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_verbatim_drive_path_is_local_and_a_verbatim_unc_path_is_not() {
+        assert!(is_local(Path::new(r"\\?\C:\Windows")));
+        assert!(is_local(Path::new(r"C:\Windows")));
+        assert!(!is_local(Path::new(r"\\?\UNC\server\share\a.md")));
+        assert!(!is_local(Path::new(r"\\server\share\a.md")));
+    }
 }

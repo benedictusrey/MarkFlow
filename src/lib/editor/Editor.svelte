@@ -7,6 +7,7 @@
   import { documents } from '../state/documents.svelte';
   import { settings } from '../state/settings.svelte';
   import { setDocPathProvider, ignores } from '../suggest/engine.svelte';
+  import { forgetChecked } from '../suggest/native';
   import { forgetSnapshots } from './diagnostics';
   import { ui } from '../state/ui.svelte';
   import { notifyActiveChanged, setActiveEditor } from './active';
@@ -90,6 +91,7 @@
           handle?.dropDocument(id);
           ignores.forget(id);
           forgetSnapshots(id);
+          forgetChecked(id);
           known.delete(id);
         }
       }

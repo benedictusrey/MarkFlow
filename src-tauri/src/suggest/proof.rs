@@ -10,16 +10,17 @@ pub const REPEATED: &str = "spelling.repeated-word";
 /// Pairs of words that are written twice on purpose.
 const ALLOWED_TWICE: [&str; 3] = ["had had", "that that", "is is"];
 
-/// `masked` is the block text with everything that is not prose blanked out. `lang` is None when there is nothing to
+/// `masked` is `text` with everything that is not prose blanked out (same offsets). `lang` is None when there is nothing to
 /// look words up in (the repeated-word rule needs no dictionary).
-pub fn check(masked: &str, lang: Option<(&SpellService, &str)>) -> Vec<Hit> {
+pub fn check(text: &str, masked: &str, lang: Option<(&SpellService, &str)>) -> Vec<Hit> {
     let toks = tokens(masked);
     let mut out = Vec::new();
     // Repeated words: the same word twice with only white space between.
     for pair in toks.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let (wa, wb) = (&masked[a.start..a.end], &masked[b.start..b.end]);
-        if !masked[a.end..b.start].chars().all(char::is_whitespace) || masked[a.end..b.start].is_empty() {
+        // Only blanks in the text itself count: what was masked (code, math, a tag) sits between the two words.
+        if !text[a.end..b.start].chars().all(char::is_whitespace) || text[a.end..b.start].is_empty() {
             continue;
         }
         let letters = wa.chars().filter(|c| c.is_alphabetic()).count();
@@ -34,21 +35,46 @@ pub fn check(masked: &str, lang: Option<(&SpellService, &str)>) -> Vec<Hit> {
         out.push(Hit { from: b.start, to: b.end, kind: DiagKind::Spelling, rule: REPEATED, params: vec![("word", wb.to_string())], fixes: vec![fix] });
     }
     let Some((svc, language)) = lang else { return out };
-    let words: Vec<(Token, String)> = toks.iter().copied().filter(|t| checkable(masked, *t)).map(|t| (t, masked[t.start..t.end].replace('\u{2019}', "'"))).collect();
-    let mut unique: Vec<String> = words.iter().map(|(_, w)| w.clone()).collect();
+    // Words joined by single hyphens are looked up whole; the parts are looked at only when the whole is unknown.
+    let mut groups: Vec<Vec<Token>> = Vec::new();
+    for t in toks.iter().copied() {
+        match groups.last_mut() {
+            Some(g) if masked[g.last().expect("a group has a token").end..t.start] == *"-" => g.push(t),
+            _ => groups.push(vec![t]),
+        }
+    }
+    let fix_word = |s: &str| s.replace('\u{2019}', "'");
+    let mut unique: Vec<String> = Vec::new();
+    for g in &groups {
+        if !g.iter().all(|t| checkable(masked, *t)) {
+            continue;
+        }
+        if g.len() > 1 {
+            unique.push(fix_word(&masked[g[0].start..g[g.len() - 1].end]));
+        }
+        unique.extend(g.iter().map(|t| fix_word(&masked[t.start..t.end])));
+    }
     unique.sort();
     unique.dedup();
     if unique.is_empty() {
         return out;
     }
     let answers: HashMap<&String, Option<Vec<String>>> = unique.iter().zip(svc.check(language, &unique)).collect();
-    for (t, w) in &words {
-        let Some(Some(suggestions)) = answers.get(w) else { continue };
-        let fixes = suggestions
-            .iter()
-            .map(|s| HitFix { key: "suggest.fix.word", params: vec![("word", s.clone())], safe: false, changes: vec![(t.start, t.end, s.clone())] })
-            .collect();
-        out.push(Hit { from: t.start, to: t.end, kind: DiagKind::Spelling, rule: MISSPELLED, params: vec![("word", masked[t.start..t.end].to_string())], fixes });
+    for g in &groups {
+        if !g.iter().all(|t| checkable(masked, *t)) {
+            continue;
+        }
+        if g.len() > 1 && !matches!(answers.get(&fix_word(&masked[g[0].start..g[g.len() - 1].end])), Some(Some(_))) {
+            continue;
+        }
+        for t in g {
+            let Some(Some(suggestions)) = answers.get(&fix_word(&masked[t.start..t.end])) else { continue };
+            let fixes = suggestions
+                .iter()
+                .map(|s| HitFix { key: "suggest.fix.word", params: vec![("word", s.clone())], safe: false, changes: vec![(t.start, t.end, s.clone())] })
+                .collect();
+            out.push(Hit { from: t.start, to: t.end, kind: DiagKind::Spelling, rule: MISSPELLED, params: vec![("word", masked[t.start..t.end].to_string())], fixes });
+        }
     }
     out.sort_by_key(|h| h.from);
     out

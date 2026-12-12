@@ -8,6 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
 pub mod hunspell;
@@ -20,6 +21,8 @@ pub mod windows;
 pub const SUGGESTIONS: usize = 5;
 /// Answers kept so a word is looked up once.
 const WORDS_CAP: usize = 20_000;
+/// How long a checker that failed or stopped answering is left alone before it is tried again.
+const COOL_DOWN: Duration = Duration::from_secs(60);
 /// The longest word MarkFlow's own list takes.
 const WORD_MAX: usize = 64;
 
@@ -95,16 +98,20 @@ impl UserDictionary {
         if w.is_empty() || w.chars().count() > WORD_MAX || w.chars().any(|c| c.is_whitespace() || c.is_control()) {
             return Err("That is not a word the dictionary can take.".into());
         }
-        if !self.words.insert(w) {
+        if self.words.contains(&w) {
             return Ok(false);
         }
+        // Write first: a word that could not be saved is not in the list either.
         if let Some(p) = &self.path {
             if let Some(dir) = p.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
-            let text: String = self.words.iter().map(|w| format!("{w}\n")).collect();
+            let mut all = self.words.clone();
+            all.insert(w.clone());
+            let text: String = all.iter().map(|w| format!("{w}\n")).collect();
             atomic_write(p, text.as_bytes()).map_err(|e| e.to_string())?;
         }
+        self.words.insert(w);
         Ok(true)
     }
 }
@@ -115,8 +122,11 @@ pub struct SpellService {
     /// Bumped whenever an answer could change (a word was added); part of the cache key of the checks.
     generation: AtomicU64,
     answers: Mutex<HashMap<(String, String), Option<Vec<String>>>>,
-    languages: Mutex<Option<Result<Vec<Language>, String>>>,
+    languages: Mutex<Option<Vec<Language>>>,
     warned: AtomicBool,
+    /// Set while the checker is being left alone after a failure.
+    down_until: Mutex<Option<Instant>>,
+    cooldown: Duration,
 }
 
 impl SpellService {
@@ -128,7 +138,41 @@ impl SpellService {
             answers: Mutex::new(HashMap::new()),
             languages: Mutex::new(None),
             warned: AtomicBool::new(false),
+            down_until: Mutex::new(None),
+            cooldown: COOL_DOWN,
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_cooldown(mut self, cooldown: Duration) -> Self {
+        self.cooldown = cooldown;
+        self
+    }
+
+    /// True while the checker is in its cool-down. When the cool-down has run out it is cleared (and the generation
+    /// moves, so checks cached without spelling are made again).
+    fn cooling(&self) -> bool {
+        let mut d = self.down_until.lock().expect("down lock");
+        match *d {
+            Some(t) if Instant::now() < t => true,
+            Some(_) => {
+                *d = None;
+                self.warned.store(false, Ordering::Relaxed);
+                self.generation.fetch_add(1, Ordering::Relaxed);
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// The checker failed: leave it alone for the cool-down. Checks cached without spelling are not reused.
+    fn mark_down(&self, why: &str) {
+        self.warn(why);
+        let mut d = self.down_until.lock().expect("down lock");
+        if d.is_none() {
+            self.generation.fetch_add(1, Ordering::Relaxed);
+        }
+        *d = Some(Instant::now() + self.cooldown);
     }
 
     pub fn backend_name(&self) -> &'static str {
@@ -145,16 +189,24 @@ impl SpellService {
         }
     }
 
-    /// The languages the system can check (empty when it has no checker).
+    /// The languages the system can check (empty when it has no checker, or while it is in its cool-down). Only an
+    /// answer is kept; a failure is not remembered for good.
     pub fn languages(&self) -> Vec<Language> {
-        let mut slot = self.languages.lock().expect("languages lock");
-        if slot.is_none() {
-            *slot = Some(self.backend.languages());
+        if self.cooling() {
+            return Vec::new();
         }
-        match slot.as_ref().expect("filled above") {
-            Ok(l) => l.clone(),
+        let mut slot = self.languages.lock().expect("languages lock");
+        if let Some(l) = slot.as_ref() {
+            return l.clone();
+        }
+        match self.backend.languages() {
+            Ok(l) => {
+                *slot = Some(l.clone());
+                l
+            }
             Err(why) => {
-                self.warn(why);
+                drop(slot);
+                self.mark_down(&why);
                 Vec::new()
             }
         }
@@ -215,7 +267,7 @@ impl SpellService {
                     out[*k] = r;
                 }
             }
-            Err(why) => self.warn(&why),
+            Err(why) => self.mark_down(&why),
         }
         out
     }
@@ -244,7 +296,7 @@ pub mod fake {
     }
     impl Fake {
         pub fn new() -> Arc<Fake> {
-            Arc::new(Fake { asked: AtomicUsize::new(0), bad: vec!["teh", "flurbo", "abcdef", "flurboxx"], locale: Some("fr-FR") })
+            Arc::new(Fake { asked: AtomicUsize::new(0), bad: vec!["teh", "flurbo", "abcdef", "flurboxx", "co", "op", "teh-foo"], locale: Some("fr-FR") })
         }
     }
     impl SpellBackend for Fake {
@@ -269,6 +321,58 @@ pub mod fake {
                 .collect())
         }
     }
+    /// A checker whose every lookup panics.
+    pub struct Panics;
+    impl SpellBackend for Panics {
+        fn name(&self) -> &'static str {
+            "panics"
+        }
+        fn languages(&self) -> Result<Vec<Language>, String> {
+            Ok(vec![Language { tag: "en-US".into(), name: "English".into() }])
+        }
+        fn user_locale(&self) -> Option<String> {
+            None
+        }
+        fn check(&self, _: &str, _: &[String]) -> Result<Vec<Option<Vec<String>>>, String> {
+            panic!("the checker blew up");
+        }
+    }
+
+    /// A checker that fails (as a hung or dead worker does) until `heal` is set.
+    pub struct Flaky {
+        pub broken: std::sync::atomic::AtomicBool,
+        pub calls: AtomicUsize,
+        pub language_calls: AtomicUsize,
+    }
+    impl Flaky {
+        pub fn new() -> Arc<Flaky> {
+            Arc::new(Flaky { broken: std::sync::atomic::AtomicBool::new(true), calls: AtomicUsize::new(0), language_calls: AtomicUsize::new(0) })
+        }
+    }
+    impl SpellBackend for Arc<Flaky> {
+        fn name(&self) -> &'static str {
+            "flaky"
+        }
+        fn languages(&self) -> Result<Vec<Language>, String> {
+            self.language_calls.fetch_add(1, Ordering::Relaxed);
+            if self.broken.load(Ordering::Relaxed) {
+                Err("The spell checker did not answer.".into())
+            } else {
+                Ok(vec![Language { tag: "en-US".into(), name: "English".into() }])
+            }
+        }
+        fn user_locale(&self) -> Option<String> {
+            None
+        }
+        fn check(&self, _: &str, words: &[String]) -> Result<Vec<Option<Vec<String>>>, String> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            if self.broken.load(Ordering::Relaxed) {
+                return Err("The spell checker did not answer.".into());
+            }
+            Ok(words.iter().map(|w| (w == "teh").then(|| vec!["the".to_string()])).collect())
+        }
+    }
+
     impl SpellBackend for Arc<Fake> {
         fn name(&self) -> &'static str {
             "fake"
@@ -336,5 +440,52 @@ mod tests {
         assert_eq!(std::fs::read_dir(d.path().join("spelling")).unwrap().count(), 1);
         assert!(again.add_word("two words").is_err());
         assert!(again.add_word("").is_err());
+    }
+
+    #[test]
+    fn a_checker_that_stops_answering_is_left_alone_for_a_cool_down_and_then_tried_again() {
+        let flaky = fake::Flaky::new();
+        let s = SpellService::new(Arc::new(flaky.clone()), None).with_cooldown(std::time::Duration::from_millis(80));
+        let w = vec!["teh".to_string()];
+        // The failure costs one try; the answer is "nothing to report", and no later request waits on the dead checker.
+        assert_eq!(s.check("en-US", &w), vec![None]);
+        assert!(!s.available());
+        let calls = flaky.calls.load(Ordering::Relaxed) + flaky.language_calls.load(Ordering::Relaxed);
+        for _ in 0..5 {
+            assert_eq!(s.check("en-US", &w), vec![None]);
+        }
+        assert_eq!(flaky.calls.load(Ordering::Relaxed) + flaky.language_calls.load(Ordering::Relaxed), calls);
+        // It comes back: after the cool-down the error is not remembered for good.
+        flaky.broken.store(false, Ordering::Relaxed);
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        assert!(s.available());
+        assert_eq!(s.check("en-US", &w), vec![Some(vec!["the".to_string()])]);
+    }
+
+    #[test]
+    fn going_down_and_coming_back_changes_the_generation_so_cached_answers_are_not_reused() {
+        let flaky = fake::Flaky::new();
+        let s = SpellService::new(Arc::new(flaky.clone()), None).with_cooldown(std::time::Duration::from_millis(40));
+        let g = s.generation();
+        s.check("en-US", &["teh".to_string()]);
+        let down = s.generation();
+        assert!(down > g);
+        flaky.broken.store(false, Ordering::Relaxed);
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        s.available();
+        assert!(s.generation() > down);
+    }
+
+    #[test]
+    fn a_word_is_added_to_the_list_only_after_it_was_written() {
+        let d = tempfile::tempdir().unwrap();
+        let blocker = d.path().join("blocked");
+        std::fs::write(&blocker, "a file, not a folder").unwrap();
+        let fake = Fake::new();
+        let s = SpellService::new(Arc::new(fake.clone()), Some(blocker.join("dictionary.txt")));
+        let g = s.generation();
+        assert!(s.add_word("flurbo").is_err());
+        assert_eq!(s.generation(), g);
+        assert!(s.check("en-US", &["flurbo".to_string()])[0].is_some());
     }
 }

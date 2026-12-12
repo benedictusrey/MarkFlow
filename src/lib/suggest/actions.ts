@@ -3,6 +3,7 @@
 import { activeEditor } from '../editor/active';
 import { applyAll, applyFix, findDiagnostic, ignoreOnce } from '../editor/diagnostics';
 import { spellAdd } from '../ipc/suggest';
+import { forgetChecked } from './native';
 import { settings, update } from '../state/settings.svelte';
 import { docPath, ignores } from './engine.svelte';
 import { notifySourcesChanged } from './sources';
@@ -53,6 +54,7 @@ export function ruleOf(id: number): string | null {
 /** Add a word to MarkFlow's own dictionary (not the system's), then look at the document again so its underlines go. */
 export async function addWordToDictionary(word: string): Promise<void> {
   await spellAdd(word);
+  forgetChecked();
   notifySourcesChanged();
 }
 

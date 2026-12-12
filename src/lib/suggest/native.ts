@@ -4,7 +4,7 @@
 import { t } from '../i18n/t';
 import { suggestCheck, type NativeDiag } from '../ipc/suggest';
 import { settings } from '../state/settings.svelte';
-import { collectBlocks, outlineOf, type Block } from './blocks';
+import { scanDocument, type Block } from './blocks';
 import { docPath, suggestionEnabled } from './engine.svelte';
 import { registerDiagnosticSource } from './sources';
 import type { DiagKind, Diagnostic, DiagnosticSource, Fix, SourceContext, TextRange } from './types';
@@ -24,29 +24,85 @@ function toDiagnostic(d: NativeDiag, block: Block): Diagnostic | null {
   return { from: block.from + d.from, to: block.from + d.to, kind: d.kind, rule: d.rule, message: messageOf(d), fixes };
 }
 
+/** What was found for each block that was sent, per document: the same block is not sent twice. */
+interface Checked {
+  /** Everything but the text that the answers depend on; when it changes, nothing here holds. */
+  key: string;
+  found: Map<string, NativeDiag[]>;
+}
+const checked = new Map<string, Checked>();
+/** Bumped when something Rust knows changes without the editor noticing (a word added to the dictionary). */
+let epoch = 0;
+/** Blocks remembered per document before the memory is dropped. */
+const REMEMBER_MAX = 4000;
+
+/** Forget what was found, for one document or all: the next scan sends every block again. */
+export function forgetChecked(docId?: string): void {
+  if (docId === undefined) {
+    checked.clear();
+    epoch++;
+  } else checked.delete(docId);
+}
+
+function hashOf(s: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0).toString(36);
+}
+
+/** Does what Rust says about this block depend on the rest of the document (its outline and anchors)? */
+const usesOutline = (b: Block) => /Heading$|^LinkReference$/.test(b.kind) || b.text.includes('(#') || b.text.includes('(<#');
+
 async function ask(doc: unknown, changed: TextRange[], ctx: SourceContext): Promise<Diagnostic[]> {
   void doc;
   const families = { lint: suggestionEnabled('hygiene'), spelling: suggestionEnabled('spelling'), style: suggestionEnabled('style') };
   if (!families.lint && !families.spelling && !families.style) return [];
-  const blocks = collectBlocks(ctx.state, changed, ctx.visible);
+  const scan = scanDocument(ctx.state, changed, ctx.visible);
+  const blocks = scan.blocks;
   if (blocks.length === 0) return [];
   const s = settings.suggestions;
-  const answer = await suggestCheck({
-    docId: ctx.docId,
-    blocks: blocks.map(({ id, kind, text }) => ({ id, kind, text })),
-    level: s.intensity,
-    outline: outlineOf(ctx.state),
-    docPath: docPath(ctx.docId),
-    language: s.spellingLanguage,
-    families,
-  });
-  if (!Array.isArray(answer)) return [];
-  const byId = new Map(blocks.map((b) => [b.id, b]));
+  const path = docPath(ctx.docId);
+  const key = [s.intensity, s.spellingLanguage, families.lint, families.spelling, families.style, path, epoch].join('|');
+  let memory = checked.get(ctx.docId);
+  if (!memory || memory.key !== key) {
+    memory = { key, found: new Map() };
+    checked.set(ctx.docId, memory);
+  }
+  const outlineKey = hashOf(scan.outline.map((h) => `${h.level}\u0001${h.slug}\u0001${h.text}`).join('\u0002') + '\u0003' + scan.anchors.join('\u0002'));
+  const ordinal = new Map(scan.outline.map((h, i) => [h.block, i]));
+  const keyOf = (b: Block) => `${b.kind}\u0000${b.text}${usesOutline(b) ? `\u0000${outlineKey}\u0000${ordinal.get(b.id) ?? -1}` : ''}`;
+  const keys = new Map(blocks.map((b) => [b.id, keyOf(b)]));
+  const fresh = blocks.filter((b) => !memory.found.has(keys.get(b.id)!));
+  const got = new Map<number, NativeDiag[]>();
+  if (fresh.length > 0) {
+    const answer = await suggestCheck({
+      docId: ctx.docId,
+      blocks: fresh.map(({ id, kind, text }) => ({ id, kind, text })),
+      level: s.intensity,
+      outline: scan.outline,
+      anchors: scan.anchors,
+      outlineComplete: scan.complete,
+      docPath: path,
+      language: s.spellingLanguage,
+      families,
+    });
+    if (Array.isArray(answer)) {
+      const sent = new Set(fresh.map((b) => b.id));
+      for (const r of answer) {
+        if (!sent.has(r.id)) continue;
+        got.set(r.id, r.diags);
+        // What was judged against an outline that was not whole is not kept.
+        const b = blocks.find((x) => x.id === r.id)!;
+        if (scan.complete || !usesOutline(b)) {
+          if (memory.found.size >= REMEMBER_MAX) memory.found.clear();
+          memory.found.set(keys.get(r.id)!, r.diags);
+        }
+      }
+    }
+  }
   const out: Diagnostic[] = [];
-  for (const r of answer) {
-    const block = byId.get(r.id);
-    if (!block) continue;
-    for (const d of r.diags) {
+  for (const block of blocks) {
+    for (const d of got.get(block.id) ?? memory.found.get(keys.get(block.id)!) ?? []) {
       const diag = toDiagnostic(d, block);
       if (diag) out.push(diag);
     }

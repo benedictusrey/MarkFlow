@@ -42,6 +42,10 @@ export interface CheckRequest {
   blocks: BlockOut[];
   level: 'off' | 'quiet' | 'helpful';
   outline: OutlineOut[];
+  /** The anchors of the document besides its headings (HTML ids and names, footnote targets). */
+  anchors: string[];
+  /** False when the outline could not be read to the end: Rust then skips what needs it. */
+  outlineComplete: boolean;
   docPath: string | null;
   language: string;
   families: { lint: boolean; spelling: boolean; style: boolean };
