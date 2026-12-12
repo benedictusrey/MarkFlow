@@ -31,7 +31,7 @@
       const why = typeof cmd.disabledReason === 'function' ? cmd.disabledReason() : cmd.disabledReason;
       list.push({
         cmd,
-        row: { id: cmd.id, title: cmd.title, keys: formatKeys(displayKeys(cmd.id), ctx.platform), disabled, reasonText: disabled ? (why ?? t('palette.unavailable')) : '' },
+        row: { id: cmd.id, title: cmd.title, detail: cmd.hint?.(), keys: formatKeys(displayKeys(cmd.id), ctx.platform), disabled, reasonText: disabled ? (why ?? t('palette.unavailable')) : '' },
       });
     }
     if (query.trim() === '') {

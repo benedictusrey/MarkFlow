@@ -280,3 +280,156 @@ describe('Never send to AI, kept for a document', () => {
     expect(never.has('C:\\n\\a.md')).toBe(false);
   });
 });
+
+describe('each sidecar path has its own read state (save as never races)', () => {
+  const A = 'C:\\n\\a.md';
+  const B = 'C:\\n\\b.md';
+  type Stored = { rules: string[]; neverSend?: boolean };
+  type Pending = { path: string; resolve: (v: Stored) => void; reject: (e: unknown) => void };
+  /** Reads of the sidecar wait here until the test answers them; writes are recorded. */
+  let pending: Pending[];
+  let writes: Array<{ path: string; ignores: { rules: string[]; neverSend: boolean } }>;
+  let gets: string[];
+  beforeEach(() => {
+    pending = [];
+    writes = [];
+    gets = [];
+    mockIPC((cmd, args) => {
+      const a = args as { path: string; ignores?: { rules: string[]; neverSend: boolean } };
+      if (cmd === 'suggest_ignores_get') {
+        gets.push(a.path);
+        return new Promise<Stored>((resolve, reject) => pending.push({ path: a.path, resolve, reject }));
+      }
+      if (cmd === 'suggest_ignores_set') writes.push({ path: a.path, ignores: a.ignores! });
+      return null;
+    });
+  });
+  const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+  /** Answer the oldest read still waiting. */
+  const answer = async (v: Stored | Error) => {
+    await flush();
+    const p = pending.shift()!;
+    if (v instanceof Error) p.reject(v);
+    else p.resolve(v);
+    await flush();
+  };
+
+  async function savedAt(store: ReturnType<typeof createIgnoreStore>, docId: string, path: string) {
+    const l = store.load(docId, path);
+    await answer({ rules: [] });
+    await l;
+  }
+
+  it('save as from a saved document onto an unreadable destination: unreadable, nothing written; a later read merges and writes', async () => {
+    const store = createIgnoreStore();
+    await savedAt(store, 'd1', A);
+    await store.ignoreRule('d1', A, 'style.filler');
+    expect(writes).toHaveLength(1);
+    writes = [];
+
+    const move = store.moveTo('d1', B);
+    await answer(new Error('corrupt'));
+    await move;
+    expect(writes).toEqual([]);
+    expect(store.isUnreadable('d1')).toBe(true);
+    expect(store.isReady('d1', B)).toBe(false);
+
+    // The next caller reads again (the failure is not cached), and the merge is written once.
+    const e = store.ensure('d1', B);
+    await answer({ rules: ['style.passive'], neverSend: true });
+    expect(await e).toBe(true);
+    expect(gets.at(-1)).toBe(B);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.path).toBe(B);
+    expect(writes[0]!.ignores.rules.sort()).toEqual(['style.filler', 'style.passive']);
+    expect(writes[0]!.ignores.neverSend).toBe(true);
+    expect(store.neverSend('d1')).toBe(true);
+    expect(store.isUnreadable('d1')).toBe(false);
+  });
+
+  it('while the destination read is pending: nothing is written, not ready; afterwards one merged write', async () => {
+    const store = createIgnoreStore();
+    await savedAt(store, 'd1', A);
+    const move = store.moveTo('d1', B);
+    expect(store.isReady('d1', B)).toBe(false);
+    let ensured: boolean | undefined;
+    void store.ensure('d1', B).then((v) => (ensured = v));
+    const ig = store.ignoreRule('d1', B, 'style.filler');
+    const ns = store.setNeverSend('d1', B, false);
+    await flush();
+    expect(writes).toEqual([]);
+    expect(ensured).toBeUndefined();
+    expect(store.isReady('d1', B)).toBe(false);
+    expect(gets.filter((p) => p === B)).toHaveLength(1);
+
+    await answer({ rules: ['style.passive'], neverSend: true });
+    await Promise.all([move, ig, ns]);
+    expect(ensured).toBe(true);
+    expect(store.isReady('d1', B)).toBe(true);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.path).toBe(B);
+    expect(writes[0]!.ignores.rules.sort()).toEqual(['style.filler', 'style.passive']);
+    // The user switched it off in this session: that choice is kept.
+    expect(writes[0]!.ignores.neverSend).toBe(false);
+  });
+
+  it('a destination that says never send stays never send after save as', async () => {
+    const store = createIgnoreStore();
+    await savedAt(store, 'd1', A);
+    await store.ignoreRule('d1', A, 'style.filler');
+    writes = [];
+    const move = store.moveTo('d1', B);
+    await answer({ rules: [], neverSend: true });
+    await move;
+    expect(store.neverSend('d1')).toBe(true);
+    expect(writes.every((w) => w.ignores.neverSend)).toBe(true);
+    expect(writes.at(-1)!.path).toBe(B);
+  });
+
+  it('concurrent loads share one read; after a failure the next call reads again', async () => {
+    const store = createIgnoreStore();
+    const one = store.load('d1', A);
+    const two = store.load('d1', A);
+    const three = store.ensure('d1', A);
+    await flush();
+    expect(gets).toEqual([A]);
+    await answer(new Error('busy'));
+    await Promise.all([one, two]);
+    expect(await three).toBe(false);
+    const again = store.ensure('d1', A);
+    await answer({ rules: [] });
+    expect(await again).toBe(true);
+    expect(gets).toEqual([A, A]);
+  });
+
+  it('a late answer for a path the document has left is ignored', async () => {
+    const store = createIgnoreStore();
+    const first = store.load('d1', A);
+    const move = store.moveTo('d1', B);
+    await flush();
+    expect(pending.map((p) => p.path)).toEqual([A, B]);
+    // B answers first and is merged; A's answer arrives later and must change nothing.
+    const b = pending.pop()!;
+    b.resolve({ rules: [] });
+    await move;
+    await answer({ rules: ['style.filler'], neverSend: true });
+    await first;
+    expect(store.neverSend('d1')).toBe(false);
+    expect(store.isIgnored('d1', 'style.filler')).toBe(false);
+    expect(store.isReady('d1', B)).toBe(true);
+    expect(writes.filter((w) => w.path === A)).toEqual([]);
+  });
+
+  it('a failure for a path the document has left does not make it unreadable', async () => {
+    const store = createIgnoreStore();
+    const first = store.load('d1', A);
+    const move = store.moveTo('d1', B);
+    await flush();
+    pending.pop()!.resolve({ rules: [] });
+    await move;
+    await answer(new Error('corrupt'));
+    await first;
+    expect(store.isUnreadable('d1')).toBe(false);
+    expect(store.isReady('d1', B)).toBe(true);
+  });
+});

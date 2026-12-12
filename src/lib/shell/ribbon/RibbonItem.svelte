@@ -84,7 +84,7 @@
         void execute(id);
       }}
     >
-      <span class="tick" aria-hidden="true">{#if v.checked}<Icon name="check" size={14} />{/if}</span>
+      <span class="tick" aria-hidden="true">{#if v.checked === true}<Icon name="check" size={14} />{/if}</span>
       <span>{v.title}</span>
       <span class="hint">{v.keys}</span>
     </button>

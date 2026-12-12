@@ -18,7 +18,7 @@ export interface IgnoreStore {
   setNeverSend(docId: string, path: string | null, on: boolean): Promise<void>;
   ignoreRule(docId: string, path: string | null, rule: string): Promise<void>;
   unignoreRule(docId: string, path: string | null, rule: string): Promise<void>;
-  /** The document now lives at `path` (Save As): its rules are written there too. */
+  /** The document now lives at `path` (Save As): that sidecar is read, merged with what is held, and only then written. */
   moveTo(docId: string, path: string | null): Promise<void>;
   forget(docId: string): void;
   subscribe(cb: () => void): () => void;
@@ -26,142 +26,177 @@ export interface IgnoreStore {
 
 const NONE: ReadonlySet<string> = new Set();
 
+/** Where the read of one document's sidecar stands, for the path it applies to. */
+interface ReadState {
+  path: string;
+  status: 'pending' | 'ok' | 'failed';
+  /** The read itself; resolves true when it changed the rules or the flag. */
+  promise: Promise<boolean>;
+  /** The last finished read of this path failed (kept while it is tried again): the flag is unknown. */
+  unreadable: boolean;
+  /** Tell the listeners when it is done, even with nothing new (the document moved: readiness changed). */
+  announce: boolean;
+}
+
 export function createIgnoreStore(): IgnoreStore {
   const byDoc = new Map<string, Set<string>>();
   const never = new Set<string>();
   /** Documents whose flag was set by the user: the sidecar, read later, does not overwrite it. */
   const flagSet = new Set<string>();
-  const loading = new Map<string, Promise<boolean>>();
-  const loaded = new Set<string>();
-  /** Documents whose sidecar was tried and could not be read. */
-  const unreadable = new Set<string>();
+  /**
+   * The read state of each saved document, for the one path it applies to (the document's current path). A document
+   * whose path changes (Save As, a rename) gets a new entry; an answer for an entry that is no longer current is dropped.
+   */
+  const reads = new Map<string, ReadState>();
+  /** Documents with a change that has not been written because the current path's sidecar was not read yet. */
+  const dirty = new Set<string>();
   const listeners = new Set<() => void>();
   const notify = () => [...listeners].forEach((cb) => cb());
 
-  /** Documents with a change that could not be written because their sidecar had not been read. */
-  const dirty = new Set<string>();
+  /** The path that counts for `docId`: the one a caller names, else the one the store already holds (fail closed). */
+  const pathOf = (docId: string, path: string | null): string | null => path ?? reads.get(docId)?.path ?? null;
+  const isOk = (docId: string, path: string | null): boolean => {
+    const p = pathOf(docId, path);
+    if (p === null) return true;
+    const s = reads.get(docId);
+    return s !== undefined && s.path === p && s.status === 'ok';
+  };
+  /** Is there anything of this document's that a sidecar it has not read yet must be told? */
+  const hasState = (docId: string) => (byDoc.get(docId)?.size ?? 0) > 0 || never.has(docId) || flagSet.has(docId);
 
-  async function persist(docId: string, path: string | null): Promise<void> {
-    if (path === null) return;
-    // A sidecar that was never read successfully may hold a flag or rules this page does not know: writing would erase them.
-    // The change stays in memory and is written when a later read succeeds.
-    if (!loaded.has(docId)) {
+  /** Write the document's state to its current path, but only once that path has been read and merged. */
+  async function persist(docId: string): Promise<void> {
+    const s = reads.get(docId);
+    if (!s) return; // Untitled: memory only.
+    if (s.status !== 'ok') {
+      // The sidecar may hold a flag or rules this page does not know: writing now would erase them.
       dirty.add(docId);
       return;
     }
     dirty.delete(docId);
     try {
-      await suggestIgnoresSet(path, { rules: [...(byDoc.get(docId) ?? [])], neverSend: never.has(docId) });
+      await suggestIgnoresSet(s.path, { rules: [...(byDoc.get(docId) ?? [])], neverSend: never.has(docId) });
     } catch {
       // The rule still holds for this session; it is only not remembered for the next one.
     }
   }
 
-  async function read(docId: string, path: string): Promise<boolean> {
-    let stored: string[] = [];
-    let flag = false;
+  async function read(docId: string, state: ReadState): Promise<boolean> {
+    let rules: string[];
+    let flag: boolean;
     try {
-      const got = await suggestIgnoresGet(path);
-      stored = got.rules;
+      const got = await suggestIgnoresGet(state.path);
+      // A malformed answer is no answer: it is read again next time.
+      rules = [...got.rules];
       flag = got.neverSend === true;
     } catch {
-      // Not cached: the next look tries again.
-      loading.delete(docId);
-      unreadable.add(docId);
+      if (reads.get(docId) !== state) return false; // The document has moved on (or closed): not its answer.
+      state.status = 'failed';
+      state.unreadable = true;
       notify();
       return false;
     }
-    loaded.add(docId);
-    unreadable.delete(docId);
+    if (reads.get(docId) !== state) return false;
+    const wasUnreadable = state.unreadable;
     const mine = byDoc.get(docId) ?? new Set<string>();
     const before = mine.size;
-    stored.forEach((r) => mine.add(r));
+    rules.forEach((r) => mine.add(r));
     byDoc.set(docId, mine);
+    // The restrictive side wins, unless the user chose the flag in this session.
     const flagChanged = flag && !flagSet.has(docId) && !never.has(docId);
     if (flagChanged) never.add(docId);
-    if (dirty.has(docId)) await persist(docId, path);
-    if (mine.size === before && !flagChanged) return false;
-    notify();
-    return true;
+    state.status = 'ok';
+    state.unreadable = false;
+    const changed = mine.size !== before || flagChanged;
+    if (changed || wasUnreadable || state.announce) notify();
+    if (dirty.has(docId)) await persist(docId);
+    return changed;
   }
 
-  /** Once per document; a change made before the sidecar was read must not overwrite what is in it. */
+  /** Start reading `path` for `docId`; it becomes the document's current path. */
+  function start(docId: string, path: string, announce: boolean): ReadState {
+    const prev = reads.get(docId);
+    const state: ReadState = { path, status: 'pending', promise: Promise.resolve(false), unreadable: prev?.path === path && prev.unreadable, announce };
+    reads.set(docId, state);
+    state.promise = read(docId, state);
+    return state;
+  }
+
+  /** The document now lives at `path`: what it holds is merged into that path's sidecar once it has been read. */
+  function switchTo(docId: string, path: string): ReadState {
+    if (hasState(docId)) dirty.add(docId);
+    const state = start(docId, path, true);
+    notify();
+    return state;
+  }
+
+  /**
+   * Read the sidecar of the document's current path. A read under way is shared; one that failed is tried again; one
+   * that succeeded is not repeated. A path other than the one held means the document moved (a rename).
+   */
   function load(docId: string, path: string | null): Promise<boolean> {
-    if (path === null) return Promise.resolve(false);
-    const known = loading.get(docId);
-    if (known) return known.then(() => false);
-    const p = read(docId, path);
-    // Set after the call starts: a failure inside `read` deletes the entry, and must find it there.
-    loading.set(docId, p);
-    return p;
+    const p = pathOf(docId, path);
+    if (p === null) return Promise.resolve(false);
+    const s = reads.get(docId);
+    if (s && s.path !== p) return switchTo(docId, p).promise;
+    if (s?.status === 'pending') return s.promise.then(() => false);
+    if (s?.status === 'ok') return Promise.resolve(false);
+    return start(docId, p, false).promise;
+  }
+
+  /** After a change in memory: written now if the current path is known, else kept dirty and the read is (re)tried. */
+  async function changed(docId: string, path: string | null): Promise<void> {
+    notify();
+    const p = pathOf(docId, path);
+    if (p === null) return;
+    if (isOk(docId, p)) {
+      await persist(docId);
+      return;
+    }
+    dirty.add(docId);
+    // A successful read writes what is dirty, once, after merging.
+    await load(docId, p);
   }
 
   return {
     load,
     async ensure(docId, path) {
-      if (path === null) return true;
+      if (pathOf(docId, path) === null) return true;
       await load(docId, path);
-      return loaded.has(docId);
+      return isOk(docId, path);
     },
-    isReady: (docId, path) => path === null || loaded.has(docId),
-    isUnreadable: (docId) => unreadable.has(docId),
+    isReady: (docId, path) => isOk(docId, path),
+    isUnreadable: (docId) => reads.get(docId)?.unreadable ?? false,
     rules: (docId) => byDoc.get(docId) ?? NONE,
     isIgnored: (docId, rule) => byDoc.get(docId)?.has(rule) ?? false,
     neverSend: (docId) => never.has(docId),
     async setNeverSend(docId, path, on) {
-      await load(docId, path);
       flagSet.add(docId);
       if (on) never.add(docId);
       else never.delete(docId);
-      notify();
-      await persist(docId, path);
+      await changed(docId, path);
     },
     async ignoreRule(docId, path, rule) {
-      await load(docId, path);
       const mine = byDoc.get(docId) ?? new Set<string>();
       mine.add(rule);
       byDoc.set(docId, mine);
-      notify();
-      await persist(docId, path);
+      await changed(docId, path);
     },
     async unignoreRule(docId, path, rule) {
-      await load(docId, path);
       byDoc.get(docId)?.delete(rule);
-      notify();
-      await persist(docId, path);
+      await changed(docId, path);
     },
     async moveTo(docId, path) {
       if (path === null) return;
       // The destination may already have a sidecar (an earlier file of that name): it is read and merged, never overwritten.
-      let stored: { rules: string[]; neverSend?: boolean };
-      try {
-        stored = await suggestIgnoresGet(path);
-      } catch {
-        // Unknown: nothing is written and nothing is sent until it can be read.
-        unreadable.add(docId);
-        loaded.delete(docId);
-        notify();
-        return;
-      }
-      const mine = byDoc.get(docId) ?? new Set<string>();
-      stored.rules.forEach((r) => mine.add(r));
-      byDoc.set(docId, mine);
-      // The restrictive side wins, unless the user chose the flag in this session.
-      if (stored.neverSend === true && !flagSet.has(docId)) never.add(docId);
-      unreadable.delete(docId);
-      loaded.add(docId);
-      notify();
-      if (mine.size === 0 && !never.has(docId)) return;
-      await persist(docId, path);
+      await switchTo(docId, path).promise;
     },
     forget(docId) {
       byDoc.delete(docId);
       never.delete(docId);
       flagSet.delete(docId);
-      loading.delete(docId);
-      loaded.delete(docId);
+      reads.delete(docId);
       dirty.delete(docId);
-      unreadable.delete(docId);
     },
     subscribe(cb) {
       listeners.add(cb);

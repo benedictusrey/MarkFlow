@@ -19,7 +19,8 @@ export interface Command {
   shortcutHint?: string[];
   when?: (ctx: CommandContext) => boolean;
   enabled?: (ctx: CommandContext) => boolean;
-  checked?: (ctx: CommandContext) => boolean;
+  /** On or off; 'mixed' when the state is not known (shown as neither). */
+  checked?: (ctx: CommandContext) => boolean | 'mixed';
   /** A note for the tooltip that is not a reason to disable (its state could not be read, say). */
   hint?: () => string | undefined;
   /** Why the command is unavailable, for its tooltip: a fixed reason, or one that depends on the situation. */

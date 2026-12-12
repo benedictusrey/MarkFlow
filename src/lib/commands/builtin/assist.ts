@@ -83,7 +83,7 @@ export function assistCommands(): Command[] {
       id: 'assist.neverSend',
       title: t('assist.neverSend'),
       icon: 'eye-off',
-      checked: () => neverSendOn(),
+      checked: () => (neverSendOn() ? true : sidecarUnreadable() ? 'mixed' : false),
       hint: () => (sidecarUnreadable() ? t('assist.neverSendUnreadableHint') : undefined),
       // A card, a request or ghost text that is up for the document goes with it: that is done where the flag is kept.
       run: () => setNeverSend(!neverSendOn()),

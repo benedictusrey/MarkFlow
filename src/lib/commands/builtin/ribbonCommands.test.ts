@@ -247,6 +247,8 @@ describe('Assist', () => {
     });
     await ignores.ensure(documents.active.id, 'C:/docs/bad.md');
     expect(cmd.hint?.()).toBe("Couldn't read this document's AI setting, so nothing is sent until it can be read.");
+    // Neither on nor off: the ribbon shows it as mixed.
+    expect(checked('assist.neverSend')).toBe('mixed');
     setDocPathProvider(() => null);
     ignores.forget(documents.active.id);
   });
