@@ -9,24 +9,21 @@ import { parseThemeFile, slugOf, themeFile } from './file';
 import type { ThemeDef } from './schema';
 import { themeState } from './sync.svelte';
 import ThemeStudio from './ThemeStudio.svelte';
-import { rememberOpener } from './studioOpener';
 import { userThemes } from './userThemes.svelte';
 
 let files: Record<string, ThemeDef>;
 let calls: Array<{ cmd: string; args: Record<string, unknown> }>;
-let dialogPaths: string[] | null;
-let picked: string | null;
-let written: Record<string, string>;
-let readable: Record<string, string>;
+let pickedFile: { name: string; text: string } | null;
+let exportTo: string | null;
+let exported: Array<Record<string, unknown>>;
 let patches: unknown[];
 
 beforeEach(() => {
   files = {};
   calls = [];
-  dialogPaths = [];
-  picked = null;
-  written = {};
-  readable = {};
+  pickedFile = null;
+  exportTo = null;
+  exported = [];
   patches = [];
   Object.assign(settings, defaultSettings());
   themeState.id = 'dusk';
@@ -43,21 +40,18 @@ beforeEach(() => {
       case 'themes_save': {
         const def = a.def as ThemeDef;
         const id = `user:${slugOf(def.name)}`;
+        if (files[id] && JSON.stringify(files[id]) !== JSON.stringify(def) && !a.replace) return Promise.reject('exists');
         files[id] = def;
         return id;
       }
       case 'themes_delete':
         delete files[a.id as string];
         return null;
-      case 'dialog_open':
-        return dialogPaths;
-      case 'dialog_save':
-        return picked;
-      case 'themes_read_file':
-        return readable[a.path as string] ?? Promise.reject('missing');
-      case 'themes_write_file':
-        written[a.path as string] = a.text as string;
-        return null;
+      case 'themes_import_pick':
+        return pickedFile;
+      case 'themes_export':
+        exported.push(a.def as Record<string, unknown>);
+        return exportTo;
       case 'settings_set':
         patches.push(a.patch);
         return defaultSettings();
@@ -113,23 +107,6 @@ describe('Theme Studio: the dialog', () => {
   });
 });
 
-describe('Theme Studio: focus', () => {
-  it('goes back to the button that opened it even though the page was made inert (and so blurred) before the Studio loaded', async () => {
-    const opener = document.createElement('button');
-    document.body.append(opener);
-    opener.focus();
-    rememberOpener();
-    opener.blur();
-    expect(document.activeElement).toBe(document.body);
-    const { unmount } = mount();
-    unmount();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(document.activeElement).toBe(opener);
-    opener.remove();
-  });
-});
-
 describe('Theme Studio: the live preview', () => {
   it('shows the ribbon, the editor and the preview, side by side, made of the real classes', () => {
     mount();
@@ -168,13 +145,18 @@ describe('Theme Studio: the live preview', () => {
     expect(cssVar('--bg-editor')).toBe('#f4ecd8');
     expect(cssVar('--text-primary')).toBe('#2b2118');
   });
-  it('says so for a colour that is not one, and keeps the last good one', async () => {
+  it('says so for a colour that is not one when the field is left, not on every key, and keeps the last good one', async () => {
     mount();
     await setText('Accent colour (hex)', '#e0457b');
     await setText('Accent colour (hex)', '#e0457');
     const hex = screen.getByLabelText('Accent colour (hex)');
+    expect(hex.getAttribute('aria-invalid')).toBe('false');
+    expect(screen.queryByText('Use a colour like #3a5bd9.')).toBeNull();
+    await fireEvent.blur(hex);
     expect(hex.getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Use a colour like #3a5bd9.')).toBeTruthy();
+    expect(hex.getAttribute('aria-describedby')).toBe(screen.getByText('Use a colour like #3a5bd9.').id);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(cssVar('--accent')).toBe('#e0457b');
   });
 });
@@ -185,7 +167,8 @@ describe('Theme Studio: contrast', () => {
     const def = generateTheme({ kind: 'dark', accent: '#6d8bff', name: 'x' });
     expect(rows()).toHaveLength(contrastChecks(def).length);
     const first = rows()[0]!;
-    expect(first.textContent).toMatch(/text-primary on bg-editor/);
+    expect(first.textContent).toMatch(/text on editor background/);
+    expect(first.textContent).not.toMatch(/--|bg-editor|text-primary/);
     expect(first.textContent).toMatch(/\d+\.\d\d/);
     expect(first.textContent).toContain('4.5');
     expect(screen.getByText(/pairs pass/)).toBeTruthy();
@@ -194,7 +177,7 @@ describe('Theme Studio: contrast', () => {
     mount();
     await fireEvent.click(screen.getByRole('radio', { name: 'Light' }));
     await setText('Accent colour (hex)', '#ffff00');
-    const accent = rows().find((r) => /^accent on bg-editor/.test(r.textContent!.trim()))!;
+    const accent = rows().find((r) => /^accent on editor background/.test(r.textContent!.trim()))!;
     expect(within(accent as HTMLElement).getByText('Adjusted')).toBeTruthy();
     expect(rows().some((r) => r.textContent!.includes('Pass'))).toBe(true);
     expect(document.querySelector('[data-studio-pairs]')!.textContent).not.toContain('Below minimum');
@@ -227,34 +210,28 @@ describe('Theme Studio: save, export, import, use, delete', () => {
     expect(patches[0]).toMatchObject({ theme: { id: 'user:rose' } });
     await waitFor(() => expect(closed).toBe(1));
   });
-  it('exports the draft through the save dialog as a .markflow-theme.json that imports back losslessly', async () => {
+  it('exports the draft through the backend, which asks where to write it; the page names no path', async () => {
     mount();
     await setText('Name', 'Rose');
-    picked = 'C:/out/rose.markflow-theme.json';
+    exportTo = 'rose.markflow-theme.json';
     await fireEvent.click(screen.getByRole('button', { name: 'Export' }));
-    await waitFor(() => expect(written[picked!]).toBeTruthy());
-    expect(calls.find((c) => c.cmd === 'dialog_save')!.args).toMatchObject({ defaultName: 'rose.markflow-theme.json', filter: 'theme' });
-    const def = parseThemeFile(written[picked!]!);
-    expect(def.name).toBe('Rose');
-    expect(themeFile(def)).toBe(written[picked!]);
-  });
-  it('adds the extension when the chosen name has none', async () => {
-    mount();
-    picked = 'C:/out/rose';
-    await fireEvent.click(screen.getByRole('button', { name: 'Export' }));
-    await waitFor(() => expect(Object.keys(written)).toEqual(['C:/out/rose.markflow-theme.json']));
+    await waitFor(() => expect(exported).toHaveLength(1));
+    expect(exported[0]!.name).toBe('Rose');
+    expect(calls.find((c) => c.cmd === 'themes_export')!.args).not.toHaveProperty('path');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Exported Rose.'));
+    expect(calls.map((c) => c.cmd)).not.toContain('dialog_save');
+    expect(calls.map((c) => c.cmd)).not.toContain('themes_write_file');
   });
   it('does nothing when the save dialog is cancelled', async () => {
     mount();
-    picked = null;
+    exportTo = null;
     await fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     await new Promise((r) => setTimeout(r, 10));
-    expect(Object.keys(written)).toEqual([]);
+    expect(screen.getByRole('status').textContent).toBe('');
   });
   it('imports a MarkFlow theme file as a user theme and shows it', async () => {
     const other = generateTheme({ kind: 'light', accent: '#3a5bd9', paper: '#f4ecd8', name: 'Paper' });
-    dialogPaths = ['C:/in/paper.markflow-theme.json'];
-    readable[dialogPaths[0]!] = themeFile(other);
+    pickedFile = { name: 'paper.markflow-theme.json', text: themeFile(other) };
     mount();
     await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
     await waitFor(() => expect(files['user:paper']).toEqual(other));
@@ -263,8 +240,7 @@ describe('Theme Studio: save, export, import, use, delete', () => {
     expect(screen.getByRole('button', { name: 'Delete Paper' })).toBeTruthy();
   });
   it('imports a VS Code theme (JSONC) too', async () => {
-    dialogPaths = ['C:/in/night.json'];
-    readable[dialogPaths[0]!] = '{ // mine\n "name": "Night", "type": "dark", "colors": { "editor.background": "#1e2233", "editor.foreground": "#d4d9ec", }, }';
+    pickedFile = { name: 'night.json', text: '{ // mine\n "name": "Night", "type": "dark", "colors": { "editor.background": "#1e2233", "editor.foreground": "#d4d9ec", }, }' };
     mount();
     await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
     await waitFor(() => expect(files['user:night']).toBeTruthy());
@@ -272,19 +248,64 @@ describe('Theme Studio: save, export, import, use, delete', () => {
   });
   it('refuses an unsafe file and says why, saving nothing', async () => {
     const bad = JSON.stringify({ format: 'markflow-theme', version: 1, theme: { ...generateTheme({ kind: 'dark', accent: '#6d8bff', name: 'Evil' }), kind: 'sepia' } });
-    dialogPaths = ['C:/in/evil.json'];
-    readable[dialogPaths[0]!] = bad;
+    pickedFile = { name: 'evil.json', text: bad };
     mount();
     await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Could not import that file'));
+    expect(screen.getByRole('status').textContent).not.toMatch(/problems|is not a theme token|is missing/);
     expect(files).toEqual({});
   });
   it('does nothing when the open dialog is cancelled', async () => {
     mount();
-    dialogPaths = [];
+    pickedFile = null;
     await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
     await new Promise((r) => setTimeout(r, 10));
-    expect(calls.some((c) => c.cmd === 'themes_read_file')).toBe(false);
+    expect(files).toEqual({});
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  describe('Save over a different theme with the same id', () => {
+    beforeEach(() => {
+      const t = generateTheme({ kind: 'dark', accent: '#3a8a6b', name: 'My Theme' });
+      files['user:my-theme'] = t;
+      userThemes.list = [{ id: 'user:my-theme', def: t }];
+    });
+    it('asks before replacing, and keeps the stored theme when declined', async () => {
+      mount();
+      await setText('Name', 'my-theme!');
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByText('Replace my-theme!?')).toBeTruthy());
+      expect(files['user:my-theme']!.name).toBe('My Theme');
+      await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(files['user:my-theme']!.name).toBe('My Theme');
+      expect(screen.getByRole('dialog', { name: 'Theme Studio' })).toBeTruthy();
+    });
+    it('replaces it once confirmed', async () => {
+      mount();
+      await setText('Name', 'my-theme!');
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Replace theme' })).toBeTruthy());
+      await fireEvent.click(screen.getByRole('button', { name: 'Replace theme' }));
+      await waitFor(() => expect(files['user:my-theme']!.name).toBe('my-theme!'));
+      await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Saved my-theme!.'));
+    });
+    it('Use theme asks the same way and shows the theme after the replace', async () => {
+      mount();
+      await setText('Name', 'my-theme!');
+      await fireEvent.click(screen.getByRole('button', { name: 'Use theme' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Replace theme' })).toBeTruthy());
+      expect(themeState.id).toBe('dusk');
+      await fireEvent.click(screen.getByRole('button', { name: 'Replace theme' }));
+      await waitFor(() => expect(themeState.id).toBe('user:my-theme'));
+    });
+    it('saving the same theme again asks nothing', async () => {
+      mount();
+      await setText('Name', 'My Theme');
+      await setText('Accent colour (hex)', '#3a8a6b');
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Saved My Theme.'));
+      expect(screen.queryByRole('button', { name: 'Replace theme' })).toBeNull();
+    });
   });
 
   describe('Delete', () => {
@@ -326,6 +347,20 @@ describe('Theme Studio: save, export, import, use, delete', () => {
       await waitFor(() => expect(files['user:rose']).toBeUndefined());
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete Rose' })).toBeNull());
       expect(screen.getByRole('status').textContent).toContain('Deleted Rose.');
+    });
+    it('deleting the theme that is on screen settles on the default of its kind first', async () => {
+      const light = generateTheme({ kind: 'light', accent: '#3a5bd9', name: 'Pale' });
+      files['user:pale'] = light;
+      userThemes.list = [...userThemes.list, { id: 'user:pale', def: light }];
+      settings.theme = { id: 'user:pale', followSystem: false, dark: 'dusk', light: 'dawn' };
+      themeState.id = 'user:pale';
+      themeState.systemDark = true;
+      mount();
+      await fireEvent.click(screen.getByRole('button', { name: 'Delete Pale' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Delete theme' }));
+      await waitFor(() => expect(files['user:pale']).toBeUndefined());
+      expect(patches).toContainEqual({ theme: { id: 'dawn' } });
+      expect(themeState.id).toBe('dawn');
     });
     it('Use on a row shows that saved theme', async () => {
       mount();

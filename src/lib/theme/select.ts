@@ -1,4 +1,5 @@
 // Which theme is showing, and what picking one writes to the settings. Pure: no DOM, no store.
+import { colorSchemeOf } from './apply';
 import { DEFAULT_DARK, DEFAULT_LIGHT, builtinTheme } from './builtin';
 import type { ThemeDef } from './schema';
 import { userThemeDef } from './userThemes.svelte';
@@ -17,11 +18,21 @@ export const themeDefById = (id: string): ThemeDef | undefined => builtinTheme(i
 
 export const isKnownTheme = (id: string): boolean => themeDefById(id) !== undefined;
 
-/** The theme to show: the chosen one, or the dark or light of the pair when following the system. */
-export function effectiveThemeId(theme: ThemeSetting, systemDark: boolean): string {
+/** The built-in a theme of this kind falls back to: Dusk for dark, Dawn for light, the high contrast theme of the same scheme for high contrast. */
+export function defaultThemeFor(def: ThemeDef): string {
+  if (def.kind === 'hc') return colorSchemeOf(def) === 'light' ? 'hc-light' : 'hc-dark';
+  return def.kind === 'light' ? DEFAULT_LIGHT : DEFAULT_DARK;
+}
+
+/**
+ * The theme to show: the chosen one, or the dark or light of the pair when following the system. A user theme that is
+ * gone falls back to the default of its own kind when `gone` (what was last on screen under that id) says what that was;
+ * otherwise the system's light or dark decides.
+ */
+export function effectiveThemeId(theme: ThemeSetting, systemDark: boolean, gone?: ThemeDef): string {
   if (!theme.followSystem) {
     if (isKnownTheme(theme.id)) return theme.id;
-    // A user theme that is gone: its kind is not known any more, so the system's light or dark decides.
+    if (gone && theme.id.startsWith('user:')) return defaultThemeFor(gone);
     return theme.id.startsWith('user:') && !systemDark ? DEFAULT_LIGHT : DEFAULT_DARK;
   }
   const slot = systemDark ? theme.dark : theme.light;

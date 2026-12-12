@@ -6,7 +6,7 @@ import { applyTheme, themeCss } from './apply';
 import { builtinTheme, DEFAULT_DARK } from './builtin';
 import { isThemeDef, type ThemeDef } from './schema';
 import { effectiveThemeId, themeDefById } from './select';
-import { userThemes } from './userThemes.svelte';
+import { ensureUserThemes, userThemes } from './userThemes.svelte';
 
 const REMEMBER = 'mf-theme';
 /** A user theme is remembered whole (the list of user themes is not read yet when the first frame is painted). */
@@ -17,6 +17,8 @@ const REMEMBER_DEF = 'mf-theme-def';
 export const themeState = $state({ id: DEFAULT_DARK, rev: 0, systemDark: true });
 
 let applied: string | null = null;
+/** The user themes that have been on screen, by id: what a theme was, once its file is gone. */
+const lastDefs = new Map<string, ThemeDef>();
 /** What is written for `applied`: a user theme saved again under the same name has the same id and new colours. */
 let appliedCss = '';
 
@@ -45,6 +47,7 @@ export function showTheme(id: string, from: number = performance.now()): void {
 
 function put(id: string, def: ThemeDef, from: number): void {
   applyTheme(def);
+  if (id.startsWith('user:')) lastDefs.set(id, def);
   applied = id;
   appliedCss = themeCss(def);
   document.documentElement.dataset.theme = id;
@@ -74,6 +77,19 @@ export function bootTheme(): void {
   }
 }
 
+/** What a user theme was when it was last shown, here or in the run before (the remembered whole theme). */
+function lastDefOf(id: string): ThemeDef | undefined {
+  const known = lastDefs.get(id);
+  if (known) return known;
+  try {
+    if (localStorage.getItem(REMEMBER) !== id) return undefined;
+    const def: unknown = JSON.parse(localStorage.getItem(REMEMBER_DEF) ?? 'null');
+    return isThemeDef(def) ? def : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const systemQuery = () => (typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null);
 
 /** Follow the settings and the system from now on; returns a function that stops. */
@@ -92,8 +108,11 @@ export function startThemeSync(): () => void {
       if (!settingsLoad.done) return;
       // A user theme may be what the settings name: until the list of them is read it is not known to be gone.
       const t = settings.theme;
-      if (!userThemes.loaded && [t.id, t.dark, t.light].some((x) => x.startsWith('user:'))) return;
-      const id = effectiveThemeId(t, systemDark);
+      if (!userThemes.loaded && [t.id, t.dark, t.light].some((x) => x.startsWith('user:'))) {
+        void ensureUserThemes();
+        return;
+      }
+      const id = effectiveThemeId(t, systemDark, t.id.startsWith('user:') ? lastDefOf(t.id) : undefined);
       untrack(() => showTheme(id));
     });
   });
@@ -102,5 +121,6 @@ export function startThemeSync(): () => void {
     query?.removeEventListener('change', onChange);
     applied = null;
     appliedCss = '';
+    lastDefs.clear();
   };
 }

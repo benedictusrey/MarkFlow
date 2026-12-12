@@ -1,6 +1,7 @@
 // The theme file people share: `{ format: 'markflow-theme', version: 1, theme }` in a `.markflow-theme.json`.
 // Reading it is the only way a theme from outside gets in, so every value is checked on the way.
 import { t } from '../i18n/t';
+import { invalidMessage } from './errors';
 import { MD_TOKENS, PROSE_TOKENS, themeProblems, UI_TOKENS, type ThemeDef } from './schema';
 
 export const THEME_FORMAT = 'markflow-theme';
@@ -17,7 +18,20 @@ export const normalizeTheme = (d: ThemeDef): ThemeDef => ({ name: d.name, kind: 
 /** The text of the file for a theme. */
 export const themeFile = (def: ThemeDef): string => `${JSON.stringify({ format: THEME_FORMAT, version: THEME_VERSION, theme: def }, null, 2)}\n`;
 
-/** An id part for a theme name: lower case letters, digits and single dashes, at most 48 characters; `theme` when nothing is left. */
+/** FNV-1a over the UTF-8 bytes of the name: the short hash a name with nothing to build an id from gets (the backend makes the same). */
+export function nameHash(name: string): string {
+  let h = 0x811c9dc5;
+  for (const b of new TextEncoder().encode(name)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, '0');
+}
+
+/** The names Windows keeps for devices: no file may be called one of these. */
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
+
+/**
+ * An id part for a theme name: lower case letters, digits and single dashes, at most 48 characters. A name with no
+ * letters or digits to build it from gets `theme-<hash>`, and a Windows device name gets `-theme` after it.
+ */
 export function slugOf(name: string): string {
   const slug = name
     .toLowerCase()
@@ -25,7 +39,8 @@ export function slugOf(name: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 48)
     .replace(/-+$/g, '');
-  return slug || 'theme';
+  if (!slug) return `theme-${nameHash(name)}`;
+  return RESERVED.test(slug) ? `${slug}-theme` : slug;
 }
 
 export const userThemeId = (name: string): string => `user:${slugOf(name)}`;
@@ -46,7 +61,7 @@ export function parseThemeFile(text: string): ThemeDef {
   if (f.format !== THEME_FORMAT) throw new Error(t('studio.notThemeFile'));
   if (f.version !== THEME_VERSION) throw new Error(t('studio.themeVersion'));
   const problems = themeProblems(f.theme);
-  if (problems.length) throw new Error(t('studio.themeInvalid', { problems: problems.slice(0, 3).join('; ') }));
+  if (problems.length) throw new Error(invalidMessage(problems));
   // Only what a theme is: nothing else the file carried goes on.
   return normalizeTheme(f.theme as ThemeDef);
 }

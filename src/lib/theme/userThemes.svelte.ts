@@ -3,7 +3,7 @@
 import { themesDelete, themesList, themesSave } from '../ipc/api';
 import { normalizeTheme } from './file';
 import { isThemeDef, themeProblems, type ThemeDef } from './schema';
-import { t } from '../i18n/t';
+import { invalidMessage } from './errors';
 
 export interface UserTheme {
   id: string;
@@ -28,11 +28,28 @@ export async function loadUserThemes(): Promise<void> {
   }
 }
 
-/** Save `def` as a user theme (replacing the one of the same name); resolves to its id. */
-export async function saveUserTheme(def: ThemeDef): Promise<string> {
+let pending: Promise<void> | null = null;
+
+/**
+ * Read the list the first time something needs it (the gallery, the Studio, or a settings file that names a user theme)
+ * and never again: the backend is only asked for what is wanted, so a start with no user theme costs nothing.
+ */
+export function ensureUserThemes(): Promise<void> {
+  if (userThemes.loaded) return Promise.resolve();
+  pending ??= loadUserThemes().finally(() => {
+    pending = null;
+  });
+  return pending;
+}
+
+/**
+ * Save `def` as a user theme; resolves to its id. A different theme with the same id is not replaced unless `replace`:
+ * the backend then rejects with `exists`, and the caller asks.
+ */
+export async function saveUserTheme(def: ThemeDef, replace = false): Promise<string> {
   const problems = themeProblems(def);
-  if (problems.length) throw new Error(t('studio.themeInvalid', { problems: problems.slice(0, 3).join('; ') }));
-  const id = await themesSave(def);
+  if (problems.length) throw new Error(invalidMessage(problems));
+  const id = await themesSave(def, replace);
   userThemes.list = [...userThemes.list.filter((x) => x.id !== id), { id, def }].sort(byName);
   return id;
 }

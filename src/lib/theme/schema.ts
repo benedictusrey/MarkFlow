@@ -70,8 +70,74 @@ export interface ThemeDef {
 
 export const THEME_KINDS: readonly ThemeKind[] = ['dark', 'light', 'hc'];
 
-/** A value that is safe to write into a rule: no way out of the declaration or the block, no url() or comment. */
-export const isSafeValue = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200 && !/[;{}<>\\@]|\/\*|url\(|expression\(/i.test(v);
+/** The tokens that hold a shadow; every other token holds a colour. */
+export const SHADOW_TOKENS: readonly string[] = ['--shadow-popover', '--shadow-raised'];
+/** The longest theme name. */
+export const MAX_NAME = 60;
+const MAX_VALUE = 200;
+
+const isNumber = (s: string): boolean => /^-?(\d+\.?\d*|\.\d+)$/.test(s);
+const isArg = (s: string): boolean => isNumber(s.replace(/(%|deg)$/, ''));
+
+/** A colour: `#` and 3, 4, 6 or 8 hex digits, `transparent`, or `rgb()`, `rgba()`, `hsl()`, `hsla()` with numbers only. The same rule the backend applies. */
+export function isColour(v: string): boolean {
+  if (/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)) return true;
+  if (v.toLowerCase() === 'transparent') return true;
+  const m = /^(rgb|rgba|hsl|hsla)\(([^()]*)\)$/i.exec(v);
+  if (!m) return false;
+  const args = m[2]!.split(/[,/\s]+/).filter(Boolean);
+  return args.length >= 3 && args.length <= 4 && args.every(isArg);
+}
+
+const isLength = (s: string): boolean => isNumber(s.replace(/px$/, ''));
+
+/** Split at `sep` where no bracket is open; null when the brackets do not balance. */
+function splitTop(s: string, sep: RegExp): string[] | null {
+  const parts: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!;
+    if (c === '(') depth++;
+    else if (c === ')') {
+      if (--depth < 0) return null;
+    } else if (depth === 0 && sep.test(c)) {
+      if (i > from) parts.push(s.slice(from, i));
+      from = i + 1;
+    }
+  }
+  if (depth !== 0) return null;
+  if (from < s.length) parts.push(s.slice(from));
+  return parts;
+}
+
+/** A shadow: `none`, or layers split by commas, each 2 to 4 lengths, an optional `inset` and one colour at an end. */
+export function isShadow(v: string): boolean {
+  if (v.trim() === 'none') return true;
+  const layers = splitTop(v, /,/);
+  if (!layers || !layers.length) return false;
+  return layers.every((layer) => {
+    const tokens = splitTop(layer, /\s/);
+    if (!tokens) return false;
+    const insets = tokens.filter((x) => x === 'inset').length;
+    const rest = tokens.filter((x) => x !== 'inset');
+    const colours = rest.flatMap((x, i) => (isColour(x) ? [i] : []));
+    const lengths = rest.filter(isLength).length;
+    return insets <= 1 && colours.length === 1 && (colours[0] === 0 || colours[0] === rest.length - 1) && lengths >= 2 && lengths <= 4 && colours.length + lengths === rest.length;
+  });
+}
+
+/** A value for `token` that is safe to write into a rule: a shadow for the shadow tokens, a colour for every other. */
+export const isTokenValue = (token: string, v: unknown): v is string => {
+  if (typeof v !== 'string' || v.length === 0 || [...v].length > MAX_VALUE || v.trim() !== v) return false;
+  return SHADOW_TOKENS.includes(token) ? isShadow(v) : isColour(v);
+};
+
+/** A value that is safe to write into a rule when its token is not known: a colour or a shadow. */
+export const isSafeValue = (v: unknown): v is string => typeof v === 'string' && (isTokenValue('--accent', v) || isTokenValue('--shadow-popover', v));
+
+/** A name people can read: 1 to 60 characters, no control characters. */
+export const isThemeName = (n: unknown): n is string => typeof n === 'string' && n.trim().length > 0 && [...n].length <= MAX_NAME && !/[\u0000-\u001f\u007f-\u009f]/.test(n);
 
 function section(obj: unknown, label: string, tokens: readonly string[], out: string[]): void {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
@@ -81,7 +147,7 @@ function section(obj: unknown, label: string, tokens: readonly string[], out: st
   const rec = obj as Record<string, unknown>;
   for (const k of tokens) {
     if (!(k in rec)) out.push(`${label}: ${k} is missing`);
-    else if (!isSafeValue(rec[k])) out.push(`${label}: ${k} is not a usable value`);
+    else if (!isTokenValue(k, rec[k])) out.push(`${label}: ${k} is not a usable value`);
   }
   for (const k of Object.keys(rec)) if (!tokens.includes(k)) out.push(`${label}: ${k} is not a theme token`);
 }
@@ -91,7 +157,7 @@ export function themeProblems(x: unknown): string[] {
   if (!x || typeof x !== 'object') return ['a theme must be an object'];
   const d = x as Record<string, unknown>;
   const out: string[] = [];
-  if (typeof d.name !== 'string' || !d.name.trim()) out.push('name must be a non-empty string');
+  if (!isThemeName(d.name)) out.push(`name must be 1 to ${MAX_NAME} characters without control characters`);
   if (!THEME_KINDS.includes(d.kind as ThemeKind)) out.push('kind must be dark, light or hc');
   section(d.colors, 'colors', UI_TOKENS, out);
   section(d.syntax, 'syntax', MD_TOKENS, out);

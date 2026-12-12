@@ -119,7 +119,7 @@ export function importVsCodeTheme(input: string | unknown): ThemeDef {
     try {
       root = JSON.parse(stripJsonc(input));
     } catch (e) {
-      throw new Error(t('studio.vscodeNotJson', { reason: e instanceof Error ? e.message : String(e) }));
+      throw new Error(t('studio.vscodeNotJson'));
     }
   }
   if (!isObject(root)) throw new Error(t('studio.vscodeNotTheme'));

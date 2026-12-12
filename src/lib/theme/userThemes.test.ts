@@ -3,9 +3,11 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { BUILTIN_THEMES } from './builtin';
 import { generateTheme } from './factory';
 import { MAX_THEME_BYTES, parseThemeFile, slugOf, themeFile } from './file';
+import { contrastChecks } from './contrast';
 import { importThemeText, readThemeImport } from './importTheme';
-import { effectiveThemeId, isKnownTheme, pickThemePatch, themeDefById } from './select';
-import { deleteUserTheme, loadUserThemes, saveUserTheme, userThemes } from './userThemes.svelte';
+import { builtinTheme } from './builtin';
+import { defaultThemeFor, effectiveThemeId, isKnownTheme, pickThemePatch, themeDefById } from './select';
+import { deleteUserTheme, ensureUserThemes, loadUserThemes, saveUserTheme, userThemes } from './userThemes.svelte';
 import type { ThemeDef } from './schema';
 
 const mine = generateTheme({ kind: 'dark', accent: '#e0457b', name: 'Rose' });
@@ -52,12 +54,35 @@ describe('the .markflow-theme.json file', () => {
   });
 });
 
+describe('a MarkFlow theme file read for import', () => {
+  const mine = generateTheme({ kind: 'dark', accent: '#6d8bff', name: 'Mine' });
+  it('may carry comments and trailing commas, and is still read as a MarkFlow file, not a VS Code theme', () => {
+    const text = `// shared by a friend\n${themeFile(mine).replace(/\n}\n$/, ',\n}\n')}`;
+    expect(readThemeImport(text)).toEqual(mine);
+    expect(readThemeImport(text).colors['--accent']).toBe('#6d8bff');
+  });
+  it('is made to pass every contrast pair on its way in, so "Use theme" never shows one that misses', () => {
+    const weak = { ...mine, colors: { ...mine.colors, '--text-muted': mine.colors['--bg-editor'] } };
+    const read = readThemeImport(themeFile(weak));
+    expect(contrastChecks(read).filter((c) => !c.ok)).toEqual([]);
+    expect(read.colors['--text-muted']).not.toBe(mine.colors['--bg-editor']);
+    // One that passes comes through unchanged (export then import is lossless).
+    expect(readThemeImport(themeFile(mine))).toEqual(mine);
+  });
+});
+
 describe('slugOf', () => {
   it('makes a safe short id part', () => {
     expect(slugOf('My Theme!')).toBe('my-theme');
     expect(slugOf('  --A  b--  ')).toBe('a-b');
     expect(slugOf('Ünï')).toBe('n');
-    expect(slugOf('???')).toBe('theme');
+    // Nothing to build an id from: a short hash of the name (the backend makes the same one).
+    expect(slugOf('???')).toBe('theme-7bcac794');
+    expect(slugOf('\u65e5\u672c\u8a9e')).toBe('theme-805f5ce7');
+    expect(slugOf('\u65e5\u672c')).not.toBe(slugOf('\u672c\u8a9e'));
+    for (const n of ['con', 'NUL', 'aux', 'prn', 'com1', 'COM9', 'lpt1', 'lpt9']) expect(slugOf(n), n).toBe(`${n.toLowerCase()}-theme`);
+    expect(slugOf('com0')).toBe('com0');
+    expect(slugOf('console')).toBe('console');
     expect(slugOf('x'.repeat(100))).toHaveLength(48);
   });
 });
@@ -88,6 +113,16 @@ describe('user themes', () => {
   });
   afterEach(() => clearMocks());
 
+  it('reads the list once, however often it is asked for, and again after a reset', async () => {
+    files['user:rose'] = mine;
+    const reads = () => calls.filter((c) => c === 'themes_list').length;
+    await Promise.all([ensureUserThemes(), ensureUserThemes()]);
+    await ensureUserThemes();
+    expect(reads()).toBe(1);
+    expect(userThemes.list.map((x) => x.id)).toEqual(['user:rose']);
+    await loadUserThemes();
+    expect(reads()).toBe(2);
+  });
   it('loads the list, and says when it has', async () => {
     files['user:rose'] = mine;
     expect(userThemes.loaded).toBe(false);
@@ -128,15 +163,27 @@ describe('user themes', () => {
     await expect(saveUserTheme({ ...mine, kind: 'sepia' as never })).rejects.toThrow();
     expect(calls).not.toContain('themes_save');
   });
-  it('falls back to the default of the system kind when the chosen user theme is gone', async () => {
+  it('falls back to the default of the theme\'s own kind when the chosen user theme is gone', async () => {
     const theme = { id: 'user:gone', followSystem: false, dark: 'dusk', light: 'dawn' };
+    const light = generateTheme({ kind: 'light', accent: '#3a5bd9', name: 'Gone' });
+    const dark = generateTheme({ kind: 'dark', accent: '#3a5bd9', name: 'Gone' });
+    const hcDark = { ...builtinTheme('hc-dark')!, name: 'Gone' };
+    const hcLight = { ...builtinTheme('hc-light')!, name: 'Gone' };
+    // A dark machine, a light theme: Dawn, whatever the system is.
+    expect(effectiveThemeId(theme, true, light)).toBe('dawn');
+    expect(effectiveThemeId(theme, false, dark)).toBe('dusk');
+    expect(effectiveThemeId(theme, true, hcDark)).toBe('hc-dark');
+    expect(effectiveThemeId(theme, false, hcLight)).toBe('hc-light');
+    expect(defaultThemeFor(light)).toBe('dawn');
+    expect(defaultThemeFor(hcLight)).toBe('hc-light');
+    // With no hint the system decides, as before.
     expect(effectiveThemeId(theme, true)).toBe('dusk');
     expect(effectiveThemeId(theme, false)).toBe('dawn');
     const follow = { id: 'dusk', followSystem: true, dark: 'user:gone', light: 'user:gone' };
     expect(effectiveThemeId(follow, true)).toBe('dusk');
     expect(effectiveThemeId(follow, false)).toBe('dawn');
     await saveUserTheme({ ...mine, name: 'Gone' });
-    expect(effectiveThemeId(theme, true)).toBe('user:gone');
+    expect(effectiveThemeId(theme, true, light)).toBe('user:gone');
   });
   it('keeps an unknown built-in id on Dusk as before', () => {
     expect(effectiveThemeId({ id: 'nope', followSystem: false, dark: 'dusk', light: 'dawn' }, false)).toBe('dusk');

@@ -7,13 +7,16 @@
   import { BUILTIN_THEMES } from '../../theme/builtin';
   import { pickThemePatch } from '../../theme/select';
   import { showTheme, themeState } from '../../theme/sync.svelte';
-  import { userThemes } from '../../theme/userThemes.svelte';
+  import { ensureUserThemes, userThemes } from '../../theme/userThemes.svelte';
   import Icon from '../Icon.svelte';
 
   interface Props {
     done: () => void;
   }
   let { done }: Props = $props();
+
+  // The user's own themes are read the first time the gallery opens.
+  void ensureUserThemes();
 
   // The tab stop: the tile that shows, else the first. It follows the focus.
   let stop = $state<string | null>(null);

@@ -15,12 +15,11 @@ const forget = () => {
 };
 const themeFile = (slug: string) => path.join(dataDir(), 'themes', `${slug}.markflow-theme.json`);
 const studio = () => $('[role="dialog"][aria-labelledby="theme-studio-title"]');
-const action = (label: string) => $('.actions').$(`button=${label}`);
+const action = (label: string) => studio().$('.actions').$(`button=${label}`);
 const rootVar = (name: string) => browser.execute((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
 const status = () => browser.execute(() => document.querySelector('[role="dialog"][aria-labelledby="theme-studio-title"] [role="status"]')?.textContent ?? '');
 const shownTheme = () => browser.execute(() => document.documentElement.dataset.theme);
-/** What the page falls back to for a theme that is gone: the default of the system's own kind. */
-const systemDefault = () => browser.execute(() => (matchMedia('(prefers-color-scheme: dark)').matches ? 'dusk' : 'dawn'));
+const settingsTheme = () => (JSON.parse(fs.readFileSync(path.join(dataDir(), 'settings.json'), 'utf8')) as { theme: { id: string } }).theme.id;
 
 const viewTab = () =>
   browser.execute(() => {
@@ -119,7 +118,17 @@ describe('Theme Studio', () => {
     const order = await browser.execute(() => [...document.querySelectorAll<HTMLElement>('[role="radio"][data-theme]')].map((e) => e.dataset.theme));
     expect(order.slice(-1)).toEqual(['user:e2e-rose']);
     expect(order).toHaveLength(9);
-    await browser.keys('Escape');
+    // Picking the user tile shows that theme and saves it, the same as a built-in one.
+    await $('[role="radio"][data-theme="user:e2e-rose"]').click();
+    await browser.waitUntil(async () => (await shownTheme()) === 'user:e2e-rose', { timeoutMsg: 'picking the user tile did not show the theme' });
+    expect(await rootVar('--accent')).toBe('#e0457b');
+    await browser.waitUntil(() => fs.existsSync(path.join(dataDir(), 'settings.json')) && settingsTheme() === 'user:e2e-rose', { timeoutMsg: 'picking the user tile was not saved in settings.json' });
+    // Back to the theme it started from, so the Studio step below shows a change.
+    await viewTab();
+    await $('.ribbon [data-cmd="view.themes"]').click();
+    await $(`[role="radio"][data-theme="${initial}"]`).waitForClickable();
+    await $(`[role="radio"][data-theme="${initial}"]`).click();
+    await browser.waitUntil(async () => (await shownTheme()) === initial);
 
     // Use theme: shows at once and is remembered.
     await openStudio();
@@ -200,8 +209,22 @@ describe('Theme Studio', () => {
     await browser.waitUntil(() => !fs.existsSync(themeFile('e2e-rose')));
     await browser.keys('Escape');
     await studio().waitForExist({ reverse: true });
-    const fallback = await systemDefault();
-    await browser.waitUntil(async () => (await shownTheme()) === fallback, { timeoutMsg: 'the page did not fall back from a deleted theme' });
-    expect(['#6d8bff', '#3a5bd9']).toContain(await rootVar('--accent'));
+    // E2E Rose is a light theme: whatever the system is, it falls back to Dawn, the default of its own kind.
+    await browser.waitUntil(async () => (await shownTheme()) === 'dawn', { timeoutMsg: 'the page did not fall back from a deleted light theme to Dawn' });
+    expect(await rootVar('--accent')).toBe('#3a5bd9');
+    await browser.waitUntil(() => settingsTheme() === 'dawn', { timeoutMsg: 'the fallback was not saved in settings.json' });
+  });
+
+  it('opened from Preferences, closes with the focus in the editor (the button it came from is gone)', async () => {
+    await $('[data-cmd="backstage.open"]').click();
+    await $('[role="dialog"][aria-label="File"]').waitForDisplayed();
+    await $('nav[aria-label="File pages"] button[data-page="preferences"]').click();
+    await $('ul[aria-label="Preferences sections"]').$('button=Appearance').click();
+    await $('button=Open Theme Studio').click();
+    await studio().waitForDisplayed();
+    await waitForAny('[data-studio-preview]');
+    await browser.keys('Escape');
+    await studio().waitForExist({ reverse: true });
+    await browser.waitUntil(async () => (await browser.execute(() => !!document.activeElement?.closest('.cm-editor'))), { timeoutMsg: 'the focus did not return to the editor' });
   });
 });

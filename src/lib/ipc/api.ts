@@ -269,13 +269,15 @@ export interface UserThemeEntry {
   def: unknown;
 }
 export const themesList = () => invoke<UserThemeEntry[]>('themes_list');
-/** Save (or replace) the user theme named `def.name`; resolves to its id. */
-export const themesSave = (def: unknown) => invoke<string>('themes_save', { def });
+/** Save the user theme named `def.name`; resolves to its id. Rejects with `exists` when another theme has that id, unless `replace`. */
+export const themesSave = (def: unknown, replace = false) => invoke<string>('themes_save', { def, replace });
 export const themesDelete = (id: string) => invoke<void>('themes_delete', { id });
-/** The text of a theme file the user picked (at most 1 MB). */
-export const themesReadFile = (path: string) => invoke<string>('themes_read_file', { path });
-/** Write an exported theme file where the user said (at most 1 MB). */
-export const themesWriteFile = (path: string, text: string) => invoke<void>('themes_write_file', { path, text });
-/** Pick a theme file (`theme`) to import; empty when cancelled. */
-export const dialogOpenTheme = () => invoke<string[]>('dialog_open', { kind: 'theme', multiple: false });
-export const dialogSaveTheme = (defaultName: string) => invoke<string | null>('dialog_save', { defaultName, defaultDir: null, filter: 'theme' });
+/** A theme file the user picked in the native dialog: its name and its text (at most 1 MB). */
+export interface PickedTheme {
+  name: string;
+  text: string;
+}
+/** The backend opens the dialog and reads the file; the page never names a path. Null when cancelled. */
+export const themesImportPick = () => invoke<PickedTheme | null>('themes_import_pick');
+/** The backend checks `def`, asks where to save it in the native dialog and writes it. Resolves to the file name, or null when cancelled. */
+export const themesExport = (def: unknown) => invoke<string | null>('themes_export', { def });

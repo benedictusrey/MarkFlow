@@ -34,7 +34,6 @@
   import { initSettingsFile, reloadAfterSave, validateSettingsWrite } from './lib/state/settingsFile';
   import { ui } from './lib/state/ui.svelte';
   import { startThemeSync } from './lib/theme/sync.svelte';
-  import { loadUserThemes } from './lib/theme/userThemes.svelte';
 
   onMount(() => {
     const offs = [registerAllBuiltins(), registerBuiltinSources(), registerRibbonGalleries(), bindKeys(window), startAssist(), startThemeSync()];
@@ -44,7 +43,6 @@
     documents.validateWrite = validateSettingsWrite;
     void initSettingsFile();
     // The themes the user made: the theme in force waits for this list before it can say a user theme is gone.
-    void loadUserThemes();
     // The saved settings replace the defaults the first frame was drawn with.
     void loadSettings()
       .catch(() => {})

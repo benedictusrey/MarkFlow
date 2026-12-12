@@ -3,11 +3,10 @@
   // editor, the ribbon and the preview before anything changes, and see every contrast pair with what was adjusted.
   // The preview is a container of static markup that wears the draft's variables; nothing reaches the page until
   // "Use theme". This file is a lazy chunk: it is fetched when the Studio is first opened.
-  import { onMount, tick } from 'svelte';
-  import { activeEditor } from '../editor/active';
+  import { tick } from 'svelte';
   import { notify } from '../commands/builtin/util';
   import { t } from '../i18n/t';
-  import { dialogOpenTheme, dialogSaveTheme, themesReadFile, themesWriteFile } from '../ipc/api';
+  import { themesExport, themesImportPick } from '../ipc/api';
   import DialogShell from '../shell/DialogShell.svelte';
   import { settings, update } from '../state/settings.svelte';
   import { colorSchemeOf } from './apply';
@@ -15,18 +14,20 @@
   import ColorField from './ColorField.svelte';
   import { contrastChecks } from './contrast';
   import { generateWithReport } from './factory';
-  import { slugOf, THEME_EXTENSION, themeFile } from './file';
-  import { pickThemePatch } from './select';
-  import { takeOpener } from './studioOpener';
+  import { themeError, isExists } from './errors';
+  import { defaultThemeFor, pickThemePatch } from './select';
   import type { ThemeDef } from './schema';
   import { showTheme, themeState } from './sync.svelte';
   import { importThemeText } from './importTheme';
-  import { deleteUserTheme, saveUserTheme, userThemes } from './userThemes.svelte';
+  import { slugOf } from './file';
+  import { deleteUserTheme, ensureUserThemes, saveUserTheme, userThemes } from './userThemes.svelte';
 
   interface Props {
     onclose: () => void;
   }
   let { onclose }: Props = $props();
+
+  void ensureUserThemes();
 
   // The seed.
   let name = $state(t('studio.defaultName'));
@@ -39,7 +40,8 @@
   /** A theme brought in from a file is shown as it is, until a control is touched. */
   let imported = $state<{ id: string; def: ThemeDef } | null>(null);
   let status = $state<{ tone: 'info' | 'error'; text: string } | null>(null);
-  let confirming = $state<{ id: string; name: string } | null>(null);
+  /** A question asking to be answered in place of the controls: delete a theme, or replace a different one that has the same id. */
+  let confirming = $state<{ kind: 'delete' | 'replace'; id: string; name: string; then?: 'use' } | null>(null);
 
   const report = $derived(generateWithReport({ kind, accent, paper: paperOn ? paper : undefined, ink: inkOn ? ink : undefined, name }));
   const shown = $derived(imported?.def ?? report.theme);
@@ -53,10 +55,10 @@
     return css;
   });
 
+  const tokenLabel = (name: string) => t(`studio.token.${name}`);
   const touched = () => {
     imported = null;
   };
-  const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
   const say = (text: string, tone: 'info' | 'error' = 'info') => (status = { tone, text });
 
   function setPaper(on: boolean) {
@@ -70,37 +72,36 @@
     touched();
   }
 
-  async function saveShown(): Promise<string | null> {
+  /** Save the shown theme. A different theme with the same id is not replaced before the user says so. */
+  async function saveShown(replace = false, then?: 'use'): Promise<string | null> {
     try {
-      const id = await saveUserTheme(shown);
+      const id = await saveUserTheme(shown, replace);
       say(t('studio.saved', { name: shown.name }));
       return id;
     } catch (e) {
-      say(t('studio.saveFailed', { reason: reason(e) }), 'error');
+      if (isExists(e)) await ask('replace', `user:${slugOf(shown.name)}`, shown.name, then);
+      else say(t('studio.saveFailed', { reason: themeError(e) }), 'error');
       return null;
     }
   }
 
   async function exportShown() {
     try {
-      let path = await dialogSaveTheme(`${slugOf(shown.name)}${THEME_EXTENSION}`);
-      if (!path) return;
-      if (!/\.jsonc?$/i.test(path)) path += THEME_EXTENSION;
-      await themesWriteFile(path, themeFile(shown));
-      say(t('studio.exported', { name: shown.name }));
-    } catch {
-      say(t('studio.writeFailed'), 'error');
+      const file = await themesExport(shown);
+      if (file) say(t('studio.exported', { name: shown.name }));
+    } catch (e) {
+      say(e === 'bad-extension' ? themeError(e) : t('studio.writeFailed'), 'error');
     }
   }
 
   async function importFile() {
     let text: string;
     try {
-      const [path] = await dialogOpenTheme();
-      if (!path) return;
-      text = await themesReadFile(path);
-    } catch {
-      say(t('studio.readFailed'), 'error');
+      const picked = await themesImportPick();
+      if (!picked) return;
+      text = picked.text;
+    } catch (e) {
+      say(e === 'too-large' || e === 'bad-extension' ? themeError(e) : t('studio.readFailed'), 'error');
       return;
     }
     try {
@@ -109,7 +110,7 @@
       imported = { id, def };
       say(t('studio.imported', { name: def.name }));
     } catch (e) {
-      say(t('studio.importFailed', { reason: reason(e) }), 'error');
+      say(t('studio.importFailed', { reason: themeError(e) }), 'error');
     }
   }
 
@@ -129,31 +130,35 @@
   }
 
   async function use() {
-    const id = imported?.id ?? (await saveShown());
+    const id = imported?.id ?? (await saveShown(false, 'use'));
     if (id) pick(id);
   }
-
-  // Where the focus goes when the Studio closes: the button that asked for it (the dialog frame only knows what was
-  // focused when this chunk arrived, which is nothing, because the page was already inert), else the editor.
-  onMount(() => {
-    const opener = takeOpener();
-    return () =>
-      queueMicrotask(() => {
-        if (opener?.isConnected) opener.focus();
-        else if (document.activeElement === document.body || !document.activeElement) activeEditor()?.focus();
-      });
-  });
 
   let cancelButton = $state<HTMLButtonElement>();
   let nameInput = $state<HTMLInputElement>();
   let yours = $state<HTMLElement>();
   let askedFrom: Element | null = null;
 
-  async function ask(id: string, themeName: string) {
+  async function ask(kind: 'delete' | 'replace', id: string, themeName: string, then?: 'use') {
     askedFrom = document.activeElement;
-    confirming = { id, name: themeName };
+    confirming = { kind, id, name: themeName, then };
     await tick();
     cancelButton?.focus();
+  }
+  /** Point the settings at the default of the deleted theme's kind (every place they name it) and show that theme. */
+  async function settleOnDefault(id: string, gone: ThemeDef) {
+    const to = defaultThemeFor(gone);
+    const cur = settings.theme;
+    const patch: Record<string, string> = {};
+    if (cur.id === id) patch.id = to;
+    if (cur.dark === id) patch.dark = defaultThemeFor({ ...gone, kind: 'dark' });
+    if (cur.light === id) patch.light = defaultThemeFor({ ...gone, kind: 'light' });
+    if (themeState.id === id) showTheme(to);
+    try {
+      await update({ theme: patch });
+    } catch {
+      notify(t('theme.saveFailed'), 'warning');
+    }
   }
   async function leaveQuestion() {
     confirming = null;
@@ -161,10 +166,21 @@
     const back = askedFrom instanceof HTMLElement && askedFrom.isConnected ? askedFrom : (yours ?? nameInput);
     back?.focus();
   }
+  async function reallyReplace() {
+    const target = confirming;
+    if (!target) return;
+    const id = await saveShown(true);
+    await leaveQuestion();
+    if (id && target.then === 'use') pick(id);
+  }
   async function reallyDelete() {
     const target = confirming;
     if (!target) return;
     try {
+      // The theme on screen is going: settle on the default of its kind first, so the page never shows one that is gone.
+      const gone = userThemes.list.find((x) => x.id === target.id)?.def;
+      const shownNow = themeState.id === target.id || settings.theme.id === target.id || settings.theme.dark === target.id || settings.theme.light === target.id;
+      if (gone && shownNow) await settleOnDefault(target.id, gone);
       await deleteUserTheme(target.id);
       if (imported?.id === target.id) imported = null;
       say(t('studio.deleted', { name: target.name }));
@@ -176,18 +192,24 @@
 </script>
 
 <DialogShell
-  title={confirming ? t('studio.deleteTitle', { name: confirming.name }) : t('studio.title')}
+  title={confirming ? (confirming.kind === 'delete' ? t('studio.deleteTitle', { name: confirming.name }) : t('studio.replaceTitle', { name: confirming.name })) : t('studio.title')}
   titleId="theme-studio-title"
   wide
   oncancel={() => (confirming ? void leaveQuestion() : onclose())}
   onconfirm={() => {}}
 >
+  <!-- Always in the page, so what is said (Saved, Imported, an error) is read whichever of the two views is showing. -->
+  <div class="status" role="status" aria-live="polite" class:error={status?.tone === 'error'}>{status?.text ?? ''}</div>
   {#if confirming}
     <div class="question">
-      <div class="note">{t('studio.deleteBody')}</div>
+      <div class="note">{confirming.kind === 'delete' ? t('studio.deleteBody') : t('studio.replaceBody', { name: confirming.name })}</div>
       <div class="actions">
         <button type="button" bind:this={cancelButton} onclick={() => void leaveQuestion()}>{t('dialog.cancel')}</button>
-        <button type="button" class="danger" onclick={() => void reallyDelete()}>{t('studio.deleteConfirm')}</button>
+        {#if confirming.kind === 'delete'}
+          <button type="button" class="danger" onclick={() => void reallyDelete()}>{t('studio.deleteConfirm')}</button>
+        {:else}
+          <button type="button" class="danger" onclick={() => void reallyReplace()}>{t('studio.replaceConfirm')}</button>
+        {/if}
       </div>
     </div>
   {:else}
@@ -256,8 +278,6 @@
         </div>
       </div>
 
-      <div class="status" role="status" aria-live="polite" class:error={status?.tone === 'error'}>{status?.text ?? ''}</div>
-
       <section class="yours" bind:this={yours} tabindex="-1" aria-labelledby="studio-yours">
         <h3 id="studio-yours">{t('studio.yours')}</h3>
         {#if userThemes.list.length === 0}
@@ -271,7 +291,7 @@
                 </span>
                 <span class="saved-name">{saved.def.name}</span>
                 <button type="button" aria-label={t('studio.useOneAria', { name: saved.def.name })} onclick={() => pick(saved.id)}>{t('studio.useOne')}</button>
-                <button type="button" aria-label={t('studio.deleteAria', { name: saved.def.name })} onclick={() => void ask(saved.id, saved.def.name)}>{t('studio.delete')}</button>
+                <button type="button" aria-label={t('studio.deleteAria', { name: saved.def.name })} onclick={() => void ask('delete', saved.id, saved.def.name)}>{t('studio.delete')}</button>
               </li>
             {/each}
           </ul>
@@ -289,10 +309,10 @@
           <tbody>
             {#each checks as c (`${c.fg}|${c.bg}`)}
               <tr>
-                <th scope="row">{t('studio.pairOn', { fg: c.fg, bg: c.bg })}</th>
+                <th scope="row">{t('studio.pairOn', { fg: tokenLabel(c.fg), bg: tokenLabel(c.bg) })}</th>
                 <td class="num">{c.ratio.toFixed(2)}</td>
                 <td class="num">{c.min}</td>
-                <td class:fixed={adjusted.has(c.fg) && c.ok} class:fail={!c.ok}>{!c.ok ? t('studio.below') : adjusted.has(c.fg) ? t('studio.adjusted') : t('studio.pass')}</td>
+                <td class:fixed={(adjusted.has(c.fg) || adjusted.has(c.bg)) && c.ok} class:fail={!c.ok}>{!c.ok ? t('studio.below') : adjusted.has(c.fg) || adjusted.has(c.bg) ? t('studio.adjusted') : t('studio.pass')}</td>
               </tr>
             {/each}
           </tbody>
@@ -505,7 +525,7 @@
 
   .status {
     min-block-size: 1.4em;
-    margin-block: var(--space-4);
+    margin-block: 0 var(--space-3);
     color: var(--text-muted);
     font-size: var(--text-sm);
   }

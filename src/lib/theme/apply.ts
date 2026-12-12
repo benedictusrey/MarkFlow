@@ -1,7 +1,7 @@
 // Putting a theme on the page: one <style id="mf-theme"> holding `:root{...}` custom properties. The editor, the
 // preview and the chrome all read those variables, so a switch is one style recalculation and nothing is rebuilt.
-import { luminance, parseColor } from './contrast';
-import { isSafeValue, type ThemeDef } from './schema';
+import { LIGHT_BACKGROUND_LUMINANCE, luminance, parseColor } from './contrast';
+import { isTokenValue, type ThemeDef } from './schema';
 
 export const THEME_STYLE_ID = 'mf-theme';
 
@@ -10,7 +10,7 @@ export function colorSchemeOf(def: ThemeDef): 'dark' | 'light' {
   if (def.kind !== 'hc') return def.kind;
   const bg = parseColor(def.colors['--bg-editor']);
   // Below this luminance white text beats black text: the background is a dark one.
-  return bg && luminance(bg) < 0.179 ? 'dark' : 'light';
+  return bg && luminance(bg) < LIGHT_BACKGROUND_LUMINANCE ? 'dark' : 'light';
 }
 
 /** The rule for a theme. Throws for a value that is not a plain CSS value, so a theme file cannot write other rules. */
@@ -18,7 +18,7 @@ export function themeCss(def: ThemeDef): string {
   let css = `:root{color-scheme:${colorSchemeOf(def)};`;
   for (const group of [def.colors, def.syntax, def.preview]) {
     for (const [name, value] of Object.entries(group)) {
-      if (!/^--[a-z0-9-]+$/.test(name) || !isSafeValue(value)) throw new Error(`theme token ${name} has no usable value`);
+      if (!/^--[a-z0-9-]+$/.test(name) || !isTokenValue(name, value)) throw new Error(`theme token ${name} has no usable value`);
       css += `${name}:${value};`;
     }
   }

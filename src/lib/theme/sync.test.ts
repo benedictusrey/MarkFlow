@@ -213,6 +213,43 @@ describe('theme sync', () => {
       flushSync();
       expect(themeState.id).toBe('dusk');
     });
+    it('falls back to the default of the gone theme\'s own kind, remembered from the last time it was on screen', () => {
+      dark = true;
+      settings.theme = { id: 'user:paper', followSystem: false, dark: 'dusk', light: 'dawn' };
+      userThemes.list = [{ id: 'user:paper', def: mine }];
+      stop = startThemeSync();
+      flushSync();
+      expect(themeState.id).toBe('user:paper');
+      userThemes.list = [];
+      flushSync();
+      expect(themeState.id).toBe('dawn');
+    });
+    it('uses the remembered theme of the last run when the file vanished while the app was closed', () => {
+      localStorage.setItem('mf-theme', 'user:paper');
+      localStorage.setItem('mf-theme-def', JSON.stringify(mine));
+      settings.theme = { id: 'user:paper', followSystem: false, dark: 'dusk', light: 'dawn' };
+      stop = startThemeSync();
+      flushSync();
+      expect(themeState.id).toBe('dawn');
+    });
+    it('reads the user themes at start only when the settings name one', async () => {
+      const calls: string[] = [];
+      mockIPC((cmd) => {
+        calls.push(cmd);
+        return cmd === 'themes_list' ? [{ id: 'user:paper', def: mine }] : null;
+      });
+      userThemes.loaded = false;
+      settings.theme = { id: 'linen', followSystem: false, dark: 'dusk', light: 'dawn' };
+      stop = startThemeSync();
+      flushSync();
+      await new Promise((r) => setTimeout(r, 10));
+      expect(calls).not.toContain('themes_list');
+      settings.theme = { id: 'user:paper', followSystem: false, dark: 'dusk', light: 'dawn' };
+      flushSync();
+      await vi.waitFor(() => expect(calls).toContain('themes_list'));
+      await vi.waitFor(() => expect(themeState.id).toBe('user:paper'));
+      clearMocks();
+    });
     it('does not wait for the list when no user theme is wanted', () => {
       userThemes.loaded = false;
       settings.theme = { id: 'linen', followSystem: false, dark: 'dusk', light: 'dawn' };
