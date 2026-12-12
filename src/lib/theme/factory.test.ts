@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contrastChecks } from './contrast';
-import { generateTheme, generateWithReport, type ThemeSeed } from './factory';
+import { fixTheme, generateTheme, generateWithReport, type ThemeSeed } from './factory';
 import { hexToOklch, oklchToHex } from './oklch';
 import { isThemeDef, themeProblems } from './schema';
 import { themeCss } from './apply';
@@ -47,6 +47,31 @@ describe('generateTheme: random seeds', () => {
       if (r() < 0.5) seed.paper = hex(r);
       if (r() < 0.5) seed.ink = hex(r);
       expect(failures(seed), JSON.stringify(seed)).toEqual([]);
+    }
+  });
+});
+
+describe('fixTheme: the final check', () => {
+  const base = generateTheme({ kind: 'dark', accent: '#6d8bff', name: 'x' });
+  it('reports no failure for a theme it made readable', () => {
+    expect(fixTheme(base).failed).toEqual([]);
+  });
+  it('says so, rather than ship a broken theme, when no text colour can be read on the paper', () => {
+    const hcGrey = { ...base, kind: 'hc' as const, colors: { ...base.colors, '--bg-editor': '#777777' } };
+    const out = fixTheme(hcGrey);
+    expect(out.failed.length).toBeGreaterThan(0);
+    expect(contrastChecks(out.theme).some((c) => !c.ok)).toBe(true);
+  });
+  it('is honest for 200 random opaque-selection files and 200 random high contrast files: failed is empty exactly when every pair passes', { timeout: 180_000 }, () => {
+    let seed = 99;
+    const r = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    const hex = () => `#${Math.floor(r() * 0x1000000).toString(16).padStart(6, '0')}`;
+    for (let i = 0; i < 400; i++) {
+      const g = generateTheme({ kind: r() < 0.5 ? 'dark' : 'light', accent: hex(), paper: r() < 0.5 ? hex() : undefined, name: `r${i}` });
+      const input = i < 200 ? { ...g, colors: { ...g.colors, '--selection': hex() } } : { ...g, kind: 'hc' as const };
+      const out = fixTheme(input);
+      const bad = contrastChecks(out.theme).filter((c) => !c.ok);
+      expect(out.failed.length === 0, JSON.stringify(input.colors['--bg-editor'])).toBe(bad.length === 0);
     }
   });
 });

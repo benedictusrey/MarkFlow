@@ -6,7 +6,7 @@ import { t } from '../i18n/t';
 import { builtinTheme } from './builtin';
 import { checkBackground, contrastChecks, contrastRatio, fixContrast, LIGHT_BACKGROUND_LUMINANCE, luminance, parseColor, readableOn } from './contrast';
 import { hexToOklch, oklchToHex, rgbToHex, rgbToOklch, type Oklch } from './oklch';
-import type { MdToken, ProseToken, ThemeDef, UiToken } from './schema';
+import { cleanName, type MdToken, type ProseToken, type ThemeDef, type UiToken } from './schema';
 
 export interface ThemeSeed {
   kind: 'dark' | 'light';
@@ -22,6 +22,8 @@ export interface Generated {
   theme: ThemeDef;
   /** The tokens (without the dashes) `fixContrast` had to move, for the Studio to mark. */
   adjusted: string[];
+  /** The pairs that still miss after everything was tried: empty for a theme that can be used. */
+  failed: string[];
 }
 
 /** What each signal colour means keeps its hue: coral is red-orange, teal is blue-green, amber is yellow-orange (OKLCH degrees). */
@@ -138,7 +140,8 @@ export function fixTheme(input: ThemeDef): Generated {
     adjusted.add(c.fg);
   }
   if (theme.colors['--selection'] !== input.colors['--selection']) adjusted.add('selection');
-  return { theme, adjusted: [...adjusted].filter((tk) => differs(input, theme, tk)) };
+  const failed = contrastChecks(theme).filter((c) => !c.ok).map((c) => `${c.fg}|${c.bg}`);
+  return { theme, adjusted: [...adjusted].filter((tk) => differs(input, theme, tk)), failed };
 }
 
 /** Make the selection fainter by one step while a text pair over it misses; true when it changed. */
@@ -263,7 +266,7 @@ export function generateWithReport(seed: ThemeSeed): Generated {
     '--prose-table-rule': subtle,
   };
 
-  const name = seed.name.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 60) || t('studio.defaultName');
+  const name = cleanName(seed.name) || t('studio.defaultName');
   const kind: ThemeDef['kind'] = polarity;
   return fixTheme({ name, kind, colors, syntax, preview });
 }

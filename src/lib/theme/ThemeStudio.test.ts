@@ -15,6 +15,7 @@ let files: Record<string, ThemeDef>;
 let calls: Array<{ cmd: string; args: Record<string, unknown> }>;
 let pickedFile: { name: string; text: string } | null;
 let exportTo: string | null;
+let failDelete = false;
 let exported: Array<Record<string, unknown>>;
 let patches: unknown[];
 
@@ -22,6 +23,7 @@ beforeEach(() => {
   files = {};
   calls = [];
   pickedFile = null;
+  failDelete = false;
   exportTo = null;
   exported = [];
   patches = [];
@@ -45,6 +47,7 @@ beforeEach(() => {
         return id;
       }
       case 'themes_delete':
+        if (failDelete) return Promise.reject('io');
         delete files[a.id as string];
         return null;
       case 'themes_import_pick':
@@ -361,6 +364,21 @@ describe('Theme Studio: save, export, import, use, delete', () => {
       await waitFor(() => expect(files['user:pale']).toBeUndefined());
       expect(patches).toContainEqual({ theme: { id: 'dawn' } });
       expect(themeState.id).toBe('dawn');
+    });
+    it('leaves the settings and the page alone when the delete fails', async () => {
+      const light = generateTheme({ kind: 'light', accent: '#3a5bd9', name: 'Pale' });
+      files['user:pale'] = light;
+      userThemes.list = [...userThemes.list, { id: 'user:pale', def: light }];
+      settings.theme = { id: 'user:pale', followSystem: false, dark: 'dusk', light: 'dawn' };
+      themeState.id = 'user:pale';
+      failDelete = true;
+      mount();
+      await fireEvent.click(screen.getByRole('button', { name: 'Delete Pale' }));
+      await fireEvent.click(screen.getByRole('button', { name: 'Delete theme' }));
+      await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Could not delete'));
+      expect(patches).toEqual([]);
+      expect(themeState.id).toBe('user:pale');
+      expect(files['user:pale']).toBeTruthy();
     });
     it('Use on a row shows that saved theme', async () => {
       mount();

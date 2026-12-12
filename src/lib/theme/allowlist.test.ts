@@ -36,7 +36,11 @@ describe('theme value allowlist (same rule as the backend)', () => {
 
   it('keeps names short and plain', () => {
     expect(isThemeName('n'.repeat(MAX_NAME))).toBe(true);
-    for (const b of ['n'.repeat(MAX_NAME + 1), '', '  ', 'a\nb', 'a\u0007b', 'a\u0085b']) expect(isThemeName(b), JSON.stringify(b)).toBe(false);
+    for (const b of ['n'.repeat(MAX_NAME + 1), '', '  ', 'a\nb', 'a\u0007b', 'a\u0085b', 'a\u200bb', 'a\u200fb', 'a\u202eb', 'a\u2066b', 'a\u2069b', 'a\ufeffb', '\ufeff']) expect(isThemeName(b), JSON.stringify(b)).toBe(false);
+  });
+
+  it('refuses hidden characters in values', () => {
+    for (const c of ['\u200b', '\u202e', '\u2066', '\ufeff']) expect(isTokenValue('--accent', `#fff${c}`)).toBe(false);
   });
 
   it('is met by every built-in and everything the generator makes', () => {

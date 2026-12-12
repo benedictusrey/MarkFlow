@@ -4,8 +4,10 @@ import { MAX_THEME_BYTES, parseThemeFile, slugOf, themeFile, THEME_FORMAT } from
 import { t } from '../i18n/t';
 import { fixTheme } from './factory';
 import { importVsCodeTheme, stripJsonc } from './vscodeImport';
-import { saveUserTheme, userThemes } from './userThemes.svelte';
-import type { ThemeDef } from './schema';
+import { ensureUserThemes, saveUserTheme, userThemes } from './userThemes.svelte';
+import { MAX_NAME, type ThemeDef } from './schema';
+
+const MAX_SUFFIX_TRIES = 1000;
 
 const tooLarge = (text: string) => text.length > MAX_THEME_BYTES || new TextEncoder().encode(text).length > MAX_THEME_BYTES;
 
@@ -22,8 +24,14 @@ export function readThemeImport(text: string): ThemeDef {
   } catch {
     root = null;
   }
-  if (root && typeof root === 'object' && (root as Record<string, unknown>).format === THEME_FORMAT) return fixTheme(parseThemeFile(plain)).theme;
+  if (root && typeof root === 'object' && (root as Record<string, unknown>).format === THEME_FORMAT) return usable(fixTheme(parseThemeFile(plain)));
   return importVsCodeTheme(text);
+}
+
+/** The fixed theme, or an error when some pair could not be made to pass: a broken theme is never shipped. */
+function usable(out: { theme: ThemeDef; failed: string[] }): ThemeDef {
+  if (out.failed.length) throw new Error(t('studio.unreadable'));
+  return out.theme;
 }
 
 /**
@@ -31,10 +39,16 @@ export function readThemeImport(text: string): ThemeDef {
  * one; a different theme with a taken name gets a number after it, so an import never replaces anything.
  */
 export async function importThemeText(text: string): Promise<string> {
+  await ensureUserThemes();
   const def: ThemeDef = readThemeImport(text);
   const same = userThemes.list.find((x) => x.id === `user:${slugOf(def.name)}`);
   if (same && themeFile(same.def) === themeFile(def)) return same.id;
   let name = def.name;
-  for (let n = 2; userThemes.list.some((x) => x.id === `user:${slugOf(name)}`); n++) name = `${def.name.slice(0, 55)} ${n}`;
+  // The number goes after a base cut short enough that the whole id still fits the 48 characters the id keeps.
+  for (let n = 2; n < MAX_SUFFIX_TRIES && userThemes.list.some((x) => x.id === `user:${slugOf(name)}`); n++) {
+    const tail = ` ${n}`;
+    name = `${def.name.slice(0, Math.min(MAX_NAME - tail.length, 48 - tail.length))}${tail}`;
+  }
+  // If the tries ran out the backend says `exists` rather than overwrite.
   return saveUserTheme({ ...def, name });
 }

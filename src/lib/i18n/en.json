@@ -977,6 +977,7 @@
   "studio.notThemeFile": "This is not a MarkFlow theme file.",
   "studio.themeVersion": "This theme file is from a newer version of MarkFlow and cannot be read.",
   "studio.themeInvalid": "This theme cannot be used. Check: {where}.",
+  "studio.unreadable": "This theme can't be made readable.",
   "studio.err.invalid": "This theme has a value that cannot be used.",
   "studio.err.exists": "A different theme already has this name.",
   "studio.err.badExtension": "Theme files end in .json.",

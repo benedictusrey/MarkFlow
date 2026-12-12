@@ -10,16 +10,6 @@ pub enum PickKind {
     /// An image to insert: PNG, JPEG, GIF or WebP. What the user picks may be copied beside the document.
     Image,
     Folder,
-    /// A theme to import: a MarkFlow theme file or a VS Code colour theme (JSON).
-    Theme,
-}
-
-/// Which file types the save dialog offers.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SaveFilter {
-    /// A theme file to share.
-    Theme,
 }
 
 /// Scripted dialog answers for end-to-end tests. Debug builds only: release builds do not contain it.
@@ -126,7 +116,6 @@ pub async fn dialog_open(app: tauri::AppHandle, kind: PickKind, multiple: bool) 
     tauri::async_runtime::spawn_blocking(move || {
         let b = app.dialog().file();
         let picked = match (kind, multiple) {
-            (PickKind::Theme, _) => add_theme_filters(b).blocking_pick_file().map(|p| into_paths(vec![p])).unwrap_or_default(),
             (PickKind::Folder, _) => b.blocking_pick_folder().map(|p| into_paths(vec![p])).unwrap_or_default(),
             (PickKind::File, true) => add_filters(b).blocking_pick_files().map(into_paths).unwrap_or_default(),
             (PickKind::File, false) => add_filters(b).blocking_pick_file().map(|p| into_paths(vec![p])).unwrap_or_default(),
@@ -143,17 +132,13 @@ pub async fn dialog_open(app: tauri::AppHandle, kind: PickKind, multiple: bool) 
 }
 
 #[tauri::command]
-pub async fn dialog_save(app: tauri::AppHandle, default_name: String, default_dir: Option<PathBuf>, filter: Option<SaveFilter>) -> Result<Option<PathBuf>, String> {
+pub async fn dialog_save(app: tauri::AppHandle, default_name: String, default_dir: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
     #[cfg(debug_assertions)]
     if let Some(scripted) = scripted::next() {
         return Ok(scripted.and_then(|v| v.into_iter().next()));
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let mut b = match filter {
-            Some(SaveFilter::Theme) => add_theme_filters(app.dialog().file()),
-            None => add_filters(app.dialog().file()),
-        }
-        .set_file_name(default_name);
+        let mut b = add_filters(app.dialog().file()).set_file_name(default_name);
         if let Some(dir) = default_dir {
             b = b.set_directory(dir);
         }

@@ -180,8 +180,9 @@
       // The theme on screen is going: settle on the default of its kind first, so the page never shows one that is gone.
       const gone = userThemes.list.find((x) => x.id === target.id)?.def;
       const shownNow = themeState.id === target.id || settings.theme.id === target.id || settings.theme.dark === target.id || settings.theme.light === target.id;
-      if (gone && shownNow) await settleOnDefault(target.id, gone);
       await deleteUserTheme(target.id);
+      // Only once the file is gone: a failed delete leaves the settings and the page as they were.
+      if (gone && shownNow) await settleOnDefault(target.id, gone);
       if (imported?.id === target.id) imported = null;
       say(t('studio.deleted', { name: target.name }));
     } catch {

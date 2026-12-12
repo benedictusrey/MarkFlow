@@ -32,6 +32,11 @@ pub const PROSE_TOKENS: &[&str] = &["--prose-link", "--prose-quote-bar", "--pros
 /// The tokens that hold a shadow; every other token holds a colour.
 pub const SHADOW_TOKENS: &[&str] = &["--shadow-popover", "--shadow-raised"];
 
+/// Control characters, bidi controls, zero-width characters and the byte order mark: nothing a name or value may hold.
+pub fn is_hidden_char(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+}
+
 /// A theme as the list gives it back: `id` is `user:<slug>`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct UserTheme {
@@ -178,7 +183,7 @@ pub fn is_shadow(s: &str) -> bool {
 /// A value for `token`: a shadow for the shadow tokens, a colour for every other, in at most 200 characters.
 pub fn is_token_value(token: &str, v: &Value) -> bool {
     let Some(s) = v.as_str() else { return false };
-    if s.chars().count() > 200 || s.trim() != s {
+    if s.chars().count() > 200 || s.trim() != s || s.chars().any(is_hidden_char) {
         return false;
     }
     if SHADOW_TOKENS.contains(&token) {
@@ -211,7 +216,7 @@ fn section(obj: Option<&Value>, label: &str, tokens: &[&str], out: &mut Vec<Stri
 pub fn theme_problems(def: &Value) -> Vec<String> {
     let Some(d) = def.as_object() else { return vec!["a theme must be an object".into()] };
     let mut out = Vec::new();
-    let name_ok = d.get("name").and_then(Value::as_str).is_some_and(|n| !n.trim().is_empty() && n.chars().count() <= MAX_NAME && !n.chars().any(char::is_control));
+    let name_ok = d.get("name").and_then(Value::as_str).is_some_and(|n| !n.trim().is_empty() && n.chars().count() <= MAX_NAME && !n.chars().any(is_hidden_char));
     if !name_ok {
         out.push(format!("name must be 1 to {MAX_NAME} characters without control characters"));
     }
@@ -470,6 +475,16 @@ mod tests {
         // A shadow is not a colour and a colour is not a shadow.
         assert!(!is_token_value("--accent", &json!("0 1px 2px #000")));
         assert!(!is_token_value("--shadow-raised", &json!("#000")));
+    }
+
+    #[test]
+    fn hidden_characters_are_refused_in_names_and_values() {
+        for c in ['\u{200b}', '\u{200f}', '\u{202a}', '\u{202e}', '\u{2066}', '\u{2069}', '\u{feff}', '\u{7}'] {
+            assert!(!theme_problems(&theme(&format!("a{c}b"))).is_empty(), "{c:?}");
+            assert!(!is_token_value("--accent", &json!(format!("#fff{c}"))), "{c:?}");
+        }
+        assert!(!theme_problems(&theme("\u{feff}")).is_empty());
+        assert!(theme_problems(&theme("Caf\u{e9} \u{65e5}\u{672c}")).is_empty());
     }
 
     #[test]

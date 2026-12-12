@@ -71,6 +71,14 @@ describe('a MarkFlow theme file read for import', () => {
   });
 });
 
+describe('a MarkFlow file no colour can make readable', () => {
+  it('is refused with a sentence, not shipped', () => {
+    const base = generateTheme({ kind: 'dark', accent: '#6d8bff', name: 'x' });
+    const hc = { ...base, kind: 'hc' as const, colors: { ...base.colors, '--bg-editor': '#777777' } };
+    expect(() => readThemeImport(themeFile(hc))).toThrow("This theme can't be made readable");
+  });
+});
+
 describe('slugOf', () => {
   it('makes a safe short id part', () => {
     expect(slugOf('My Theme!')).toBe('my-theme');
@@ -122,6 +130,22 @@ describe('user themes', () => {
     expect(userThemes.list.map((x) => x.id)).toEqual(['user:rose']);
     await loadUserThemes();
     expect(reads()).toBe(2);
+  });
+  it('gives a long name that collides a unique id, and stops', async () => {
+    const long = 'a'.repeat(60);
+    const first = await importThemeText(themeFile({ ...mine, name: long }));
+    const other = { ...mine, name: long, colors: { ...mine.colors, '--accent': '#2a7fd0' } };
+    const second = await importThemeText(themeFile(other));
+    const third = await importThemeText(themeFile({ ...other, colors: { ...other.colors, '--accent': '#3aa66b' } }));
+    expect(new Set([first, second, third]).size).toBe(3);
+    for (const id of [first, second, third]) expect(id.length).toBeLessThanOrEqual('user:'.length + 48);
+  });
+  it('waits for the saved themes before it looks for a collision', async () => {
+    files['user:rose'] = mine;
+    userThemes.loaded = false;
+    userThemes.list = [];
+    const id = await importThemeText(themeFile({ ...mine, colors: { ...mine.colors, '--accent': '#3aa66b' } }));
+    expect(id).not.toBe('user:rose');
   });
   it('loads the list, and says when it has', async () => {
     files['user:rose'] = mine;

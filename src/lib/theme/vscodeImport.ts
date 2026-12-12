@@ -5,7 +5,7 @@ import { t } from '../i18n/t';
 import { over, parseColor, type Rgba } from './contrast';
 import { generateTheme, fixTheme, type ThemeSeed } from './factory';
 import { rgbToHex, rgbToOklch } from './oklch';
-import { isSafeValue, themeProblems, type ThemeDef } from './schema';
+import { cleanName, isSafeValue, themeProblems, type ThemeDef } from './schema';
 
 /** JSONC as JSON: comments become blanks (line breaks stay, so an error points at the right line), trailing commas go, strings are left alone. */
 export function stripJsonc(text: string): string {
@@ -140,7 +140,7 @@ export function importVsCodeTheme(input: string | unknown): ThemeDef {
   const fg = flat(colors['editor.foreground']) ?? undefined;
   const link = flat(colors['textLink.foreground']) ?? flat(colors['textLink.activeForeground']);
   const accent = flat(colors['focusBorder']) ?? link ?? flat(colors['button.background']) ?? '';
-  const name = (typeof root.name === 'string' ? root.name : '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 60) || t('studio.importedName');
+  const name = cleanName(typeof root.name === 'string' ? root.name : '') || t('studio.importedName');
 
   const seed: ThemeSeed = { kind, accent, paper, ink: fg, name };
   const base = generateTheme(seed);
@@ -194,7 +194,9 @@ export function importVsCodeTheme(input: string | unknown): ThemeDef {
     next.preview['--prose-quote-bar'] = quote;
   }
 
-  const out = fixTheme(next).theme;
+  const fixed = fixTheme(next);
+  if (fixed.failed.length) throw new Error(t('studio.unreadable'));
+  const out = fixed.theme;
   const problems = themeProblems(out);
   if (problems.length) throw new Error(problems.join('; '));
   return out;

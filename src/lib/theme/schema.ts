@@ -129,15 +129,21 @@ export function isShadow(v: string): boolean {
 
 /** A value for `token` that is safe to write into a rule: a shadow for the shadow tokens, a colour for every other. */
 export const isTokenValue = (token: string, v: unknown): v is string => {
-  if (typeof v !== 'string' || v.length === 0 || [...v].length > MAX_VALUE || v.trim() !== v) return false;
+  if (typeof v !== 'string' || v.length === 0 || [...v].length > MAX_VALUE || v.trim() !== v || HIDDEN.test(v)) return false;
   return SHADOW_TOKENS.includes(token) ? isShadow(v) : isColour(v);
 };
 
 /** A value that is safe to write into a rule when its token is not known: a colour or a shadow. */
 export const isSafeValue = (v: unknown): v is string => typeof v === 'string' && (isTokenValue('--accent', v) || isTokenValue('--shadow-popover', v));
 
+/** Control characters, bidi controls, zero-width characters and the byte order mark: nothing a name or value may hold. */
+export const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/;
+
+/** A name made fit to use: hidden characters become spaces, at most 60 characters; empty when nothing is left. */
+export const cleanName = (n: string): string => [...n.replace(new RegExp(HIDDEN.source, 'g'), ' ').trim()].slice(0, MAX_NAME).join('').trim();
+
 /** A name people can read: 1 to 60 characters, no control characters. */
-export const isThemeName = (n: unknown): n is string => typeof n === 'string' && n.trim().length > 0 && [...n].length <= MAX_NAME && !/[\u0000-\u001f\u007f-\u009f]/.test(n);
+export const isThemeName = (n: unknown): n is string => typeof n === 'string' && n.trim().length > 0 && [...n].length <= MAX_NAME && !HIDDEN.test(n);
 
 function section(obj: unknown, label: string, tokens: readonly string[], out: string[]): void {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
