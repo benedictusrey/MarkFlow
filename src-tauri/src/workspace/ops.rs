@@ -83,17 +83,19 @@ pub async fn workspace_create(parent: PathBuf, name: String, kind: NewKind, ws: 
     tauri::async_runtime::spawn_blocking(move || create(&root, &parent, &name, kind)).await.map_err(|e| WsError::Io(e.to_string()))?
 }
 
-/// Rename; the local history of a renamed file moves with it. Resolves to the new path.
+/// Rename; the local history and the ignores sidecar of a renamed file move with it. Resolves to the new path.
 #[tauri::command]
 pub async fn workspace_rename(
     path: PathBuf,
     new_name: String,
     ws: tauri::State<'_, Workspace>,
     history: tauri::State<'_, crate::doc::history::History>,
+    ignores: tauri::State<'_, crate::suggest::ignores::IgnoreStore>,
 ) -> Result<String, WsError> {
     let root = ws.root()?;
     let (from, to) = tauri::async_runtime::spawn_blocking(move || rename(&root, &path, &new_name)).await.map_err(|e| WsError::Io(e.to_string()))??;
     history_follows(&history, &from, &to);
+    sidecars_follow(&ignores, &from, &to);
     Ok(shown(&to))
 }
 
@@ -104,6 +106,23 @@ pub fn history_follows(history: &crate::doc::history::History, from: &Path, to: 
     } else if to.is_dir() {
         for (old, new) in files_moved(from, to) {
             history.rename(&simplify(&old), &simplify(&new));
+        }
+    }
+}
+
+/// The ignores sidecar (and its "never send to AI" flag) of a renamed file, or of every file in a renamed folder, moves
+/// with it. A sidecar that cannot be moved stays where it is and is logged: a flag is never lost.
+pub fn sidecars_follow(store: &crate::suggest::ignores::IgnoreStore, from: &Path, to: &Path) {
+    let pairs = if to.is_file() {
+        vec![(from.to_path_buf(), to.to_path_buf())]
+    } else if to.is_dir() {
+        files_moved(from, to)
+    } else {
+        Vec::new()
+    };
+    for (old, new) in pairs {
+        if let Err(e) = store.move_sidecar(&simplify(&old), &simplify(&new)) {
+            eprintln!("markflow: could not move the ignores of {} to {}: {e}", old.display(), new.display());
         }
     }
 }
@@ -219,6 +238,39 @@ mod tests {
         assert_eq!(h.list(&simplify(&r.join("new").join("n.md"))).len(), 1);
         assert!(h.list(&simplify(&r.join("old").join("n.md"))).is_empty());
         let _ = std::fs::remove_dir_all(r.parent().unwrap().join("hist-test"));
+    }
+
+    fn flagged(rules: &[&str]) -> crate::suggest::ignores::DocIgnores {
+        crate::suggest::ignores::DocIgnores { rules: rules.iter().map(|s| s.to_string()).collect(), never_send: true }
+    }
+
+    #[test]
+    fn renaming_a_file_moves_its_ignores_and_never_send_flag() {
+        let (_d, r) = root();
+        let s = crate::suggest::ignores::IgnoreStore::new(r.parent().unwrap().join("ig-file"));
+        s.set(&r.join("a.md"), &flagged(&["style.filler"])).unwrap();
+        let (from, to) = rename(&r, &r.join("a.md"), "b.md").unwrap();
+        sidecars_follow(&s, &from, &to);
+        assert_eq!(s.try_get(&to).unwrap(), flagged(&["style.filler"]));
+        assert!(!s.file_for(&from).exists(), "the old sidecar is gone once the new one is written");
+        let _ = std::fs::remove_dir_all(r.parent().unwrap().join("ig-file"));
+    }
+
+    #[test]
+    fn renaming_a_folder_moves_the_ignores_of_every_file_in_it() {
+        let (_d, r) = root();
+        let s = crate::suggest::ignores::IgnoreStore::new(r.parent().unwrap().join("ig-dir"));
+        std::fs::create_dir_all(r.join("old").join("deep")).unwrap();
+        std::fs::write(r.join("old").join("deep").join("n.md"), "x").unwrap();
+        std::fs::write(r.join("old").join("plain.md"), "x").unwrap();
+        s.set(&r.join("old").join("deep").join("n.md"), &flagged(&[])).unwrap();
+        let (from, to) = rename(&r, &r.join("old"), "new").unwrap();
+        sidecars_follow(&s, &from, &to);
+        assert!(s.try_get(&r.join("new").join("deep").join("n.md")).unwrap().never_send);
+        assert!(!s.file_for(&r.join("old").join("deep").join("n.md")).exists());
+        // A file without a sidecar gets none.
+        assert!(!s.file_for(&r.join("new").join("plain.md")).exists());
+        let _ = std::fs::remove_dir_all(r.parent().unwrap().join("ig-dir"));
     }
 
     #[test]

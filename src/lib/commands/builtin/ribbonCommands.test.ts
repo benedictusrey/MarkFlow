@@ -236,6 +236,14 @@ describe('Assist', () => {
     await execute('assist.neverSend');
     expect(checked('assist.neverSend')).toBe(false);
   });
+  it('the Never send command is mixed while the setting of a new path is being read', () => {
+    mount('some text', 0, 4);
+    mockIPC((c) => (c === 'suggest_ignores_get' ? new Promise(() => {}) : null));
+    expect(checked('assist.neverSend')).toBe(false);
+    void ignores.moveTo(documents.active.id, 'C:/docs/new.md');
+    expect(checked('assist.neverSend')).toBe('mixed');
+    ignores.forget(documents.active.id);
+  });
   it('the Never send command says when the AI setting could not be read', async () => {
     mount('some text', 0, 4);
     const cmd = get('assist.neverSend')!;

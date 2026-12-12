@@ -102,6 +102,33 @@ impl IgnoreStore {
         atomic_write(&file, &bytes).map_err(|e| e.to_string())?;
         Ok(DocIgnores { rules, never_send: ignores.never_send })
     }
+
+    /// The file `from` is now `to` (an Explorer rename): its sidecar follows it. A sidecar already at `to` is merged
+    /// (rules united, the flag OR'd), never overwritten. When either side cannot be read, nothing moves and the
+    /// source stays where it is; the source is removed only after the merged destination has been written.
+    /// Resolves true when a sidecar was moved.
+    pub fn move_sidecar(&self, from: &Path, to: &Path) -> Result<bool, String> {
+        let src_file = self.file_for(from);
+        let dst_file = self.file_for(to);
+        if src_file == dst_file {
+            return Ok(false); // A change of letter case: the same sidecar.
+        }
+        match std::fs::metadata(&src_file) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e.to_string()),
+        }
+        let src = self.try_get(from)?;
+        let dst = self.try_get(to)?;
+        let mut rules = src.rules;
+        rules.extend(dst.rules);
+        self.set(to, &DocIgnores { rules, never_send: src.never_send || dst.never_send })?;
+        match std::fs::remove_file(&src_file) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+            Err(e) => Err(e.to_string()),
+        }
+    }
 }
 
 #[tauri::command]
@@ -243,6 +270,42 @@ mod tests {
         s.set(p, &rules(&["a.b"])).unwrap();
         std::fs::write(s.file_for(p), "{ nope").unwrap();
         assert!(s.get(p).rules.is_empty());
+    }
+
+    #[test]
+    fn a_moved_sidecar_merges_into_one_at_the_destination_and_never_drops_the_flag() {
+        let d = tempfile::tempdir().unwrap();
+        let s = IgnoreStore::new(d.path().join("suggest"));
+        let (a, b) = (Path::new("C:/n/a.md"), Path::new("C:/n/b.md"));
+        s.set(a, &DocIgnores { rules: vec!["a.b".into()], never_send: true }).unwrap();
+        s.set(b, &rules(&["c.d"])).unwrap();
+        assert_eq!(s.move_sidecar(a, b), Ok(true));
+        assert_eq!(s.try_get(b).unwrap(), DocIgnores { rules: vec!["a.b".into(), "c.d".into()], never_send: true });
+        assert!(!s.file_for(a).exists());
+        // The destination's flag is kept when the source has none.
+        s.set(a, &rules(&["e.f"])).unwrap();
+        assert_eq!(s.move_sidecar(a, b), Ok(true));
+        assert!(s.try_get(b).unwrap().never_send);
+        // Nothing to move is not an error.
+        assert_eq!(s.move_sidecar(Path::new("C:/n/none.md"), b), Ok(false));
+    }
+
+    #[test]
+    fn an_unreadable_side_keeps_the_source_sidecar_where_it_is() {
+        let d = tempfile::tempdir().unwrap();
+        let s = IgnoreStore::new(d.path().join("suggest"));
+        let (a, b) = (Path::new("C:/n/a.md"), Path::new("C:/n/b.md"));
+        std::fs::create_dir_all(d.path().join("suggest")).unwrap();
+        std::fs::write(s.file_for(a), b"{broken").unwrap();
+        assert!(s.move_sidecar(a, b).is_err());
+        assert_eq!(std::fs::read(s.file_for(a)).unwrap(), b"{broken");
+        assert!(!s.file_for(b).exists());
+        // A damaged destination: the source stays, and the destination is not overwritten.
+        s.set(a, &DocIgnores { rules: vec![], never_send: true }).unwrap();
+        std::fs::write(s.file_for(b), b"{bad").unwrap();
+        assert!(s.move_sidecar(a, b).is_err());
+        assert!(s.try_get(a).unwrap().never_send);
+        assert_eq!(std::fs::read(s.file_for(b)).unwrap(), b"{bad");
     }
 
     #[test]

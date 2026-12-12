@@ -55,6 +55,14 @@ describe('command palette', () => {
     expect(options()).toEqual(['Alpha Ctrl+Shift+S']);
   });
 
+  it('shows the hint of a command under its title', async () => {
+    reg(cmd({ id: 'a.hinted', title: 'Never send', hint: () => 'Could not read the setting' }), cmd({ id: 'a.plain', title: 'Plain', hint: () => undefined }));
+    render(CommandPalette);
+    await settle();
+    expect(options()).toContain('Never send Could not read the setting');
+    expect(options()).toContain('Plain');
+  });
+
   it('shows a command that cannot run dimmed, and Enter on it runs nothing and says why', async () => {
     const run = vi.fn();
     reg(cmd({ id: 'a.off', title: 'Dimmed command', enabled: () => false, disabledReason: 'Not available yet', run }));

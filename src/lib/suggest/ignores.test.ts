@@ -407,10 +407,10 @@ describe('each sidecar path has its own read state (save as never races)', () =>
     const first = store.load('d1', A);
     const move = store.moveTo('d1', B);
     await flush();
-    expect(pending.map((p) => p.path)).toEqual([A, B]);
-    // B answers first and is merged; A's answer arrives later and must change nothing.
-    const b = pending.pop()!;
-    b.resolve({ rules: [] });
+    // A was still being read: it is read again for B's readiness (M1), and the first read of A is left behind.
+    expect(pending.map((p) => p.path)).toEqual([A, B, A]);
+    pending.pop()!.resolve({ rules: [] });
+    pending.pop()!.resolve({ rules: [] });
     await move;
     await answer({ rules: ['style.filler'], neverSend: true });
     await first;
@@ -426,10 +426,136 @@ describe('each sidecar path has its own read state (save as never races)', () =>
     const move = store.moveTo('d1', B);
     await flush();
     pending.pop()!.resolve({ rules: [] });
+    pending.pop()!.resolve({ rules: [] });
     await move;
     await answer(new Error('corrupt'));
     await first;
     expect(store.isUnreadable('d1')).toBe(false);
     expect(store.isReady('d1', B)).toBe(true);
+  });
+
+  it('a path change while the old path is unknown keeps the doc not ready until the old path is read', async () => {
+    const store = createIgnoreStore();
+    // P1's sidecar is corrupt.
+    const l = store.load('d1', A);
+    await answer(new Error('corrupt'));
+    await l;
+    expect(store.isUnreadable('d1')).toBe(true);
+    // Save As to a fresh P2: P2 reads fine, P1 still fails.
+    const move = store.moveTo('d1', B);
+    await flush();
+    expect(pending.map((p) => p.path).sort()).toEqual([A, B].sort());
+    for (const p of [...pending]) {
+      pending.splice(pending.indexOf(p), 1);
+      if (p.path === A) p.reject(new Error('corrupt'));
+      else p.resolve({ rules: [] });
+    }
+    await move;
+    expect(store.isReady('d1', B)).toBe(false);
+    expect(await Promise.race([store.ensure('d1', B), flush().then(() => 'pending')])).toBe('pending');
+    // The ensure above started a new try: P1 now reads with the flag on.
+    for (const p of [...pending]) {
+      pending.splice(pending.indexOf(p), 1);
+      p.resolve(p.path === A ? { rules: [], neverSend: true } : { rules: [] });
+    }
+    await flush();
+    expect(store.isReady('d1', B)).toBe(true);
+    expect(store.neverSend('d1')).toBe(true);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.path).toBe(B);
+    expect(writes[0]!.ignores.neverSend).toBe(true);
+    expect(writes.filter((w) => w.path === A)).toEqual([]);
+  });
+
+  it('the user setting the flag makes the doc known even while the old path stays unreadable', async () => {
+    const store = createIgnoreStore();
+    const l = store.load('d1', A);
+    await answer(new Error('corrupt'));
+    await l;
+    const move = store.moveTo('d1', B);
+    await flush();
+    for (const p of [...pending]) {
+      pending.splice(pending.indexOf(p), 1);
+      if (p.path === A) p.reject(new Error('corrupt'));
+      else p.resolve({ rules: [] });
+    }
+    await move;
+    expect(store.isReady('d1', B)).toBe(false);
+    const set = store.setNeverSend('d1', B, false);
+    await flush();
+    for (const p of [...pending]) {
+      pending.splice(pending.indexOf(p), 1);
+      if (p.path === A) p.reject(new Error('corrupt'));
+      else p.resolve({ rules: [] });
+    }
+    await set;
+    await flush();
+    expect(store.isReady('d1', B)).toBe(true);
+    expect(store.neverSend('d1')).toBe(false);
+  });
+
+  it('is unknown (not merely off) while the read for a new path is pending', async () => {
+    const store = createIgnoreStore();
+    await savedAt(store, 'd1', A);
+    expect(store.isUnknown('d1')).toBe(false);
+    const move = store.moveTo('d1', B);
+    expect(store.isUnknown('d1')).toBe(true);
+    await answer({ rules: [] });
+    await move;
+    expect(store.isUnknown('d1')).toBe(false);
+  });
+});
+
+describe('writes of one document', () => {
+  const A = 'C:\\n\\a.md';
+  it('go out one at a time, in order, and the last state wins', async () => {
+    const order: Array<{ rules: string[] }> = [];
+    let release: (() => void) | undefined;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    mockIPC(async (cmd, args) => {
+      if (cmd === 'suggest_ignores_get') return { rules: [] };
+      if (cmd === 'suggest_ignores_set') {
+        inFlight++;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        if (!release) await new Promise<void>((r) => (release = r));
+        order.push((args as { ignores: { rules: string[] } }).ignores);
+        inFlight--;
+      }
+      return null;
+    });
+    const store = createIgnoreStore();
+    await store.load('d1', A);
+    const one = store.ignoreRule('d1', A, 'a.a');
+    await new Promise((r) => setTimeout(r, 0));
+    const two = store.ignoreRule('d1', A, 'b.b');
+    const three = store.ignoreRule('d1', A, 'c.c');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(maxInFlight).toBe(1);
+    release!();
+    await Promise.all([one, two, three]);
+    expect(maxInFlight).toBe(1);
+    expect(order.at(-1)!.rules.sort()).toEqual(['a.a', 'b.b', 'c.c']);
+    expect(order.length).toBeLessThanOrEqual(2);
+  });
+
+  it('a write that failed is tried again by the next caller', async () => {
+    let fail = true;
+    const stored: Array<{ rules: string[] }> = [];
+    mockIPC((cmd, args) => {
+      if (cmd === 'suggest_ignores_get') return { rules: [] };
+      if (cmd === 'suggest_ignores_set') {
+        if (fail) throw new Error('disk full');
+        stored.push((args as { ignores: { rules: string[] } }).ignores);
+      }
+      return null;
+    });
+    const store = createIgnoreStore();
+    await store.load('d1', A);
+    await store.ignoreRule('d1', A, 'a.a');
+    expect(stored).toEqual([]);
+    fail = false;
+    await store.load('d1', A);
+    expect(stored.at(-1)!.rules).toEqual(['a.a']);
   });
 });

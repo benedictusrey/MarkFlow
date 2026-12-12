@@ -101,6 +101,12 @@ export const sidecarUnreadable = (docId: string = documents.active.id): boolean 
   return ignores.isUnreadable(docId);
 };
 
+/** The flag of the document on screen is not known yet (reactive): unreadable, or its new path is still being read. */
+export const neverSendUnknown = (docId: string = documents.active.id): boolean => {
+  void neverSendTick.n;
+  return ignores.isUnknown(docId);
+};
+
 /** Turn "Never send to AI" on or off for the document on screen. */
 export async function setNeverSend(on: boolean): Promise<void> {
   const doc = documents.active;
