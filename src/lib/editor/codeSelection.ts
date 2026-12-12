@@ -42,7 +42,10 @@ const plugin = ViewPlugin.fromClass(
       this.decorations = build(view);
     }
     update(u: ViewUpdate) {
-      if (u.selectionSet || u.docChanged || u.viewportChanged) this.decorations = u.state.selection.ranges.some((r) => !r.empty) || this.decorations.size ? build(u.view) : this.decorations;
+      const selecting = u.state.selection.ranges.some((r) => !r.empty);
+      // The parser may finish (or change its mind about) a stretch of text with no change to the text or the selection.
+      const reparsed = selecting && syntaxTree(u.startState) !== syntaxTree(u.state);
+      if (u.selectionSet || u.docChanged || u.viewportChanged || reparsed) this.decorations = selecting || this.decorations.size ? build(u.view) : this.decorations;
     }
   },
   { decorations: (v) => v.decorations },

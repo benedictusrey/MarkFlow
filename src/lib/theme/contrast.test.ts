@@ -55,6 +55,12 @@ describe('every built-in theme passes AA', () => {
       has('text-muted', 'selection', text);
       // The selection as it renders over a code background (the fill is on the text, over the opaque code colour).
       for (const k of ['keyword', 'string', 'number', 'comment', 'function', 'type', 'property', 'punctuation', 'invalid']) has(`syntax-${k}`, 'selection-over-md-code-bg', text);
+      // The preview's native selection is the same token, over the preview's own surfaces.
+      for (const k of ['text-primary', 'text-muted', 'prose-link']) {
+        has(k, 'selection', text);
+        has(k, 'selection-over-prose-code-bg', text);
+      }
+      for (const k of ['keyword', 'string', 'number', 'comment', 'function', 'type', 'property', 'punctuation', 'invalid']) has(`syntax-${k}`, 'selection-over-prose-code-bg', text);
       has('text-primary', 'selection-over-md-code-bg', text);
       has('text-muted', 'selection-over-md-code-bg', text);
       has('md-link', 'selection-over-md-code-bg', text);

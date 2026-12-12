@@ -38,6 +38,11 @@ describe('colours of controls and text', () => {
     expect(bad).toEqual([]);
     expect(readFileSync(join(src, 'lib', 'shell', 'backstage', 'preferences', 'AiSection.svelte'), 'utf8')).toContain('aria-current');
   });
+  it('every ::selection rule uses the tested --selection token', () => {
+    const sel = all.filter(([, s]) => s.includes('::selection'));
+    expect(sel.length).toBeGreaterThan(0);
+    for (const [f, , d] of sel) if (/^background/.test(d)) expect(d, f).toContain('var(--selection)');
+  });
   it('text in a signal colour uses its -ink', () => {
     const bad = all.filter(([, , d]) => /^color:\s*var\(--(signal-(teal|coral|amber)|brand-violet)\)/.test(d)).map(([f, sel, d]) => `${f.slice(src.length)}: ${sel} { ${d} }`);
     expect(bad).toEqual([]);

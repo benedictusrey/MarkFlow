@@ -1,3 +1,5 @@
+import { forceParsing, syntaxTree } from '@codemirror/language';
+import { EditorView } from '@codemirror/view';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEditor, type EditorHandle } from './createEditor';
 
@@ -52,5 +54,19 @@ describe('the selection inside code', () => {
     select(DOC.indexOf('const'), DOC.indexOf('const') + 5);
     const span = host.querySelector('.cm-md-sel')!;
     expect(span.closest('.cm-line.cm-md-codeblock')).toBeTruthy();
+  });
+  it('is drawn once the syntax tree has caught up, with no change to the selection or the text', () => {
+    ed.destroy();
+    host.replaceChildren();
+    // A long document with the code block at the end: scrolled there, the parser has not got that far yet.
+    const doc = 'word word word\n'.repeat(4000) + '```js\nconst a = 1;\n```\n';
+    ed = createEditor(host, doc, { docId: 'long' });
+    const at = doc.indexOf('const');
+    ed.view.dispatch({ selection: { anchor: at, head: at + 5 }, effects: EditorView.scrollIntoView(at) });
+    expect(host.querySelectorAll('.cm-md-sel')).toHaveLength(0);
+    const before = syntaxTree(ed.view.state);
+    forceParsing(ed.view, doc.length, 5000);
+    expect(syntaxTree(ed.view.state)).not.toBe(before);
+    expect(selected()).toBe('const');
   });
 });
