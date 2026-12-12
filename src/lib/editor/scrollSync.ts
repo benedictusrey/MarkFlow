@@ -153,10 +153,19 @@ export function placeCaret(view: EditorView, line: number): void {
 }
 
 /**
+ * Ask the preview to put the blocks of source `line` in the page now. A long document's preview keeps only the part
+ * near the viewport in the DOM (reader/windowed.ts); everything else is a placeholder. Synchronous: measure after.
+ */
+export function revealLine(article: Element, line: number): void {
+  article.dispatchEvent(new CustomEvent('mf-reveal-line', { detail: { line } }));
+}
+
+/**
  * Put `line` at the top of the preview and stay there while the page settles: blocks the browser has not
  * laid out yet are only estimated, so each pass measures again after the scroll has brought them into view.
  */
 export function restorePreview(scroller: HTMLElement, article: HTMLElement, line: number, passes = 4): void {
+  revealLine(article, Math.floor(line));
   let previous = Number.NaN;
   for (let i = 0; i < passes; i++) {
     const top = scrollPreviewTo(scroller, measureBlocks(scroller, article), line);

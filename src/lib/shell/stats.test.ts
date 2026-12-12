@@ -29,6 +29,12 @@ describe('docStats', () => {
   it('counts characters as code points', () => {
     expect(docStats('a😀b').characters).toBe(3);
   });
+
+  it('counts as the word pattern does: joiners only between letters or digits, astral letters too', () => {
+    const WORD = /[\p{L}\p{N}]+(?:['’._-][\p{L}\p{N}]+)*/gu;
+    const samples = ['a..b', 'a.-b', "it's rock-'n'-roll", '-lead trail- _x_ 1.2.3', '𝒜𝒷𝒸 and 漢字 テスト', 'x😀y', "a'", 'e.g. U.S.A.'];
+    for (const s of samples) expect(docStats(s).words, s).toBe(s.match(WORD)?.length ?? 0);
+  });
 });
 
 describe('readingTime', () => {

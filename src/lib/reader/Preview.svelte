@@ -11,16 +11,23 @@
   /** Remote images the reader chose to load with Load image; kept for the session. */
   const loadedImages = new Set<string>();
 
+  /** Measured heights of chunks of long documents that are not in the page (see `windowed.ts`), by chunk key. */
+  const chunkHeights = new Map<string, number>();
+  /** Pixels per character of chunk HTML, learnt from chunks that were measured: the estimate for unseen ones. */
+  const density = { px: 0, chars: 0 };
+
   /** Drop the kept render (tests). */
   export function forgetRender(): void {
     last = null;
     loadedImages.clear();
+    chunkHeights.clear();
+    density.px = density.chars = 0;
   }
 </script>
 
 <script lang="ts">
   // The reader: the active document rendered in Rust, sanitised, and patched into the page.
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { t } from '../i18n/t';
   import { dirOf } from '../editor/imageSrc';
   import { openExternal, renderMarkdown } from '../ipc/api';
@@ -31,6 +38,7 @@
   import { routeLink } from './links';
   import { patchPreview } from './patch';
   import { loadedImage, prepareFragment, remoteImageFor } from './prepare';
+  import { carryLive, chunkAtLine, chunkWithId, compose, DEFAULT_PX_PER_CHAR, splitChunks, WINDOW_THRESHOLD, type Chunk } from './windowed';
 
   /** A pause this long after the last change triggers a render (architecture A3). */
   const RENDER_DELAY_MS = 150;
@@ -66,6 +74,145 @@
 
   const imageOpts = () => ({ remoteImages: settings.preview.remoteImages, loaded: loadedImages });
 
+  // ---- Long documents: only the chunks near the viewport are in the page (windowed.ts, ruling R139) ----------
+
+  interface Win {
+    docId: string;
+    out: RenderOut;
+    dir: string | null;
+    chunks: Chunk[];
+    live: Set<number>;
+  }
+  /** The windowed page, or null while the page holds the whole document (short documents). */
+  let win: Win | null = null;
+  let io: IntersectionObserver | null = null;
+
+  function heightOf(c: Chunk): number {
+    return chunkHeights.get(c.key) ?? c.html.length * (density.chars > 0 ? density.px / density.chars : DEFAULT_PX_PER_CHAR);
+  }
+
+  /** The page's nodes for `out`: whole, or windowed when the document is long. */
+  function fragmentFor(out: RenderOut, docId: string, dir: string | null): DocumentFragment {
+    if (out.html.length <= WINDOW_THRESHOLD) {
+      win = null;
+      io?.disconnect();
+      return prepareFragment(out, dir, imageOpts());
+    }
+    if (!win || win.out !== out || win.docId !== docId) {
+      const chunks = splitChunks(out.html);
+      const live = win && win.docId === docId ? carryLive(win.chunks, win.live, chunks) : new Set<number>();
+      if (!live.size) for (const i of [0, 1]) if (i < chunks.length) live.add(i);
+      win = { docId, out, dir, chunks, live };
+    }
+    win.dir = dir;
+    return prepareFragment({ ...out, html: compose(win.chunks, win.live, heightOf) }, dir, imageOpts());
+  }
+
+  /** Watch the placeholders: one coming near the viewport is put in the page. */
+  function observe(): void {
+    io?.disconnect();
+    io = null;
+    if (!win || typeof IntersectionObserver === 'undefined') return;
+    const root = body.closest('.mf-preview');
+    io = new IntersectionObserver(
+      (entries) => {
+        if (!win) return;
+        let grew = false;
+        for (const e of entries) {
+          const i = Number((e.target as HTMLElement).dataset.mfChunk);
+          if (e.isIntersecting && Number.isInteger(i) && !win.live.has(i)) {
+            win.live.add(i);
+            grew = true;
+          }
+        }
+        if (grew) schedule();
+      },
+      { root, rootMargin: '100% 0px 150% 0px' },
+    );
+    for (const el of body.querySelectorAll(':scope > .mf-hold')) io.observe(el);
+  }
+
+  /**
+   * Let go of live chunks far from the viewport (more than three screens above or four below), measuring each first
+   * so its placeholder keeps the page the same height. True when something was let go.
+   */
+  function trim(): boolean {
+    const w = win;
+    const sc = body.closest<HTMLElement>('.mf-preview');
+    if (!w || !sc) return false;
+    const view = sc.getBoundingClientRect();
+    const h = Math.max(1, sc.clientHeight);
+    const starts = [...body.querySelectorAll<HTMLElement>(':scope > [data-mf-chunk]')];
+    const end = body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBlockEnd || '0');
+    let dropped = false;
+    starts.forEach((el, k) => {
+      const i = Number(el.dataset.mfChunk);
+      if (!w.live.has(i) || el.classList.contains('mf-hold')) return;
+      const top = el.getBoundingClientRect().top;
+      const bottom = starts[k + 1]?.getBoundingClientRect().top ?? end;
+      if (bottom >= view.top - 3 * h && top <= view.bottom + 4 * h) return;
+      const c = w.chunks[i]!;
+      const height = Math.max(1, bottom - top);
+      chunkHeights.set(c.key, height);
+      density.px += height;
+      density.chars += c.html.length;
+      w.live.delete(i);
+      dropped = true;
+    });
+    return dropped;
+  }
+
+  let frame = 0;
+  /** Bring the page in line with the live chunks in the next frame, then draw what the new chunks hold. */
+  function schedule(): void {
+    if (frame || typeof requestAnimationFrame !== 'function') return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      void recompose();
+    });
+  }
+
+  async function recompose(): Promise<void> {
+    const w = win;
+    if (!w || !alive) return;
+    trim();
+    patchPreview(body, fragmentFor(w.out, w.docId, w.dir));
+    observe();
+    const still = () => alive && win === w;
+    await enhance(body, w.out, still);
+    if (still()) announce(true);
+  }
+
+  /** Put the chunk holding source `line` (and its neighbours) in the page now: the caller measures right after. */
+  function reveal(index: number): void {
+    const w = win;
+    if (!w || index < 0) return;
+    const want = [index - 1, index, index + 1].filter((i) => i >= 0 && i < w.chunks.length && !w.live.has(i));
+    if (!want.length) return;
+    for (const i of want) w.live.add(i);
+    patchPreview(body, fragmentFor(w.out, w.docId, w.dir));
+    observe();
+    const still = () => alive && win === w;
+    void afterPaint().then(() => (still() ? enhance(body, w.out, still) : undefined)).then(() => (still() ? announce(true) : undefined));
+  }
+
+  function onRevealLine(e: Event): void {
+    if (win) reveal(chunkAtLine(win.chunks, (e as CustomEvent<{ line: number }>).detail.line));
+  }
+
+  // Scrolling far lets chunks go again (a quarter second after the scrolling stops).
+  let trimTimer: ReturnType<typeof setTimeout> | undefined;
+  function onScroll(): void {
+    if (!win) return;
+    clearTimeout(trimTimer);
+    trimTimer = setTimeout(() => {
+      if (win && alive && trim()) {
+        patchPreview(body, fragmentFor(win.out, win.docId, win.dir));
+        observe();
+      }
+    }, 250);
+  }
+
   async function run(markdown: string, docPath: string | null): Promise<void> {
     const mine = ++seq;
     const forDoc = sourceId;
@@ -80,7 +227,8 @@
       // would hold back the switch's first frame.
       let painted: Promise<void> | null = null;
       if (own && !body.firstChild) {
-        patchPreview(body, prepareFragment(own.out, dirOf(docPath), imageOpts()));
+        patchPreview(body, fragmentFor(own.out, forDoc, dirOf(docPath)));
+        observe();
         announce(false);
         painted = afterPaint();
       }
@@ -94,7 +242,8 @@
       if (mine !== seq || !alive || forDoc !== sourceId) return;
       last = { docId: forDoc, md: markdown, out };
     }
-    patchPreview(body, prepareFragment(out, dirOf(docPath), imageOpts()));
+    patchPreview(body, fragmentFor(out, forDoc, dirOf(docPath)));
+    observe();
     announce(false);
     const current = () => mine === seq && alive && forDoc === sourceId;
     // The page is painted first; math, diagrams and highlighted code follow in the next frames. Drawn before the
@@ -159,13 +308,24 @@
     untrack(() => void redrawDiagrams(body, () => alive && mine === redrawRev));
   });
 
+  // Scroll sync and the outline ask for the chunk holding a source line before they measure (`revealLine`).
+  onMount(() => {
+    body.addEventListener('mf-reveal-line', onRevealLine);
+    return () => body.removeEventListener('mf-reveal-line', onRevealLine);
+  });
+
   onDestroy(() => {
     alive = false;
     seq++;
+    io?.disconnect();
+    cancelAnimationFrame(frame);
+    clearTimeout(trimTimer);
+    win = null;
   });
 
   const deps = {
     scrollToId(id: string) {
+      if (win && !body.querySelector(`#${CSS.escape(id)}`)) reveal(chunkWithId(win.chunks, id));
       const el = body.querySelector(`#${CSS.escape(id)}`);
       const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       el?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
@@ -214,7 +374,7 @@
 
 <!-- A scroll container must be focusable so the keyboard can scroll it. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="mf-preview" class:serif={settings.preview.font === 'serif'} role="region" aria-label={t('preview.label')} tabindex="0">
+<div class="mf-preview" class:serif={settings.preview.font === 'serif'} role="region" aria-label={t('preview.label')} tabindex="0" onscroll={onScroll}>
   {#if gated}
     <div class="large" role="status">
       <p>{t('preview.largeNotice')}</p>

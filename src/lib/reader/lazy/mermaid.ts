@@ -27,6 +27,9 @@ function themeVariables(): Record<string, string | boolean> {
   };
 }
 
+/** The configuration Mermaid was last initialised with. */
+let configured = '';
+
 export interface MermaidOpts {
   /** For an exported file: labels as SVG text, not HTML in a `foreignObject` (the export allow-list has none). */
   export?: boolean;
@@ -36,8 +39,17 @@ export interface MermaidOpts {
 export async function renderMermaid(id: string, src: string, opts: MermaidOpts = {}): Promise<string> {
   // Initialised on every render so a theme change shows in the next diagram.
   // Set either way: Mermaid's configuration is global, and an export must not leave the preview without HTML labels.
-  const labels = { htmlLabels: !opts.export, flowchart: { htmlLabels: !opts.export } };
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: themeVariables(), ...labels });
+  // Dagre lays the diagrams out, not ELK (Mermaid 12's default): ELK is 1.5 MB of script whose compiled code and heap
+  // stay in the page once loaded, and a 1 MB document with diagrams would not fit its RAM budget (A2, R139). A diagram
+  // that asks for ELK itself (`flowchart-elk`, or `layout: elk` in its config) still gets it.
+  const labels = { layout: 'dagre', htmlLabels: !opts.export, flowchart: { htmlLabels: !opts.export }, state: { layout: 'dagre' } };
+  const config = { startOnLoad: false, securityLevel: 'strict' as const, theme: 'base' as const, themeVariables: themeVariables(), ...labels };
+  // Initialising rebuilds Mermaid's whole configuration and theme: only when something in it changed (a theme, export).
+  const key = JSON.stringify(config);
+  if (key !== configured) {
+    mermaid.initialize(config);
+    configured = key;
+  }
   try {
     try {
       return (await mermaid.render(id, src)).svg;
@@ -46,6 +58,7 @@ export async function renderMermaid(id: string, src: string, opts: MermaidOpts =
       // neutral theme rather than show an error for a source that is fine. A real parse error fails here again.
       if (!matchMedia('(forced-colors: active)').matches) throw e;
       mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral', ...labels });
+      configured = '';
       return (await mermaid.render(`${id}-n`, src)).svg;
     }
   } catch (e) {

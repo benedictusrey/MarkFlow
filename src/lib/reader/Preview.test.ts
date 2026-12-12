@@ -518,3 +518,41 @@ describe('Preview and themes', () => {
     expect(h.renderMermaid).not.toHaveBeenCalled();
   });
 });
+
+describe('Preview of a long document (windowed, R139)', () => {
+  const long = (n: number) =>
+    Array.from({ length: n }, (_, i) => `<p data-sourcepos="${i + 1}:1-${i + 1}:9" id="p${i + 1}">${'w'.repeat(300)}</p>\n`).join('') +
+    `<p data-sourcepos="${n + 1}:1-${n + 1}:5"><span data-math-style="inline">x^${n}</span></p>\n`;
+
+  it('puts only the first chunks in the page, the rest as placeholders that keep the source lines', async () => {
+    h.render.mockImplementation(async () => out(long(2000), { hasMath: true }));
+    render(Preview, { text: 'long', path: null, docId: 'w' });
+    await vi.waitFor(() => expect(body().querySelector('.mf-hold')).not.toBeNull());
+    const all = body().querySelectorAll(':scope > p').length;
+    expect(all).toBeGreaterThan(0);
+    expect(all).toBeLessThan(500);
+    const holds = [...body().querySelectorAll<HTMLElement>(':scope > .mf-hold')];
+    expect(holds.every((el) => /^\d+:1-\d+:1$/.test(el.getAttribute('data-sourcepos') ?? ''))).toBe(true);
+    // Math at the end of the document is not typeset: it is not in the page.
+    await settle();
+    expect(h.renderMath).not.toHaveBeenCalled();
+  });
+
+  it('puts the chunk of a source line in the page at once when scroll sync asks for it', async () => {
+    h.render.mockImplementation(async () => out(long(2000)));
+    render(Preview, { text: 'long2', path: null, docId: 'w2' });
+    await vi.waitFor(() => expect(body().querySelector('.mf-hold')).not.toBeNull());
+    expect(body().querySelector('[data-sourcepos^="1500:"]')).toBeNull();
+    const { revealLine } = await import('../editor/scrollSync');
+    revealLine(body(), 1500);
+    expect(body().querySelector('[data-sourcepos^="1500:"]')).not.toBeNull();
+    expect(body().querySelector('#p1500')).not.toBeNull();
+  });
+
+  it('a short document is put in the page whole', async () => {
+    h.render.mockImplementation(async () => out(long(50)));
+    render(Preview, { text: 'short', path: null, docId: 's' });
+    await vi.waitFor(() => expect(body().querySelectorAll(':scope > p').length).toBe(51));
+    expect(body().querySelector('.mf-hold')).toBeNull();
+  });
+});

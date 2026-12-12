@@ -460,3 +460,11 @@
 .mf-prose span.mf-render-error {
   display: inline-block;
 }
+
+/* A long document's preview: a chunk that is not in the page stands in as an empty block of its height
+   (reader/windowed.ts). It takes no gap of its own; the block after it keeps its usual one. */
+.mf-prose > .mf-hold {
+  margin-block: 0;
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}

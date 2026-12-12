@@ -48,7 +48,9 @@ interface HtmlBlock {
 
 /** The HTML block that starts on this line, if one does (type 7 cannot interrupt a paragraph). */
 function htmlStart(line: string, afterBlank: boolean): HtmlBlock | null {
-  for (const [start, end] of HTML_UNTIL) if (start.test(line)) return { until: end };
+  // Indexed, not `for (const [start, end] of …)`: this runs for every line, and until the loop is optimised each
+  // destructuring makes an iterator and its result objects.
+  for (let i = 0; i < HTML_UNTIL.length; i++) if (HTML_UNTIL[i]![0].test(line)) return { until: HTML_UNTIL[i]![1] };
   if (HTML_TYPE_6.test(line)) return { until: null };
   if (afterBlank && HTML_TYPE_7.test(line)) return { until: null };
   return null;

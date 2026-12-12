@@ -5,6 +5,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { editorEditable, activeEditor, subscribeActive } from '../../editor/active';
   import type { EditorHandle } from '../../editor/createEditor';
+  import { revealLine } from '../../editor/scrollSync';
   import { EditorView } from '@codemirror/view';
   import { t } from '../../i18n/t';
   import { documents } from '../../state/documents.svelte';
@@ -81,6 +82,8 @@
     if (!ed) return;
     ed.view.dispatch({ selection: { anchor: h.from }, effects: EditorView.scrollIntoView(h.from, { y: 'start', yMargin: 12 }), userEvent: 'select' });
     if (ui.mode === 'preview' && !ui.split) {
+      const article = document.querySelector('.mf-preview .mf-prose');
+      if (article) revealLine(article, h.line);
       const target = document.querySelector<HTMLElement>(`.mf-preview [data-sourcepos^="${h.line}:"]`);
       target?.scrollIntoView({ block: 'start' });
       document.querySelector<HTMLElement>('.mf-preview')?.focus({ preventScroll: true });
