@@ -44,6 +44,8 @@
   let confirming = $state<{ kind: 'delete' | 'replace'; id: string; name: string; then?: 'use' } | null>(null);
 
   const report = $derived(generateWithReport({ kind, accent, paper: paperOn ? paper : undefined, ink: inkOn ? ink : undefined, name }));
+  /** The generator reports a pair it could not make pass: nothing is saved, exported or used then (it should never happen). */
+  const blocked = $derived(!imported && report.failed.length > 0);
   const shown = $derived(imported?.def ?? report.theme);
   const adjusted = $derived(new Set(imported ? [] : report.adjusted));
   const checks = $derived(contrastChecks(shown));
@@ -74,6 +76,7 @@
 
   /** Save the shown theme. A different theme with the same id is not replaced before the user says so. */
   async function saveShown(replace = false, then?: 'use'): Promise<string | null> {
+    if (blocked) return null;
     try {
       const id = await saveUserTheme(shown, replace);
       say(t('studio.saved', { name: shown.name }));
@@ -86,6 +89,7 @@
   }
 
   async function exportShown() {
+    if (blocked) return;
     try {
       const file = await themesExport(shown);
       if (file) say(t('studio.exported', { name: shown.name }));
@@ -176,17 +180,26 @@
   async function reallyDelete() {
     const target = confirming;
     if (!target) return;
+    // The theme on screen is going: what it was is noted first, to settle on the default of its kind once the file is gone.
+    const gone = userThemes.list.find((x) => x.id === target.id)?.def;
+    const shownNow = themeState.id === target.id || settings.theme.id === target.id || settings.theme.dark === target.id || settings.theme.light === target.id;
+    let deleted = false;
     try {
-      // The theme on screen is going: settle on the default of its kind first, so the page never shows one that is gone.
-      const gone = userThemes.list.find((x) => x.id === target.id)?.def;
-      const shownNow = themeState.id === target.id || settings.theme.id === target.id || settings.theme.dark === target.id || settings.theme.light === target.id;
       await deleteUserTheme(target.id);
-      // Only once the file is gone: a failed delete leaves the settings and the page as they were.
-      if (gone && shownNow) await settleOnDefault(target.id, gone);
+      deleted = true;
+    } catch {
+      // A failed delete leaves the settings and the page as they were.
+      say(t('studio.deleteFailed'), 'error');
+    }
+    if (deleted) {
+      // Nothing after the delete may be reported as the delete failing: settleOnDefault tells of its own failure.
+      try {
+        if (gone && shownNow) await settleOnDefault(target.id, gone);
+      } catch {
+        notify(t('theme.saveFailed'), 'warning');
+      }
       if (imported?.id === target.id) imported = null;
       say(t('studio.deleted', { name: target.name }));
-    } catch {
-      say(t('studio.deleteFailed'), 'error');
     }
     await leaveQuestion();
   }
@@ -200,7 +213,7 @@
   onconfirm={() => {}}
 >
   <!-- Always in the page, so what is said (Saved, Imported, an error) is read whichever of the two views is showing. -->
-  <div class="status" role="status" aria-live="polite" class:error={status?.tone === 'error'}>{status?.text ?? ''}</div>
+  <div class="status" role="status" aria-live="polite" class:error={blocked || status?.tone === 'error'}>{blocked ? t('studio.unreadable') : (status?.text ?? '')}</div>
   {#if confirming}
     <div class="question">
       <div class="note">{confirming.kind === 'delete' ? t('studio.deleteBody') : t('studio.replaceBody', { name: confirming.name })}</div>
@@ -322,9 +335,9 @@
     </div>
 
     <div class="actions">
-      <button type="button" class="primary" onclick={() => void use()}>{t('studio.use')}</button>
-      <button type="button" onclick={() => void saveShown()}>{t('studio.save')}</button>
-      <button type="button" onclick={() => void exportShown()}>{t('studio.export')}</button>
+      <button type="button" class="primary" disabled={blocked} onclick={() => void use()}>{t('studio.use')}</button>
+      <button type="button" disabled={blocked} onclick={() => void saveShown()}>{t('studio.save')}</button>
+      <button type="button" disabled={blocked} onclick={() => void exportShown()}>{t('studio.export')}</button>
       <button type="button" onclick={() => void importFile()}>{t('studio.import')}</button>
       <span class="spacer"></span>
       <button type="button" onclick={onclose}>{t('studio.close')}</button>

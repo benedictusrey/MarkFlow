@@ -140,6 +140,21 @@ describe('user themes', () => {
     expect(new Set([first, second, third]).size).toBe(3);
     for (const id of [first, second, third]) expect(id.length).toBeLessThanOrEqual('user:'.length + 48);
   });
+  it('cuts a long name by code point: an emoji at the boundary is never split', async () => {
+    const long = `${'a'.repeat(44)}${'\u{1F600}'.repeat(4)}`;
+    const ids = [await importThemeText(themeFile({ ...mine, name: long }))];
+    for (const accent of ['#2a7fd0', '#3aa66b', '#d0a02a']) ids.push(await importThemeText(themeFile({ ...mine, name: long, colors: { ...mine.colors, '--accent': accent } })));
+    expect(new Set(ids).size).toBe(4);
+    for (const x of userThemes.list) expect(encodeURIComponent(x.def.name)).toBeTruthy();
+  });
+  it('gives a non-ASCII name that collides a unique id', async () => {
+    const jp = '\u65e5\u672c\u8a9e';
+    const a = await importThemeText(themeFile({ ...mine, name: jp }));
+    const b = await importThemeText(themeFile({ ...mine, name: jp, colors: { ...mine.colors, '--accent': '#2a7fd0' } }));
+    expect(a).toBe('user:theme-805f5ce7');
+    expect(b).not.toBe(a);
+    expect(userThemes.list.map((x) => x.id)).toContain(b);
+  });
   it('waits for the saved themes before it looks for a collision', async () => {
     files['user:rose'] = mine;
     userThemes.loaded = false;

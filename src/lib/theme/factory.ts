@@ -148,7 +148,7 @@ export function fixTheme(input: ThemeDef): Generated {
 function fadeSelection(theme: ThemeDef): boolean {
   const sel = parseColor(theme.colors['--selection']);
   if (!sel || sel.a <= 0 || !contrastChecks(theme).some((c) => !c.ok && c.bg.startsWith('selection'))) return false;
-  theme.colors['--selection'] = `rgb(${sel.r} ${sel.g} ${sel.b} / ${Math.max(sel.a - 0.04, 0).toFixed(2)})`;
+  theme.colors['--selection'] = `rgb(${sel.r} ${sel.g} ${sel.b} / ${Math.max(Math.min(sel.a, 0.3) - 0.04, 0).toFixed(2)})`;
   return true;
 }
 

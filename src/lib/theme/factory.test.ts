@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contrastChecks } from './contrast';
+import { BUILTIN_THEMES } from './builtin';
 import { fixTheme, generateTheme, generateWithReport, type ThemeSeed } from './factory';
 import { hexToOklch, oklchToHex } from './oklch';
 import { isThemeDef, themeProblems } from './schema';
@@ -11,10 +12,11 @@ function oklchHex(l: number, c: number, h: number) {
   return oklchToHex(l, c, h);
 }
 
-const failures = (seed: ThemeSeed) =>
-  contrastChecks(generateTheme(seed))
-    .filter((c) => !c.ok)
-    .map((c) => `${c.fg} on ${c.bg}: ${c.ratio.toFixed(2)} < ${c.min}`);
+/** Every pair that misses, and every pair the generator itself reports as not fixed (it must report none). */
+const failures = (seed: ThemeSeed) => {
+  const out = generateWithReport(seed);
+  return [...contrastChecks(out.theme).filter((c) => !c.ok).map((c) => `${c.fg} on ${c.bg}: ${c.ratio.toFixed(2)} < ${c.min}`), ...out.failed.map((f) => `reported ${f}`)];
+};
 
 describe('generateTheme: every accent hue passes every contrast pair the built-ins pass', () => {
   for (const kind of ['dark', 'light'] as const) {
@@ -62,16 +64,35 @@ describe('fixTheme: the final check', () => {
     expect(out.failed.length).toBeGreaterThan(0);
     expect(contrastChecks(out.theme).some((c) => !c.ok)).toBe(true);
   });
-  it('is honest for 200 random opaque-selection files and 200 random high contrast files: failed is empty exactly when every pair passes', { timeout: 180_000 }, () => {
+  it('built-in themes, high contrast ones included, come through unchanged with nothing failing', () => {
+    for (const b of BUILTIN_THEMES) {
+      const out = fixTheme(b.def);
+      expect(out.failed, b.id).toEqual([]);
+      expect(out.theme, b.id).toEqual(b.def);
+      expect(out.adjusted, b.id).toEqual([]);
+    }
+  });
+  it('a passing theme made opaque on the selection always ends with nothing failing (200 seeds)', { timeout: 120_000 }, () => {
     let seed = 99;
     const r = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
     const hex = () => `#${Math.floor(r() * 0x1000000).toString(16).padStart(6, '0')}`;
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 200; i++) {
       const g = generateTheme({ kind: r() < 0.5 ? 'dark' : 'light', accent: hex(), paper: r() < 0.5 ? hex() : undefined, name: `r${i}` });
-      const input = i < 200 ? { ...g, colors: { ...g.colors, '--selection': hex() } } : { ...g, kind: 'hc' as const };
-      const out = fixTheme(input);
-      const bad = contrastChecks(out.theme).filter((c) => !c.ok);
-      expect(out.failed.length === 0, JSON.stringify(input.colors['--bg-editor'])).toBe(bad.length === 0);
+      const out = fixTheme({ ...g, colors: { ...g.colors, '--selection': hex() } });
+      expect(out.failed, g.colors['--bg-editor']).toEqual([]);
+      expect(contrastChecks(out.theme).filter((c) => !c.ok)).toEqual([]);
+    }
+  });
+  // A weak check, only that the report is honest: dark and light themes relabelled as high contrast may be unfixable,
+  // and then `failed` says so; it is empty exactly when every pair passes.
+  it('weak check: for dark and light themes relabelled hc, failed is empty exactly when every pair passes (200 seeds)', { timeout: 180_000 }, () => {
+    let seed = 7;
+    const r = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    const hex = () => `#${Math.floor(r() * 0x1000000).toString(16).padStart(6, '0')}`;
+    for (let i = 0; i < 200; i++) {
+      const g = generateTheme({ kind: r() < 0.5 ? 'dark' : 'light', accent: hex(), paper: r() < 0.5 ? hex() : undefined, name: `r${i}` });
+      const out = fixTheme({ ...g, kind: 'hc' });
+      expect(out.failed.length === 0).toBe(contrastChecks(out.theme).every((c) => c.ok));
     }
   });
 });

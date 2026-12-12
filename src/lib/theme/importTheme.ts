@@ -47,7 +47,7 @@ export async function importThemeText(text: string): Promise<string> {
   // The number goes after a base cut short enough that the whole id still fits the 48 characters the id keeps.
   for (let n = 2; n < MAX_SUFFIX_TRIES && userThemes.list.some((x) => x.id === `user:${slugOf(name)}`); n++) {
     const tail = ` ${n}`;
-    name = `${def.name.slice(0, Math.min(MAX_NAME - tail.length, 48 - tail.length))}${tail}`;
+    name = `${[...def.name].slice(0, Math.min(MAX_NAME - tail.length, 48 - tail.length)).join('')}${tail}`;
   }
   // If the tries ran out the backend says `exists` rather than overwrite.
   return saveUserTheme({ ...def, name });
