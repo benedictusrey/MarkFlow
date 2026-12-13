@@ -363,7 +363,11 @@ pub fn typed(raw: &Value) -> Settings {
 /// The sections of the stored file that are not valid, by the name they have in `settings.json`. Those sections
 /// run on their defaults. `["json"]` when the file is not valid JSON at all.
 pub fn issues(dir: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(path_of(dir)) else { return Vec::new() };
+    let text = match read_stored(&path_of(dir)) {
+        Ok(Stored::Text(t)) => t,
+        Ok(Stored::NotUtf8) => return vec!["json".into()],
+        _ => return Vec::new(),
+    };
     let Ok(raw) = serde_json::from_str::<Value>(&text) else { return vec!["json".into()] };
     if !raw.is_object() {
         return vec!["json".into()];
@@ -405,17 +409,38 @@ fn write_atomic(dir: &Path, raw: &Value) -> Result<(), SettingsError> {
     Ok(())
 }
 
-/// Load the raw stored value: handles missing file, corrupt JSON (backed up) and migration.
+enum Stored {
+    Missing,
+    Text(String),
+    /// Bytes that are not UTF-8 (an ANSI save by another editor): treated like corrupt JSON (T3).
+    NotUtf8,
+}
+
+/// The stored file's text, a leading UTF-8 byte order mark dropped (F6: Notepad may add one).
+fn read_stored(path: &Path) -> std::io::Result<Stored> {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Stored::Missing),
+        Err(e) => return Err(e),
+    };
+    let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(&bytes);
+    Ok(match String::from_utf8(body.to_vec()) {
+        Ok(t) => Stored::Text(t),
+        Err(_) => Stored::NotUtf8,
+    })
+}
+
+/// Load the raw stored value: handles missing file, corrupt JSON or non-UTF-8 bytes (backed up) and migration.
 fn load_raw(dir: &Path) -> Result<Value, SettingsError> {
     let path = path_of(dir);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+    let text = match read_stored(&path)? {
+        Stored::Text(t) => t,
+        Stored::NotUtf8 => String::new(),
+        Stored::Missing => {
             let raw = defaults_value();
             write_atomic(dir, &raw)?;
             return Ok(raw);
         }
-        Err(e) => return Err(e.into()),
     };
     match serde_json::from_str::<Value>(&text) {
         Ok(mut raw) if raw.is_object() => {
@@ -532,6 +557,33 @@ mod tests {
         assert_eq!(load(d.path()).unwrap(), Settings::default());
         assert_eq!(std::fs::read_to_string(d.path().join("settings.bad.json")).unwrap(), "{ not json");
         assert_eq!(read(d.path())["version"], 1);
+    }
+
+    /// F6: Notepad and other editors may save with a UTF-8 byte order mark: the file is still valid settings.
+    #[test]
+    fn a_byte_order_mark_is_accepted_and_nothing_is_reset() {
+        let d = tempfile::tempdir().unwrap();
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(br#"{"version":1,"editor":{"fontSize":20}}"#);
+        std::fs::write(d.path().join("settings.json"), &bytes).unwrap();
+        assert_eq!(load(d.path()).unwrap().editor.font_size, 20.0);
+        assert!(!d.path().join("settings.bad.json").exists());
+        assert!(issues(d.path()).is_empty());
+        set(d.path(), json!({ "editor": { "lineNumbers": true } })).unwrap();
+        assert_eq!(read(d.path())["editor"]["fontSize"], 20);
+    }
+
+    /// T3: a file saved in an ANSI code page is not UTF-8: it is backed up like corrupt JSON (its bytes kept), not
+    /// an error on every load and every set.
+    #[test]
+    fn a_file_that_is_not_utf8_is_backed_up_not_an_error_forever() {
+        let d = tempfile::tempdir().unwrap();
+        let bytes = b"{\"version\":1,\"theme\":{\"id\":\"caf\xe9\"}}".to_vec();
+        std::fs::write(d.path().join("settings.json"), &bytes).unwrap();
+        assert_eq!(issues(d.path()), vec!["json".to_string()]);
+        assert_eq!(load(d.path()).unwrap(), Settings::default());
+        assert_eq!(std::fs::read(d.path().join("settings.bad.json")).unwrap(), bytes);
+        set(d.path(), json!({ "editor": { "lineNumbers": true } })).unwrap();
     }
 
     #[test]
