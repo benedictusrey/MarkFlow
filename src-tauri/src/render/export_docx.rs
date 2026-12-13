@@ -412,9 +412,21 @@ fn numbering_levels(mut a: AbstractNumbering, ordered: bool) -> AbstractNumberin
     a
 }
 
+/// `text` without the characters XML 1.0 cannot hold (C0 controls other than tab, LF and CR; U+FFFE, U+FFFF): Word
+/// refuses a file that has them (T23).
+fn xml_safe(text: &str) -> std::borrow::Cow<'_, str> {
+    let bad = |c: char| (c < ' ' && !matches!(c, '\t' | '\n' | '\r')) || matches!(c, '\u{FFFE}' | '\u{FFFF}');
+    if text.contains(bad) {
+        text.chars().filter(|&c| !bad(c)).collect::<String>().into()
+    } else {
+        text.into()
+    }
+}
+
 /// The Word file for `text` (Markdown). `dir` is the document's folder, for its images.
 pub fn build_docx(text: &str, dir: Option<&Path>) -> Result<Vec<u8>, String> {
-    let (front, body) = split_front_matter(text);
+    let text = xml_safe(text);
+    let (front, body) = split_front_matter(&text);
     let opts = RenderOpts { sourcepos: false, ..RenderOpts::default() };
     let options = comrak_options(&opts);
     let arena = Arena::new();
@@ -486,6 +498,19 @@ mod tests {
     }
 
     const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 4, 0, 0, 0, 2, 8, 6, 0, 0, 0];
+
+    /// T23: characters XML 1.0 cannot hold (U+000B, U+000C and the other C0 controls bar tab, LF, CR) would make
+    /// Word refuse the file; they are dropped, the text around them kept.
+    #[test]
+    fn control_characters_that_xml_cannot_hold_are_dropped() {
+        let md = "# T\u{c}itle\n\nform\u{b}feed \u{1}x\ttab\n\n```\ncode\u{c}\n```\n";
+        let docx = build_docx(md, None).unwrap();
+        let xml = part(&docx, "word/document.xml");
+        for bad in ['\u{1}', '\u{b}', '\u{c}'] {
+            assert!(!xml.contains(bad), "{bad:?} left in {xml}");
+        }
+        assert!(xml.contains("Title") && xml.contains("formfeed x") && xml.contains("code"), "{xml}");
+    }
 
     #[test]
     fn headings_tables_links_and_nested_lists() {
