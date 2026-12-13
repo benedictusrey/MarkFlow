@@ -158,10 +158,14 @@ pub fn refresh_with(sink: &mut dyn Sink, recent: &Recent, labels: &Labels) -> Re
 }
 
 /// Rewrite the Jump List from the stored recent list. Runs on a thread of its own (COM, file checks); later calls
-/// wait for an earlier one, so the last change always wins. Runs that keep their data elsewhere (tests, RAM
-/// measurement) leave the shell's Jump List alone.
+/// wait for an earlier one, so the last change always wins. Debug and test runs that keep their data elsewhere
+/// leave the shell's Jump List alone. The RAM measurement build (`isolated-data`) does all the work the shipped app
+/// does, shell links and all, and then discards the list instead of committing it (`dry`), so what is measured is
+/// the shipped start-up and the user's real Jump List is never touched.
 pub fn refresh(dir: std::path::PathBuf) {
-    if crate::test_base().is_some() {
+    let isolated = crate::test_base().is_some();
+    let dry = isolated && crate::full_start_when_isolated();
+    if isolated && !dry {
         return;
     }
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -170,12 +174,12 @@ pub fn refresh(dir: std::path::PathBuf) {
         let recent = crate::doc::recent::list(&dir);
         #[cfg(windows)]
         {
-            if let Err(e) = win::with_sink(|sink| refresh_with(sink, &recent, &Labels::from_catalogue()).map(|_| ())) {
+            if let Err(e) = win::with_sink(dry, |sink| refresh_with(sink, &recent, &Labels::from_catalogue()).map(|_| ())) {
                 eprintln!("markflow: could not update the Jump List: {e}");
             }
         }
         #[cfg(not(windows))]
-        let _ = recent;
+        let _ = (recent, dry);
     });
 }
 
@@ -217,6 +221,8 @@ mod win {
     struct ComSink {
         list: ICustomDestinationList,
         exe: HSTRING,
+        /// Build everything, then abort instead of committing (the RAM measurement build).
+        dry: bool,
     }
 
     fn err(e: windows::core::Error) -> String {
@@ -224,7 +230,7 @@ mod win {
     }
 
     /// Run `f` with a sink on this thread, inside its own COM apartment.
-    pub fn with_sink(f: impl FnOnce(&mut dyn Sink) -> Result<(), String>) -> Result<(), String> {
+    pub fn with_sink(dry: bool, f: impl FnOnce(&mut dyn Sink) -> Result<(), String>) -> Result<(), String> {
         // SAFETY: this thread was started for this call; the apartment is closed below after every COM object is dropped.
         let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         if init.is_err() {
@@ -234,7 +240,7 @@ mod win {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             // SAFETY: plain COM object creation on an initialised apartment.
             let list: ICustomDestinationList = unsafe { CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER) }.map_err(err)?;
-            let mut sink = ComSink { list, exe: HSTRING::from(exe.as_os_str()) };
+            let mut sink = ComSink { list, exe: HSTRING::from(exe.as_os_str()), dry };
             f(&mut sink)
         })();
         // SAFETY: balances the successful CoInitializeEx above.
@@ -299,7 +305,11 @@ mod win {
                         self.list.AppendCategory(&HSTRING::from(c.name.as_str()), &self.collection(&c.links)?)?;
                     }
                     self.list.AddUserTasks(&self.collection(&list.tasks)?)?;
-                    self.list.CommitList()
+                    if self.dry {
+                        self.list.AbortList()
+                    } else {
+                        self.list.CommitList()
+                    }
                 }
             })();
             if r.is_err() {

@@ -34,11 +34,11 @@ pub fn run() {
             }
             let _ = app.emit("app://open-paths", paths);
         }));
-    // Remembers the window's size and place in the real config folder; runs that isolate their data skip it.
-    let builder = if window_state_enabled(test_base().is_some()) {
-        builder.plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[render::export_pdf::PDF_WINDOW]).build())
-    } else {
-        builder
+    // Remembers the window's size and place in the real config folder. Debug and test runs that isolate their data
+    // skip it; the RAM measurement build keeps it, in its own data folder, so it measures the shipped start-up.
+    let builder = match window_state_file(test_base(), full_start_when_isolated()) {
+        Some(file) => builder.plugin(tauri_plugin_window_state::Builder::default().with_filename(file).with_denylist(&[render::export_pdf::PDF_WINDOW]).build()),
+        None => builder,
     };
     // The updater exists only in a build configured with the user's public key and endpoint (R136, README).
     let context = tauri::generate_context!();
@@ -248,8 +248,22 @@ pub(crate) fn test_base() -> Option<std::path::PathBuf> {
 }
 
 /// Window state is remembered unless the run keeps its data somewhere else (tests).
-fn window_state_enabled(isolated: bool) -> bool {
-    !isolated
+/// The file the window-state plugin keeps, relative to the config folder or (an isolated run that takes the full
+/// start-up) absolute inside its data folder; `None` when the plugin is left out.
+fn window_state_file(isolated: Option<std::path::PathBuf>, full_start: bool) -> Option<String> {
+    const FILE: &str = ".window-state.json";
+    match isolated {
+        None => Some(FILE.into()),
+        Some(base) if full_start => Some(base.join(FILE).to_string_lossy().into_owned()),
+        Some(_) => None,
+    }
+}
+
+/// Whether a run that keeps its data in `MARKFLOW_DATA_DIR` still does all of the shipped start-up work (Jump List,
+/// window state) against that folder: the release build made for `npm run ram` (`isolated-data`), so the RAM budgets
+/// are measured on the start-up users get (R139). Debug and e2e runs skip that work.
+pub(crate) fn full_start_when_isolated() -> bool {
+    cfg!(all(feature = "isolated-data", not(debug_assertions)))
 }
 
 #[cfg_attr(not(any(debug_assertions, feature = "isolated-data")), allow(dead_code))]
@@ -336,9 +350,18 @@ mod tests {
     }
 
     #[test]
-    fn window_state_is_skipped_for_isolated_runs() {
-        assert!(super::window_state_enabled(false));
-        assert!(!super::window_state_enabled(true));
+    fn window_state_is_skipped_for_isolated_runs_unless_they_take_the_full_start() {
+        let base = std::path::PathBuf::from("C:\\scratch\\MarkFlow");
+        assert_eq!(super::window_state_file(None, false).as_deref(), Some(".window-state.json"));
+        assert_eq!(super::window_state_file(Some(base.clone()), false), None);
+        // The RAM build keeps the plugin, writing into its own data folder (absolute: joined onto the config folder
+        // it replaces it, so the user's real window state is never touched).
+        let file = super::window_state_file(Some(base.clone()), true).unwrap();
+        assert!(std::path::Path::new(&file).is_absolute() && file.starts_with("C:\\scratch\\MarkFlow"));
+        assert_eq!(std::path::Path::new("C:\\Users\\x\\AppData").join(&file), base.join(".window-state.json"));
+        // Debug and test builds never take the full start-up when isolated.
+        assert_eq!(super::full_start_when_isolated(), cfg!(all(feature = "isolated-data", not(debug_assertions))));
+        assert!(!super::full_start_when_isolated() || !cfg!(debug_assertions));
     }
 
     #[test]
