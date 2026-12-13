@@ -2,15 +2,17 @@
   import { getVersion } from '@tauri-apps/api/app';
   import { writeText } from '@tauri-apps/plugin-clipboard-manager';
   import { onMount } from 'svelte';
-  import appIcon from '../../../../assets/app-icon.png';
+  // 128 px: the 72 px mark stays sharp up to 175 % display scaling (app-icon.png is the 32 px title-bar size).
+  import appIcon from '../../../../../src-tauri/icons/128x128.png';
   import { t } from '../../../i18n/t';
-  import { aboutInfo } from '../../../ipc/api';
+  import { aboutInfo, openExternal } from '../../../ipc/api';
   import { settings } from '../../../state/settings.svelte';
   import Action from '../parts/Action.svelte';
   import Licences from '../parts/Licences.svelte';
   import { buildHash, diagnosticsText } from '../diagnostics';
 
   const CHANNEL = 'stable';
+  const AUTHOR_URL = 'https://github.com/benedictusrey';
   let version = $state('');
   let webview = $state('');
   let os = $state('');
@@ -53,6 +55,11 @@
   </header>
 
   <dl class="facts">
+    <dt>{t('about.author')}</dt>
+    <dd data-about="author">
+      <a href={AUTHOR_URL} onclick={(e) => { e.preventDefault(); void openExternal(AUTHOR_URL); }}>Benedictus RH</a>
+      <span class="muted">({AUTHOR_URL})</span>
+    </dd>
     <dt>{t('about.version')}</dt><dd data-about="version">{version}</dd>
     <dt>{t('about.build')}</dt><dd data-about="build">{buildHash()}</dd>
     <dt>{t('about.channel')}</dt><dd>{t('about.channelStable')}</dd>
@@ -106,6 +113,9 @@
   dd {
     margin: 0;
     overflow-wrap: anywhere;
+  }
+  dd a {
+    color: var(--accent);
   }
   .actions {
     display: grid;

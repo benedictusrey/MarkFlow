@@ -725,6 +725,7 @@
   "prefs.issueSections": "The {sections} settings in settings.json aren't valid, so MarkFlow is using the defaults for those sections. Fix them and save the file again.",
   "prefs.issueJson": "settings.json isn't valid JSON, so MarkFlow is using the defaults. The file is kept as settings.bad.json. Fix it there and copy it back.",
   "about.tagline": "A Markdown writer and reader.",
+  "about.author": "Made by",
   "about.version": "Version",
   "about.build": "Build",
   "about.channel": "Channel",

@@ -509,6 +509,17 @@ describe('About page', () => {
     expect(screen.getByText('Windows 11 23H2 (build 22631.3593)')).toBeTruthy();
   });
 
+  it('credits Benedictus RH and opens the GitHub profile in the browser', async () => {
+    const calls = backend();
+    render(AboutPage);
+    await settle();
+    const link = screen.getByRole('link', { name: 'Benedictus RH' });
+    expect(link.getAttribute('href')).toBe('https://github.com/benedictusrey');
+    expect(screen.getByText('Made by')).toBeTruthy();
+    await fireEvent.click(link);
+    expect(calls.of('open_external')).toEqual([{ url: 'https://github.com/benedictusrey' }]);
+  });
+
   it('Copy diagnostics puts the versions and a settings summary on the clipboard, without paths', async () => {
     const calls = backend();
     documents.setText(documents.active.id, 'secret words');
@@ -537,6 +548,6 @@ describe('About page', () => {
     // A checkout that has been built lists packages; one that has not says the list is made at build.
     await screen.findByText(/packages, under \d+ licence texts|made when MarkFlow is built/);
     expect(document.querySelector('details[open]')).toBeNull();
-    expect(document.querySelector('a[href]')).toBeNull();
+    expect(document.querySelector('section.licences a[href]')).toBeNull();
   });
 });
