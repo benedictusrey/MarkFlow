@@ -69,7 +69,7 @@ cargo clean --manifest-path src-tauri/Cargo.toml --profile dev
 Delete the release build as well. **Copy the installer out first**, because this deletes it:
 
 ```powershell
-Copy-Item src-tauri\target\release\bundle\nsis\*.exe $HOME\Desktop\
+Copy-Item src-tauri\target\release\bundle\nsis\*.exe releases\
 cargo clean --manifest-path src-tauri/Cargo.toml --release
 ```
 
@@ -88,9 +88,10 @@ icons, the pinned dependency versions and the e2e driver, and none of them is bu
    `cargo clean --profile dev` (the command above).
 2. **During the work:** check the size every day or two on a busy Rust week. Clean whenever it gets large.
    A clean costs only one slow build.
-3. **After the release:** copy the installer out of `target\release\bundle\nsis\`, then clean both profiles.
-4. **Record the version:** add a section to this file, or a new `MarkFlow_debug-v<version>.md`, with the sizes
-   measured before cleaning.
+3. **After the release:** copy the installer out of `target\release\bundle\nsis\` into `releases\`
+   (git-ignored), then clean both profiles with `cargo clean`.
+4. **Record the version:** add `docs/releases/v<version>/MarkFlow_debug-v<version>.md` with the sizes
+   measured before cleaning, next to that version's checkpoint and rulings.
 
 ## v1.0.0 cleanup log
 
@@ -100,3 +101,6 @@ icons, the pinned dependency versions and the e2e driver, and none of them is bu
   happens, close the app and wait a moment, then run it again.
   `src-tauri\target\release\` (8.7 GB, holding `MarkFlow_1.0.0_x64-setup.exe`) was kept.
   After the clean, `src-tauri\target\` is 8.7 GB, down from 115 GB.
+- 2026-12-13, folder tidy-up: copied `MarkFlow_1.0.0_x64-setup.exe` into `releases\`, then deleted all of
+  `src-tauri\target\` with `cargo clean` (8.6 GiB, including the obsolete 0.1.0 installer). Also deleted `dist\`
+  (front-end build output, 9.3 MB) and the local build workspace (13 MB). Project size went from 115 GB to under 1 GB.

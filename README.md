@@ -2,7 +2,8 @@
 
 A fast, quiet Markdown editor for Windows, built with Tauri 2 and Svelte 5. What it is for and how it should feel is in
 [PRODUCT.md](PRODUCT.md); the visual system is in [DESIGN.md](DESIGN.md); the architecture and its rulings are in
-[MarkFlow_architecture.md](MarkFlow_architecture.md).
+[docs/MarkFlow_architecture.md](docs/MarkFlow_architecture.md). Each release's records (checkpoint, rulings, build
+storage, task reports and reviews) are under [docs/releases/](docs/releases/).
 
 ## Build prerequisites
 

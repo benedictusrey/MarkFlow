@@ -7,3 +7,5 @@ src-tauri/gen/
 src/generated/
 # Updater public key and endpoint for a signed release build (README, "Updates"): kept next to the build only.
 src-tauri/tauri.updater.conf.json
+# Built installers (each version's MarkFlow_<version>_x64-setup.exe), copied out of src-tauri/target before a clean.
+/releases/
