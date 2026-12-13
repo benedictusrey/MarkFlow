@@ -22,19 +22,90 @@ pub fn sniff(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Save `bytes` into `<doc folder>/assets/<doc-stem>-<yyyyMMdd-HHmmss>[-n].<ext>` and return the path
-/// relative to the document, with forward slashes.
-pub fn save_at(doc_path: &Path, bytes: &[u8], now: NaiveDateTime) -> Result<String, DocError> {
+/// The name pattern A10 gives images (the `files.imageName` setting's default).
+pub const DEFAULT_IMAGE_NAME: &str = "<doc-name>-<yyyyMMdd-HHmmss>.png";
+const MAX_NAME: usize = 120;
+
+/// A `<…>` date and time token as a chrono format: yyyy yy MM dd HH mm ss; anything else is kept as it is.
+fn date_format(token: &str) -> String {
+    let mut out = String::new();
+    let mut rest = token;
+    'scan: while let Some(c) = rest.chars().next() {
+        for (from, to) in [("yyyy", "%Y"), ("yy", "%y"), ("MM", "%m"), ("dd", "%d"), ("HH", "%H"), ("mm", "%M"), ("ss", "%S")] {
+            if let Some(r) = rest.strip_prefix(from) {
+                out.push_str(to);
+                rest = r;
+                continue 'scan;
+            }
+        }
+        if c == '%' {
+            out.push_str("%%");
+        } else {
+            out.push(c);
+        }
+        rest = &rest[c.len_utf8()..];
+    }
+    out
+}
+
+/// The stem `pattern` makes for a document named `stem` at `now`, made safe as a file name; empty when nothing is left.
+fn expand(pattern: &str, stem: &str, now: NaiveDateTime) -> String {
+    let lower = pattern.to_ascii_lowercase();
+    let pattern = [".png", ".jpg", ".jpeg", ".gif", ".webp"].iter().find(|e| lower.ends_with(*e)).map_or(pattern, |e| &pattern[..pattern.len() - e.len()]);
+    let mut raw = String::new();
+    let mut rest = pattern;
+    while let Some(open) = rest.find('<') {
+        raw.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('>') else {
+            raw.push_str(&rest[open..]);
+            rest = "";
+            break;
+        };
+        let token = &after[..close];
+        if token == "doc-name" {
+            raw.push_str(stem);
+        } else {
+            raw.push_str(&now.format(&date_format(token)).to_string());
+        }
+        rest = &after[close + 1..];
+    }
+    raw.push_str(rest);
+    let safe: String = raw.chars().map(|c| if c.is_control() || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '-' } else { c }).collect();
+    let mut safe: String = safe.trim().trim_end_matches(['.', ' ']).chars().take(MAX_NAME).collect();
+    safe = safe.trim_end_matches(['.', ' ']).to_string();
+    let upper = safe.to_ascii_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&upper.as_str()) || ((upper.starts_with("COM") || upper.starts_with("LPT")) && upper.len() == 4 && upper.as_bytes()[3].is_ascii_digit());
+    if reserved {
+        safe.insert(0, '_');
+    }
+    safe
+}
+
+/// The file name (with the image's own extension) `pattern` gives a picture pasted into the document named `stem`.
+/// A pattern that leaves nothing usable falls back to the A10 default.
+pub fn image_name(pattern: &str, stem: &str, ext: &str, now: NaiveDateTime) -> String {
+    let mut name = expand(pattern, stem, now);
+    if name.is_empty() {
+        name = expand(DEFAULT_IMAGE_NAME, stem, now);
+    }
+    format!("{name}.{ext}")
+}
+
+/// Save `bytes` into `<doc folder>/assets/<name from pattern>[-n].<ext>` and return the path relative to the
+/// document, with forward slashes. Never overwrites a file.
+pub fn save_at(doc_path: &Path, bytes: &[u8], now: NaiveDateTime, pattern: &str) -> Result<String, DocError> {
     let ext = sniff(bytes).ok_or(DocError::UnsupportedImage)?;
     let dir = doc_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let assets = dir.join("assets");
     std::fs::create_dir_all(&assets).map_err(map_io)?;
     let stem = doc_path.file_stem().map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| "image".into());
-    let stamp = now.format("%Y%m%d-%H%M%S");
-    let mut name = format!("{stem}-{stamp}.{ext}");
+    let first = image_name(pattern, &stem, ext, now);
+    let base = first.strip_suffix(&format!(".{ext}")).unwrap_or(&first).to_string();
+    let mut name = first;
     let mut n = 2;
     while assets.join(&name).exists() {
-        name = format!("{stem}-{stamp}-{n}.{ext}");
+        name = format!("{base}-{n}.{ext}");
         n += 1;
     }
     atomic_write(&assets.join(&name), bytes)?;
@@ -96,7 +167,7 @@ pub fn note_doc(app: &tauri::AppHandle, path: &Path) {
     }
 }
 
-pub fn save_checked(known: &KnownPaths, doc_path: &Path, bytes: &[u8], now: NaiveDateTime) -> Result<String, DocError> {
+pub fn save_checked(known: &KnownPaths, doc_path: &Path, bytes: &[u8], now: NaiveDateTime, pattern: &str) -> Result<String, DocError> {
     // Only a document opened or saved through the granted `doc_open`/`doc_save` is known (R131).
     if !known.has_doc(doc_path) {
         return Err(DocError::PathNotGranted);
@@ -104,10 +175,10 @@ pub fn save_checked(known: &KnownPaths, doc_path: &Path, bytes: &[u8], now: Naiv
     if bytes.len() as u64 > MAX_IMAGE_BYTES {
         return Err(DocError::ImageTooLarge);
     }
-    save_at(doc_path, bytes, now)
+    save_at(doc_path, bytes, now, pattern)
 }
 
-pub fn import_checked(known: &KnownPaths, doc_path: &Path, source: &Path, now: NaiveDateTime) -> Result<String, DocError> {
+pub fn import_checked(known: &KnownPaths, doc_path: &Path, source: &Path, now: NaiveDateTime, pattern: &str) -> Result<String, DocError> {
     if !known.has_doc(doc_path) {
         return Err(DocError::PathNotGranted);
     }
@@ -125,7 +196,7 @@ pub fn import_checked(known: &KnownPaths, doc_path: &Path, source: &Path, now: N
     if bytes.len() as u64 > MAX_IMAGE_BYTES {
         return Err(DocError::ImageTooLarge);
     }
-    save_checked(known, doc_path, &bytes, now)
+    save_checked(known, doc_path, &bytes, now, pattern)
 }
 
 fn percent_decode(s: &str) -> String {
@@ -149,7 +220,12 @@ fn percent_decode(s: &str) -> String {
 /// The image bytes arrive as the raw request body and the document path in the `x-doc-path` header
 /// (percent-encoded), so a large image is not turned into a JSON array.
 #[tauri::command]
-pub async fn image_save(request: tauri::ipc::Request<'_>, known: tauri::State<'_, KnownPaths>, grants: tauri::State<'_, Grants>) -> Result<String, DocError> {
+pub async fn image_save(
+    request: tauri::ipc::Request<'_>,
+    known: tauri::State<'_, KnownPaths>,
+    grants: tauri::State<'_, Grants>,
+    settings: tauri::State<'_, crate::settings::SettingsState>,
+) -> Result<String, DocError> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(DocError::UnsupportedImage);
     };
@@ -166,17 +242,31 @@ pub async fn image_save(request: tauri::ipc::Request<'_>, known: tauri::State<'_
     }
     let bytes = bytes.clone();
     let known = known.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || save_checked(&known, &doc, &bytes, Local::now().naive_local()))
+    let pattern = name_pattern(&settings);
+    tauri::async_runtime::spawn_blocking(move || save_checked(&known, &doc, &bytes, Local::now().naive_local(), &pattern))
         .await
         .map_err(|e| DocError::Io(e.to_string()))?
 }
 
+/// The `files.imageName` setting (the A10 default when the settings cannot be read).
+fn name_pattern(settings: &crate::settings::SettingsState) -> String {
+    let _g = settings.lock.lock().unwrap_or_else(|e| e.into_inner());
+    crate::settings::load(&settings.dir).map(|s| s.files.image_name).unwrap_or_else(|_| DEFAULT_IMAGE_NAME.to_string())
+}
+
 /// Copy an image file the user dropped onto the window into the document's `assets/` folder.
 #[tauri::command]
-pub async fn image_import(doc_path: PathBuf, source: PathBuf, known: tauri::State<'_, KnownPaths>, grants: tauri::State<'_, Grants>) -> Result<String, DocError> {
+pub async fn image_import(
+    doc_path: PathBuf,
+    source: PathBuf,
+    known: tauri::State<'_, KnownPaths>,
+    grants: tauri::State<'_, Grants>,
+    settings: tauri::State<'_, crate::settings::SettingsState>,
+) -> Result<String, DocError> {
     grants.check(&doc_path)?;
     let known = known.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || import_checked(&known, &doc_path, &source, Local::now().naive_local()))
+    let pattern = name_pattern(&settings);
+    tauri::async_runtime::spawn_blocking(move || import_checked(&known, &doc_path, &source, Local::now().naive_local(), &pattern))
         .await
         .map_err(|e| DocError::Io(e.to_string()))?
 }
@@ -327,8 +417,15 @@ pub fn png_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
 /// Save the picture on the clipboard into the document's `assets/` folder. Resolves to the path relative to the
 /// document, or `null` when the clipboard holds no picture.
 #[tauri::command]
-pub async fn clipboard_image_save(app: tauri::AppHandle, doc_path: PathBuf, known: tauri::State<'_, KnownPaths>, grants: tauri::State<'_, Grants>) -> Result<Option<String>, DocError> {
+pub async fn clipboard_image_save(
+    app: tauri::AppHandle,
+    doc_path: PathBuf,
+    known: tauri::State<'_, KnownPaths>,
+    grants: tauri::State<'_, Grants>,
+    settings: tauri::State<'_, crate::settings::SettingsState>,
+) -> Result<Option<String>, DocError> {
     grants.check(&doc_path)?;
+    let pattern = name_pattern(&settings);
     use tauri_plugin_clipboard_manager::ClipboardExt;
     let known = known.inner().clone();
     let Ok(image) = app.clipboard().read_image() else {
@@ -337,7 +434,7 @@ pub async fn clipboard_image_save(app: tauri::AppHandle, doc_path: PathBuf, know
     let (width, height, rgba) = (image.width(), image.height(), image.rgba().to_vec());
     tauri::async_runtime::spawn_blocking(move || {
         let png = png_from_rgba(width, height, &rgba).ok_or(DocError::UnsupportedImage)?;
-        save_checked(&known, &doc_path, &png, Local::now().naive_local()).map(Some)
+        save_checked(&known, &doc_path, &png, Local::now().naive_local(), &pattern).map(Some)
     })
     .await
     .map_err(|e| DocError::Io(e.to_string()))?
@@ -369,18 +466,43 @@ mod tests {
     fn saves_into_assets_with_a_relative_path() {
         let dir = tempfile::tempdir().unwrap();
         let doc = dir.path().join("notes.md");
-        let rel = save_at(&doc, &PNG, at()).unwrap();
+        let rel = save_at(&doc, &PNG, at(), DEFAULT_IMAGE_NAME).unwrap();
         assert_eq!(rel, "assets/notes-20261211-153000.png");
         assert_eq!(std::fs::read(dir.path().join(&rel)).unwrap(), PNG);
+    }
+
+    /// F9 (A10): the name pattern is a setting. `<doc-name>` is the document's name; any other `<…>` is a date and
+    /// time (yyyy yy MM dd HH mm ss); the extension is always the image's own; what cannot be in a file name is a dash.
+    #[test]
+    fn the_name_follows_the_pattern() {
+        let name = |p: &str, ext: &str| image_name(p, "notes", ext, at());
+        assert_eq!(name(DEFAULT_IMAGE_NAME, "png"), "notes-20261211-153000.png");
+        assert_eq!(name(DEFAULT_IMAGE_NAME, "jpg"), "notes-20261211-153000.jpg");
+        assert_eq!(name("shot-<HHmmss>.jpg", "png"), "shot-153000.png");
+        assert_eq!(name("<yy><MM><dd> <doc-name>", "gif"), "261211 notes.gif");
+        assert_eq!(name("<yyyy>/<MM>\\<doc-name>:x?", "png"), "2026-12-notes-x-.png");
+        assert_eq!(name("<unknown>", "png"), "unknown.png");
+        for fallback in ["", "   ", "..", ".png", "<>"] {
+            assert_eq!(name(fallback, "png"), "notes-20261211-153000.png", "{fallback:?}");
+        }
+        assert!(name(&"a".repeat(500), "png").len() <= 124);
+    }
+
+    #[test]
+    fn saving_uses_the_pattern_and_still_never_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("notes.md");
+        assert_eq!(save_at(&doc, &PNG, at(), "img-<doc-name>").unwrap(), "assets/img-notes.png");
+        assert_eq!(save_at(&doc, &PNG, at(), "img-<doc-name>").unwrap(), "assets/img-notes-2.png");
     }
 
     #[test]
     fn never_overwrites_an_existing_file() {
         let dir = tempfile::tempdir().unwrap();
         let doc = dir.path().join("notes.md");
-        let first = save_at(&doc, &PNG, at()).unwrap();
-        let second = save_at(&doc, &PNG, at()).unwrap();
-        let third = save_at(&doc, &PNG, at()).unwrap();
+        let first = save_at(&doc, &PNG, at(), DEFAULT_IMAGE_NAME).unwrap();
+        let second = save_at(&doc, &PNG, at(), DEFAULT_IMAGE_NAME).unwrap();
+        let third = save_at(&doc, &PNG, at(), DEFAULT_IMAGE_NAME).unwrap();
         assert_eq!(first, "assets/notes-20261211-153000.png");
         assert_eq!(second, "assets/notes-20261211-153000-2.png");
         assert_eq!(third, "assets/notes-20261211-153000-3.png");
@@ -390,7 +512,7 @@ mod tests {
     fn refuses_bytes_that_are_not_an_image_and_writes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let doc = dir.path().join("notes.md");
-        assert_eq!(save_at(&doc, b"MZ not an image", at()), Err(DocError::UnsupportedImage));
+        assert_eq!(save_at(&doc, b"MZ not an image", at(), DEFAULT_IMAGE_NAME), Err(DocError::UnsupportedImage));
         assert!(!dir.path().join("assets").exists());
     }
 
@@ -407,7 +529,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let k = KnownPaths::default();
         let doc = dir.path().join("notes.md");
-        assert_eq!(save_checked(&k, &doc, &PNG, at()), Err(DocError::PathNotGranted));
+        assert_eq!(save_checked(&k, &doc, &PNG, at(), DEFAULT_IMAGE_NAME), Err(DocError::PathNotGranted));
         assert!(!dir.path().join("assets").exists());
     }
 
@@ -420,10 +542,10 @@ mod tests {
         let other = dir.path().join("other.png");
         std::fs::write(&other, PNG).unwrap();
         let k = known_with(&doc, &[src.clone()]);
-        assert_eq!(import_checked(&k, &doc, &other, at()), Err(DocError::PermissionDenied));
-        let rel = import_checked(&k, &doc, &src, at()).unwrap();
+        assert_eq!(import_checked(&k, &doc, &other, at(), DEFAULT_IMAGE_NAME), Err(DocError::PermissionDenied));
+        let rel = import_checked(&k, &doc, &src, at(), DEFAULT_IMAGE_NAME).unwrap();
         assert!(rel.starts_with("assets/notes-") && rel.ends_with(".png"));
-        assert_eq!(import_checked(&k, &doc, &src, at()), Err(DocError::PermissionDenied));
+        assert_eq!(import_checked(&k, &doc, &src, at(), DEFAULT_IMAGE_NAME), Err(DocError::PermissionDenied));
     }
 
     #[test]
@@ -433,10 +555,10 @@ mod tests {
         let txt = dir.path().join("a.txt");
         std::fs::write(&txt, "hello").unwrap();
         let k = known_with(&doc, &[txt.clone()]);
-        assert_eq!(import_checked(&k, &doc, &txt, at()), Err(DocError::UnsupportedImage));
+        assert_eq!(import_checked(&k, &doc, &txt, at(), DEFAULT_IMAGE_NAME), Err(DocError::UnsupportedImage));
         let k2 = KnownPaths::default();
         k2.note_drop(&[txt.clone()]);
-        assert_eq!(import_checked(&k2, &doc, &txt, at()), Err(DocError::PathNotGranted));
+        assert_eq!(import_checked(&k2, &doc, &txt, at(), DEFAULT_IMAGE_NAME), Err(DocError::PathNotGranted));
     }
 
     #[test]
@@ -447,9 +569,9 @@ mod tests {
         let f = std::fs::File::create(&big).unwrap();
         f.set_len(MAX_IMAGE_BYTES + 1).unwrap();
         let k = known_with(&doc, &[big.clone()]);
-        assert_eq!(import_checked(&k, &doc, &big, at()), Err(DocError::ImageTooLarge));
+        assert_eq!(import_checked(&k, &doc, &big, at(), DEFAULT_IMAGE_NAME), Err(DocError::ImageTooLarge));
         let bytes = vec![0u8; MAX_IMAGE_BYTES as usize + 1];
-        assert_eq!(save_checked(&k, &doc, &bytes, at()), Err(DocError::ImageTooLarge));
+        assert_eq!(save_checked(&k, &doc, &bytes, at(), DEFAULT_IMAGE_NAME), Err(DocError::ImageTooLarge));
     }
 
     #[test]

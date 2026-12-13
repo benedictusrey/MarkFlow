@@ -116,6 +116,21 @@ describe('Preferences page', () => {
     expect(document.body.textContent).not.toMatch(/autosave/i);
   });
 
+  it('F9: Files and saving sets the image file name pattern, and an empty box puts the default back', async () => {
+    const calls = mockBackend();
+    backstage.section = 'files';
+    render(PreferencesPage);
+    await settle();
+    const box = screen.getByRole('textbox', { name: 'Image file names' }) as HTMLInputElement;
+    expect(box.value).toBe('<doc-name>-<yyyyMMdd-HHmmss>.png');
+    await fireEvent.change(box, { target: { value: 'shot-<HHmmss>' } });
+    await settle();
+    expect(calls.of('settings_set').at(-1)).toEqual({ patch: { files: { imageName: 'shot-<HHmmss>' } } });
+    await fireEvent.change(box, { target: { value: '   ' } });
+    await settle();
+    expect(calls.of('settings_set').at(-1)).toEqual({ patch: { files: { imageName: null } } });
+  });
+
   it('edits the Quick Access Toolbar: add from the list, reorder, remove', async () => {
     const calls = mockBackend();
     cmd('t.alpha', 'Alpha action');

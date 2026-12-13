@@ -131,6 +131,8 @@ impl Default for SidebarSettings {
 #[serde(rename_all = "camelCase", default)]
 pub struct FileSettings {
     pub autosave: Autosave,
+    /// How pasted and dropped images are named in `assets/` (A10): `<doc-name>` and date/time tokens.
+    pub image_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -275,7 +277,7 @@ impl Default for UiSettings {
 }
 impl Default for FileSettings {
     fn default() -> Self {
-        Self { autosave: Autosave::Off }
+        Self { autosave: Autosave::Off, image_name: crate::doc::image::DEFAULT_IMAGE_NAME.into() }
     }
 }
 impl Default for PreviewSettings {
@@ -542,6 +544,14 @@ mod tests {
     }
     fn read(dir: &Path) -> Value {
         serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_image_name_pattern_defaults_to_the_a10_pattern_and_is_kept() {
+        assert_eq!(Settings::default().files.image_name, "<doc-name>-<yyyyMMdd-HHmmss>.png");
+        let d = tempfile::tempdir().unwrap();
+        set(d.path(), json!({ "files": { "imageName": "shot-<HHmmss>" } })).unwrap();
+        assert_eq!(load(d.path()).unwrap().files.image_name, "shot-<HHmmss>");
     }
 
     #[test]

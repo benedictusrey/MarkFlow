@@ -44,7 +44,12 @@ export interface Settings {
   ai: { quickProfile: string | null; qualityProfile: string | null; profiles: Profile[]; /** Origins (`https://host`) the user agreed to send text to, after seeing exactly what goes. */ acknowledged: string[] };
   /** Update checks (R136): off until the user turns them on. */
   updates: { /** Look for a new version each time MarkFlow starts. */ checkOnStart: boolean };
+  /** How pasted and dropped images are named in `assets/` (A10): `<doc-name>` and date/time tokens such as `<yyyyMMdd-HHmmss>`. */
+  files: { imageName: string };
 }
+
+/** The A10 image name pattern (the Rust `DEFAULT_IMAGE_NAME`). */
+export const DEFAULT_IMAGE_NAME = '<doc-name>-<yyyyMMdd-HHmmss>.png';
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
 
@@ -60,6 +65,7 @@ export function defaultSettings(): Settings {
     keys: { overrides: {} },
     ai: { quickProfile: null, qualityProfile: null, profiles: [], acknowledged: [] },
     updates: { checkOnStart: false },
+    files: { imageName: DEFAULT_IMAGE_NAME },
   };
 }
 
