@@ -343,6 +343,16 @@ mod tests {
         assert_eq!(main["browserAcceleratorKeys"], serde_json::json!(false), "F5, Ctrl+R, Ctrl+P and Ctrl+F must not reach the browser");
     }
 
+    /// F7: the release is 1.0.0 everywhere About, the installer name and the updater read it.
+    #[test]
+    fn the_version_is_one_point_oh_everywhere() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let pkg: serde_json::Value = serde_json::from_str(include_str!("../../package.json")).unwrap();
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.0");
+        assert_eq!(conf["version"], "1.0.0");
+        assert_eq!(pkg["version"], "1.0.0");
+    }
+
     /// F1 / T24b M2: a Jump List task is handed out once; a page reload must not run it again.
     #[test]
     fn the_startup_task_is_taken_once() {
