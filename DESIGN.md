@@ -151,9 +151,12 @@ wry's own defaults (`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtect
 | the same without `--disable-component-update` | 124.2 MB (5) vs 124.4 MB for the defaults in that batch | no saving |
 | `--disable-gpu` | 114.1 MB (3) | no: software compositing for the whole UI trades GPU memory for CPU per frame, a risk to the A15 typing and switch budgets |
 
-No argument is added: `additionalBrowserArgs` stays unset, so wry's defaults apply. If one is added later it must
-repeat wry's defaults (setting it replaces them), and the hidden PDF export window repeats it
-(`webview_mem::main_browser_args`); a Rust test checks both and refuses security-weakening flags.
+*Superseded by task 24c (below):* at this point (24b) no argument was added and `additionalBrowserArgs` stayed
+unset. Task 24c sets it on the main window to wry's defaults plus `--js-flags=--max-semi-space-size=1`. The rule from
+here still holds: the value must repeat wry's defaults (setting it replaces them), and the hidden PDF export window
+repeats it (`webview_mem::main_browser_args`); a Rust test checks both and refuses security-weakening flags. The main
+window also sets `browserAcceleratorKeys: false` (final review F1): F5, Ctrl+R, Ctrl+P and Ctrl+F never reach
+WebView2, and a Rust config test keeps it so.
 
 **Open against the budgets.** Idle is 2 to 6 MB over 120 MB with a 50 KB document (the 70.5 MB of 2026-12-11 was the
 empty Task 1 shell), and the 1 MB Preview is about 140 MB over 180 MB: the renderer holds about 240 MB for that
