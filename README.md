@@ -1,6 +1,6 @@
 # MarkFlow
 
-<!-- ![MarkFlow: write in Markdown, read it beautifully. A laptop at a desk at dusk, showing MarkFlow's dark editor.](docs/banners/banner-1-write.png) -->
+<!-- ![MarkFlow: Markdown, written beautifully. The MarkFlow editor window on deep navy, with the blue, teal and coral stroke of its icon.](docs/banners/banner-1-write.png) -->
 
 A fast, quiet Markdown editor for Windows, built with Tauri 2 and Svelte 5. What it is for and how it should feel is in
 [PRODUCT.md](PRODUCT.md); the visual system is in [DESIGN.md](DESIGN.md); the architecture and its rulings are in
@@ -11,7 +11,7 @@ storage, task reports and reviews) are under [docs/releases/](docs/releases/).
 
 ## Write and read
 
-<!-- ![One switch between writing and reading: the same document as Markdown and as a finished page.](docs/banners/banner-2-switch.png) -->
+<!-- ![Write it. Switch. Read it. One MarkFlow window split on a diagonal: Markdown source on the left, the finished page on the right.](docs/banners/banner-2-switch.png) -->
 
 Write with live-styled Markdown: headings, emphasis and lists look like themselves while the syntax stays in the
 file. Press **Ctrl+E** to read the same file as a finished page, with tables, Mermaid diagrams and KaTeX maths, or
@@ -23,7 +23,7 @@ file. Press **Ctrl+E** to read the same file as a finished page, with tables, Me
 
 ## Make it yours
 
-<!-- ![Word's ribbon, your theme, plain Markdown: three themed proofs of MarkFlow on a linen table.](docs/banners/banner-3-yours.png) -->
+<!-- ![Familiar tools. Your colours. Plain files. The MarkFlow window fanned out in the Dusk, Dawn and Linen themes and the Theme Studio.](docs/banners/banner-3-yours.png) -->
 
 A ribbon like Word's, with KeyTips (press **Alt**), a command palette (**Ctrl+Shift+P**), eight built-in themes and
 a Theme Studio that builds your own with readable contrast.
