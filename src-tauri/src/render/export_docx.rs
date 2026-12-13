@@ -204,7 +204,7 @@ impl Ctx {
             }
             NodeValue::BlockQuote | NodeValue::MultilineBlockQuote(_) => self.blocks(child, indent + LEVEL_INDENT, true),
             NodeValue::Alert(a) => {
-                let title = a.title.clone().unwrap_or_else(|| a.alert_type.default_title());
+                let title = a.title.clone().unwrap_or_else(|| crate::i18n::alert_title(a.alert_type));
                 let p = with_indent(Paragraph::new().style("Quote"), indent + LEVEL_INDENT).add_run(Run::new().add_text(title).bold());
                 self.out.push(Block::P(p));
                 self.blocks(child, indent + LEVEL_INDENT, true);

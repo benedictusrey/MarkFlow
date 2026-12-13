@@ -7,6 +7,7 @@
   import { aboutInfo } from '../../../ipc/api';
   import { settings } from '../../../state/settings.svelte';
   import Action from '../parts/Action.svelte';
+  import Licences from '../parts/Licences.svelte';
   import { buildHash, diagnosticsText } from '../diagnostics';
 
   const CHANNEL = 'stable';
@@ -15,6 +16,7 @@
   let os = $state('');
   let copied = $state(false);
   let failed = $state(false);
+  let showLicences = $state(false);
 
   onMount(() => {
     void getVersion().then((v) => (version = v), () => {});
@@ -60,10 +62,11 @@
 
   <div class="actions">
     <Action label={t('about.copy')} hint={t('about.copyHint')} onclick={() => void copy()} />
-    <Action label={t('about.licences')} hint={t('about.licencesHint')} disabled reason={t('common.notAvailableYet')} onclick={() => {}} />
+    <Action label={t('about.licences')} hint={t('about.licencesHint')} onclick={() => (showLicences = !showLicences)} />
   </div>
   <p class="status" role="status">{copied ? t('about.copied') : ''}</p>
   {#if failed}<p class="status problem" role="alert">{t('about.copyFailed')}</p>{/if}
+  {#if showLicences}<Licences />{/if}
 </div>
 
 <style>
@@ -71,6 +74,11 @@
     display: grid;
     gap: var(--space-6);
     max-inline-size: 640px;
+  }
+  /* The body of every backstage page sits one step in from the page heading, on the text edge of its actions. */
+  header,
+  .facts {
+    padding-inline: var(--space-5);
   }
   header {
     display: flex;

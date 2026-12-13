@@ -113,6 +113,17 @@ impl Recovery {
         }
     }
 
+    /// `flush` for the panic hook (R101: release builds abort on a panic). Never waits: the panicking thread may hold
+    /// the lock, and then the set it was writing is lost rather than the process hanging.
+    pub fn try_flush(&self) {
+        let Ok(mut st) = self.inner.state.try_lock() else { return };
+        if st.dirty {
+            st.dirty = false;
+            let docs = st.docs.clone().unwrap_or_default();
+            self.inner.write(&docs);
+        }
+    }
+
     pub fn list(&self) -> Vec<SnapshotDoc> {
         std::fs::read(&self.inner.file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
@@ -319,6 +330,21 @@ mod tests {
         s.path = Some(linked.clone());
         let kept = granted_only(vec![s], &g);
         assert_eq!((kept[0].path.as_ref(), kept[0].text.as_str()), (None, "edited"));
+    }
+
+
+    #[test]
+    fn try_flush_writes_what_is_pending_and_never_waits_for_the_lock() {
+        let d = tempfile::tempdir().unwrap();
+        let r = Recovery::new(d.path().to_path_buf(), Duration::from_secs(3600));
+        r.push(vec![snap("a", "unsaved")]);
+        {
+            let _held = r.inner.state.lock().unwrap();
+            r.try_flush(); // returns at once
+        }
+        assert!(r.list().is_empty());
+        r.try_flush();
+        assert_eq!(r.list().len(), 1);
     }
 
 }

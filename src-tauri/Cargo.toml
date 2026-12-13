@@ -4,10 +4,15 @@ version = "0.1.0"
 description = "MarkFlow, a Markdown writer and reader"
 edition = "2021"
 rust-version = "1.77"
+publish = false
 
 [lib]
 name = "markflow_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Release builds honour MARKFLOW_DATA_DIR too (debug builds always do). Only `npm run ram` builds with it.
+isolated-data = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -44,6 +49,8 @@ futures-util = "0.3"
 zeroize = "1"
 # Word export. No `image` feature: pictures are embedded as they are, sized from their own headers (exe size).
 docx-rs = { version = "0.4.22", default-features = false }
+# Opt-in, signed update checks (R136). Uses the same reqwest + native TLS as the AI client: no second TLS stack.
+tauri-plugin-updater = { version = "2.14", default-features = false, features = ["native-tls"] }
 
 [dev-dependencies]
 # Word export tests unzip the file they wrote (the version docx-rs already uses).

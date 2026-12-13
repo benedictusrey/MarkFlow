@@ -1,0 +1,137 @@
+# MarkFlow
+
+A fast, quiet Markdown editor for Windows, built with Tauri 2 and Svelte 5. What it is for and how it should feel is in
+[PRODUCT.md](PRODUCT.md); the visual system is in [DESIGN.md](DESIGN.md); the architecture and its rulings are in
+[MarkFlow_architecture.md](MarkFlow_architecture.md).
+
+## Build prerequisites
+
+- **Windows 10 or 11** (x64). WebView2 comes with Windows 11; the installer fetches it on Windows 10 if missing.
+- **Node.js 22+** and npm.
+- **Rust** (stable, `x86_64-pc-windows-msvc`) through rustup, with the **MSVC build tools** (Visual Studio Build Tools,
+  "Desktop development with C++").
+- Everything else is fetched by the build itself (npm packages, crates, and NSIS the first time `npx tauri build` makes
+  an installer).
+
+```sh
+npm install
+```
+
+### Project-local tools (`.tools/`)
+
+Tools that tests and the release build need live in `.tools/` (ignored by git), so nothing is installed system-wide:
+
+| Tool | Used by | Install |
+|---|---|---|
+| `tauri-driver` | `npm run e2e` | `cargo install tauri-driver --locked --root .tools/cargo` |
+| `msedgedriver.exe` | `npm run e2e` | Download the Microsoft Edge WebDriver whose version matches the installed WebView2 runtime (`edge://version` in Edge shows it, or the WebView2 version in *Apps*) and put `msedgedriver.exe` in `.tools/edgedriver/` |
+| `cargo-about` | `npm run licences`, release builds | `cargo install cargo-about --locked --features cli --root .tools/cargo` |
+
+`tauri-driver` falls back to `~/.cargo/bin` and `cargo-about` to the `PATH` when they are not in `.tools/cargo/bin`.
+
+## Everyday commands
+
+| Command | What it does |
+|---|---|
+| `npx tauri dev` | Runs the app with the Vite dev server and hot reload. |
+| `npm run check` | Type-checks the front end (`svelte-check`). |
+| `npm test` | The process-tree test for the RAM script, the front-end unit tests (Vitest) and the Rust tests (`cargo test`). |
+| `npm run e2e` | Builds the debug app (`npx tauri build --debug --no-bundle`) and runs every end-to-end spec through WebdriverIO, `tauri-driver` and `msedgedriver`. `npm run e2e -- --spec tests/e2e/specs/<name>.e2e.ts` runs only the named specs; `-- --no-build` reuses the last debug build. |
+| `npm run e2e -- --spec tests/e2e/specs/typing.e2e.ts` | The typing-latency benchmark (keystroke to paint, p95 ≤ 8 ms on a 100 KB document). |
+| `npm run ram` | Builds the release exe with `--features isolated-data` and measures the RAM budgets (below). |
+| `npm run licences` | Regenerates `src/generated/licences.json` (the third-party licences shown in *About*). |
+| `npx tauri build` | The release build: the exe and the NSIS installer in `src-tauri/target/release/bundle/nsis/`. |
+
+`cargo test` rebuilds `src-tauri/target/debug/markflow.exe` **without** the front end. Rebuild it with
+`npx tauri build --debug --no-bundle` (or let `npm run e2e` do it) before running end-to-end specs by hand.
+
+Debug builds, and release builds made with `--features isolated-data`, keep settings, recent files, recovery and
+history under `%MARKFLOW_DATA_DIR%\MarkFlow` when that variable is set. The e2e harness and the RAM script set it to a
+folder under `%TEMP%`, so test runs never touch your own profile, recent list or Jump List. A normal release build
+ignores the variable.
+
+## RAM budgets
+
+`npm run ram` checks the four budgets of the architecture (A2) and exits non-zero if one is over:
+
+| Scenario | Budget |
+|---|---|
+| Idle, a 50 KB document open, 10 s after start | ≤ 120 MB |
+| A 1 MB document with Mermaid and KaTeX in Preview, 15 s after switching | ≤ 180 MB |
+| Minimised for 30 s | ≤ 60 MB |
+| Installer size (if `npx tauri build` has made one) | ≤ 8 MB |
+
+Each figure is the private working set of `markflow.exe` and its whole WebView2 process tree (the median of three
+runs; `node scripts/ram.mjs --runs 5` for more, `--only idle,preview` for some). It starts and closes the app itself;
+don't use the machine heavily while it runs. `scripts/measure-ram.ps1` measures one run and refuses an exe that does not
+honour `MARKFLOW_DATA_DIR`.
+
+## Release
+
+```sh
+npx tauri build
+```
+
+makes `src-tauri/target/release/markflow.exe` and `src-tauri/target/release/bundle/nsis/MarkFlow_<version>_x64-setup.exe`:
+a per-user NSIS installer that associates `.md`, `.markdown`, `.mdown` and `.mkd` with MarkFlow, offers MarkFlow in
+the *Open with* list of `.txt` files (without taking the association), and fetches WebView2 through Microsoft's small
+bootstrapper if it is missing. The build runs `scripts/licences.mjs` first and fails without `cargo-about`.
+
+### Updates (opt-in)
+
+The updater is wired in (`tauri-plugin-updater`) but ships switched off: the repository holds **no update endpoint and
+no signing key**, so *Help → Check for updates* says "Not available yet" and the *Check for updates when MarkFlow
+starts* preference is greyed out. To publish signed updates:
+
+1. Generate a key pair once, and keep the private key out of the repository:
+
+   ```sh
+   npx tauri signer generate -w %USERPROFILE%\.tauri\markflow.key
+   ```
+
+   It prints the public key. Back up the private key and its password; losing them means existing installs can no
+   longer verify updates.
+
+2. Put the public key and your endpoint in a separate config file that you keep next to the build, not in
+   `tauri.conf.json` (for example `src-tauri/tauri.updater.conf.json`, git-ignored):
+
+   ```json
+   {
+     "bundle": { "createUpdaterArtifacts": true },
+     "plugins": {
+       "updater": {
+         "pubkey": "<the public key printed above>",
+         "endpoints": ["https://updates.example.com/markflow/{{target}}/{{arch}}/{{current_version}}"]
+       }
+     }
+   }
+   ```
+
+   Endpoints must be HTTPS. The endpoint returns Tauri's update JSON (`version`, `notes`, `pub_date`, and per platform
+   a `url` and the `signature` from the `.sig` file the build writes).
+
+3. Build with the private key in the environment and the extra config merged in:
+
+   ```sh
+   set TAURI_SIGNING_PRIVATE_KEY_PATH=%USERPROFILE%\.tauri\markflow.key
+   set TAURI_SIGNING_PRIVATE_KEY_PASSWORD=<its password>
+   npx tauri build --config src-tauri/tauri.updater.conf.json
+   ```
+
+   Upload the installer and its `.sig` to where the endpoint points.
+
+With a public key and an endpoint in the build, *Check for updates* is enabled. MarkFlow never checks on its own unless
+the user turns on *Check for updates when MarkFlow starts*; every download is verified against the public key before it
+is installed, and requests require TLS 1.2 or newer.
+
+## Linux notes
+
+MarkFlow targets Windows; the Linux build compiles but is not tested in CI. On Linux you need, besides Tauri's
+[Linux prerequisites](https://tauri.app/start/prerequisites/) (WebKitGTK 4.1 and friends):
+
+- **OpenSSL** development headers (`libssl-dev` on Debian/Ubuntu, `openssl-devel` on Fedora): AI requests and the
+  updater use the system TLS library (`native-tls`).
+- A **Hunspell dictionary** for spelling suggestions, read through the `spellbook` crate: `en_US.aff` and `en_US.dic`
+  from the app's `dictionaries/` resources, or from `/usr/share/hunspell` or `/usr/share/myspell` (the `hunspell-en-us`
+  package). Without one, spelling suggestions are simply off.
+- A Secret Service provider (GNOME Keyring or KWallet) to store AI API keys.

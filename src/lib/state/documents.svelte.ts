@@ -100,6 +100,14 @@ function below(path: string, folder: string): string | null {
   return p.toLowerCase().startsWith(f.toLowerCase() + '/') ? path.slice(f.length) : null;
 }
 
+
+/** Why a write failed, in the catalogue's words (`reason.<kind>`); "something went wrong" for a kind it lacks. */
+export function writeReason(err: DocErrorInfo): string {
+  const key = `reason.${err.kind}`;
+  const s = t(key);
+  return s === key ? t('reason.Io') : s;
+}
+
 class Documents {
   list: Doc[] = $state([]);
   activeId = $state('');
@@ -366,9 +374,7 @@ class Documents {
   }
 
   #saveReason(err: DocErrorInfo): string {
-    const key = `reason.${err.kind}`;
-    const s = t(key);
-    return s === key ? t('reason.Io') : s;
+    return writeReason(err);
   }
 
   async #recent(path: string, kind: 'file' | 'folder'): Promise<void> {

@@ -14,6 +14,12 @@ body {
   transition: none;
 }
 
+/* Scrollbars in the palette rather than the browser's grey: the control-border colour on a clear track (3:1 against
+   every surface it crosses). Inherited, so every scrolling surface takes it; forced colours put the system's back. */
+:root {
+  scrollbar-color: var(--border-control) transparent;
+}
+
 ::selection {
   /* The same colour as the editor's selection: it is the one the contrast tests measure text against. */
   background: var(--selection);

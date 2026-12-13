@@ -404,9 +404,17 @@ pub fn parse_models(v: &Value) -> Vec<ModelInfo> {
     out
 }
 
-/// Redirects are never followed: a 3xx would carry the key and the request body to wherever it points.
+/// The oldest TLS an AI request accepts: TLS 1.0 and 1.1 are refused before a key is sent.
+pub const MIN_TLS: reqwest::tls::Version = reqwest::tls::Version::TLS_1_2;
+
+/// Redirects are never followed: a 3xx would carry the key and the request body to wherever it points. HTTPS needs
+/// TLS 1.2 or later (`MIN_TLS`).
 pub fn build_client_with(no_proxy: bool) -> reqwest::Client {
-    let mut b = reqwest::Client::builder().user_agent(concat!("MarkFlow/", env!("CARGO_PKG_VERSION"))).connect_timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none());
+    let mut b = reqwest::Client::builder()
+        .user_agent(concat!("MarkFlow/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .min_tls_version(MIN_TLS);
     if no_proxy {
         b = b.no_proxy();
     }
@@ -485,4 +493,36 @@ pub async fn test(client: &reqwest::Client, ep: &Endpoint, limits: Limits, cance
         Err(e) => (Vec::new(), Some(e.to_string())),
     };
     Ok(TestReport { latency_ms, reply, model: ep.model.clone(), model_count: models.len(), models, models_error })
+}
+
+#[cfg(test)]
+mod tls_tests {
+    /// Both clients build with the TLS floor (schannel and the other native backends accept it).
+    #[test]
+    fn clients_build_with_a_tls_1_2_floor() {
+        assert_eq!(super::MIN_TLS, reqwest::tls::Version::TLS_1_2);
+        let _ = super::Clients::default();
+    }
+
+    /// Every HTTP client in the app is made by `build_client_with`, which sets the floor: a client built elsewhere
+    /// would not have it.
+    #[test]
+    fn no_http_client_is_built_without_the_tls_floor() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let needle = ["Client::", "builder("].concat();
+        let builders: Vec<_> = files.iter().filter(|f| std::fs::read_to_string(f).unwrap().contains(&needle)).collect();
+        assert_eq!(builders.len(), 1, "{builders:?}");
+        assert!(builders[0].ends_with("ai/provider.rs") || builders[0].ends_with("ai\\provider.rs"));
+    }
 }

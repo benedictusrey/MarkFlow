@@ -291,6 +291,12 @@ pub fn render(text: &str, opts: &RenderOpts) -> RenderOut {
     let (mut has_math, mut has_mermaid) = (false, false);
     let mut anchors = Anchorizer::new();
     for node in root.descendants() {
+        // An alert without a title of its own gets the catalogue's word for its kind (comrak's default is English).
+        if let NodeValue::Alert(a) = &mut node.data.borrow_mut().value {
+            if a.title.is_none() {
+                a.title = Some(crate::i18n::alert_title(a.alert_type));
+            }
+        }
         let data = node.data.borrow();
         match &data.value {
             NodeValue::Heading(h) => {
@@ -465,6 +471,10 @@ mod tests {
         let out = r("> [!NOTE]\n> Useful.\n\n> [!WARNING]\n> Careful.\n");
         assert!(out.html.contains("markdown-alert markdown-alert-note"), "{}", out.html);
         assert!(out.html.contains("markdown-alert-warning") && out.html.contains("markdown-alert-title"), "{}", out.html);
+        // The default titles are the catalogue's words; a title the document gives is kept.
+        assert!(out.html.contains(&format!(">{}</p>", crate::i18n::t("alert.warning"))), "{}", out.html);
+        let own = r("> [!TIP] Mine\n> x\n");
+        assert!(own.html.contains(">Mine</p>"), "{}", own.html);
     }
 
     #[test]

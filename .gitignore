@@ -4,3 +4,6 @@ src-tauri/target/
 src-tauri/gen/
 *.log
 .tools/
+src/generated/
+# Updater public key and endpoint for a signed release build (README, "Updates"): kept next to the build only.
+src-tauri/tauri.updater.conf.json

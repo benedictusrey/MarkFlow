@@ -299,6 +299,18 @@ export const docInfo = (path: string) => invoke<FileInfo>('doc_info', { path });
 export const templatesList = () => invoke<Template[]>('templates_list');
 export const templatesOpenFolder = () => invoke<void>('templates_open_folder');
 export const aboutInfo = () => invoke<AboutInfo>('about_info');
+
+// ---- Updates (R136): signed, opt-in; a build without the user's key and endpoint reports `configured: false`.
+export interface UpdateFound {
+  version: string;
+  notes: string | null;
+}
+export type UpdateErrorKind = 'NotConfigured' | 'NotOptedIn' | 'Network' | 'Signature' | 'NothingToInstall' | 'Failed';
+export const updateStatus = () => invoke<{ configured: boolean }>('update_status');
+/** `manual`: the user chose Check for updates; otherwise Rust refuses unless automatic checks are on. */
+export const updateCheck = (manual: boolean) => invoke<UpdateFound | null>('update_check', { manual });
+/** Download, verify and run the update the last check found; the app restarts. */
+export const updateInstall = () => invoke<void>('update_install');
 /** Where `settings.json` is kept. */
 export const settingsPath = () => invoke<string>('settings_path');
 /** The sections of `settings.json` that are not valid (they run on their defaults); `["json"]` for a file that is not JSON. */

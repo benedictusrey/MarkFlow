@@ -158,8 +158,12 @@ pub fn refresh_with(sink: &mut dyn Sink, recent: &Recent, labels: &Labels) -> Re
 }
 
 /// Rewrite the Jump List from the stored recent list. Runs on a thread of its own (COM, file checks); later calls
-/// wait for an earlier one, so the last change always wins.
+/// wait for an earlier one, so the last change always wins. Runs that keep their data elsewhere (tests, RAM
+/// measurement) leave the shell's Jump List alone.
 pub fn refresh(dir: std::path::PathBuf) {
+    if crate::test_base().is_some() {
+        return;
+    }
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     std::thread::spawn(move || {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());

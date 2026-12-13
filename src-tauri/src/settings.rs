@@ -20,6 +20,15 @@ pub struct Settings {
     pub appearance: AppearanceSettings,
     pub keys: KeySettings,
     pub ai: AiSettings,
+    pub updates: UpdateSettings,
+}
+
+/// Update checks (R136): off until the user turns them on.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UpdateSettings {
+    /// Look for a new version each time MarkFlow starts.
+    pub check_on_start: bool,
 }
 
 /// AI providers: the profiles (never a key; that is in the keychain) and which one does quick and quality work.
@@ -240,6 +249,7 @@ impl Default for Settings {
             appearance: AppearanceSettings::default(),
             keys: KeySettings::default(),
             ai: AiSettings::default(),
+            updates: UpdateSettings::default(),
         }
     }
 }
@@ -346,6 +356,7 @@ pub fn typed(raw: &Value) -> Settings {
         appearance: section(&m, "appearance"),
         keys: section(&m, "keys"),
         ai: section(&m, "ai"),
+        updates: section(&m, "updates"),
     }
 }
 
@@ -377,6 +388,7 @@ pub fn issues(dir: &Path) -> Vec<String> {
     bad::<AppearanceSettings>(&m, "appearance", &mut out);
     bad::<KeySettings>(&m, "keys", &mut out);
     bad::<AiSettings>(&m, "ai", &mut out);
+    bad::<UpdateSettings>(&m, "updates", &mut out);
     if !out.contains(&"ai".to_string()) && (crate::ai::profiles::has_invalid(m.pointer("/ai/profiles")) || crate::ai::profiles::has_invalid_origins(m.pointer("/ai/acknowledged"))) {
         out.push("ai".into());
     }

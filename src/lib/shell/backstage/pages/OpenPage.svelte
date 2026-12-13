@@ -131,7 +131,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding-inline-end: var(--space-4);
+    /* The Pin and Remove buttons end on the filter field's edge (and the shortcut hints of the actions above). */
+    padding-inline-end: var(--space-5);
     border-radius: var(--radius-control);
   }
   .recent li:hover {

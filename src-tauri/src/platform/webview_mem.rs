@@ -177,6 +177,18 @@ mod tests {
         assert_eq!(args.matches("--disable-features=").count(), 1, "a second --disable-features would override the first");
     }
 
+    /// R139: V8's young generation is capped at 1 MB per semi-space. Left to grow, it stays at its startup size while
+    /// the app sits idle and holds about 6 MB the idle budget (A2) does not have; a smaller one costs only more, smaller
+    /// scavenges (the typing benchmark is run with it).
+    #[test]
+    fn the_young_generation_is_capped() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let main = conf["app"]["windows"].as_array().unwrap().iter().find(|w| w["label"] == "main").unwrap();
+        let args = main["additionalBrowserArgs"].as_str().expect("browser arguments");
+        assert_eq!(args.matches("--js-flags=").count(), 1, "a second --js-flags would override the first");
+        assert!(args.split_whitespace().any(|a| a == "--js-flags=--max-semi-space-size=1"));
+    }
+
     #[test]
     fn the_pdf_window_gets_the_main_windows_arguments() {
         let ctx: tauri::utils::config::Config = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();

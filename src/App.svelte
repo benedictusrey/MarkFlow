@@ -33,6 +33,7 @@
   import { loadSettings, settings } from './lib/state/settings.svelte';
   import { initSettingsFile, reloadAfterSave, validateSettingsWrite } from './lib/state/settingsFile';
   import { ui } from './lib/state/ui.svelte';
+  import { checkForUpdates, loadUpdateStatus } from './lib/state/updates.svelte';
   import { startThemeSync } from './lib/theme/sync.svelte';
 
   onMount(() => {
@@ -46,7 +47,13 @@
     // The saved settings replace the defaults the first frame was drawn with.
     void loadSettings()
       .catch(() => {})
-      .finally(() => (settingsReady = true));
+      .finally(() => {
+        settingsReady = true;
+        // R136: an update check at start only in a build that has an updater, and only when the user turned it on.
+        void loadUpdateStatus().then(() => {
+          if (settings.updates.checkOnStart) void checkForUpdates(false);
+        });
+      });
     let stop: (() => void) | undefined;
     let unmounted = false;
     void startLifecycle().then((s) => (unmounted ? s() : (stop = s)));

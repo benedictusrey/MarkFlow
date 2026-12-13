@@ -6,6 +6,10 @@
 .PARAMETER Preview   Switch the document to Preview (Ctrl+E sent to the window) once it has loaded.
 .PARAMETER Minimize  Minimise the main window (Win32 ShowWindow SW_MINIMIZE) after -Seconds, then wait
                      -MinimizedSeconds (default 30, the A2 scenario) before measuring.
+.PARAMETER DataDir   Where the run keeps its settings, recent list and recovery (MARKFLOW_DATA_DIR). Defaults to a
+                     fresh folder under %TEMP%, so a measurement never touches the user's real recent list or Jump
+                     List. The exe must be built with `--features isolated-data` (as `npm run ram` does); a run whose
+                     data did not land in that folder is refused.
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
@@ -14,7 +18,8 @@ param(
   [string]$Open = '',
   [switch]$Preview,
   [switch]$Minimize,
-  [int]$MinimizedSeconds = 30
+  [int]$MinimizedSeconds = 30,
+  [string]$DataDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,6 +57,13 @@ function Get-MainWindow($Process) {
   }
   throw 'The main window did not appear'
 }
+
+$ownDataDir = -not $DataDir
+if (-not $DataDir) { $DataDir = Join-Path ([System.IO.Path]::GetTempPath()) ("markflow-ram-" + [guid]::NewGuid().ToString('N')) }
+New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+$DataDir = (Resolve-Path -LiteralPath $DataDir).Path
+$env:MARKFLOW_DATA_DIR = $DataDir
+Write-Host "Data folder: $DataDir"
 
 $startArgs = @{ FilePath = $resolved; PassThru = $true }
 if ($Open) { $startArgs.ArgumentList = @('"' + (Resolve-Path -LiteralPath $Open).Path + '"') }
@@ -102,6 +114,13 @@ try {
 finally {
   if ($proc) { & taskkill.exe /PID $proc.Id /T /F | Out-Null }
 }
+
+# An exe built without `isolated-data` ignores MARKFLOW_DATA_DIR and has just used the real profile: say so loudly.
+if (-not (Get-ChildItem -LiteralPath (Join-Path $DataDir 'MarkFlow') -Recurse -File -ErrorAction SilentlyContinue)) {
+  Write-Host "ERROR: nothing was written under $DataDir; the exe ignores MARKFLOW_DATA_DIR (build it with --features isolated-data)"
+  exit 1
+}
+if ($ownDataDir) { Remove-Item -LiteralPath $DataDir -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($measureErrors -gt 0) {
   Write-Host "ERROR: measurement incomplete ($measureErrors process(es) unreadable); the total above is not valid"

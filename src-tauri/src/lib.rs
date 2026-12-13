@@ -4,15 +4,18 @@ pub mod commands;
 pub mod doc;
 pub mod error;
 pub mod grants;
+pub mod i18n;
 pub mod platform;
 pub mod render;
 pub mod settings;
 pub mod suggest;
 pub mod themes;
+pub mod update;
 pub mod workspace;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    platform::claim_app_user_model_id();
     let builder = tauri::Builder::default()
         // Registered first: a second launch hands its file arguments to the running window and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
@@ -37,6 +40,10 @@ pub fn run() {
     } else {
         builder
     };
+    // The updater exists only in a build configured with the user's public key and endpoint (R136, README).
+    let context = tauri::generate_context!();
+    let updates = update::configured(&context.config().plugins);
+    let builder = if updates { builder.plugin(tauri_plugin_updater::Builder::new().build()) } else { builder };
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -45,9 +52,10 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         // Only the Snap Layouts helper is used (the title bar and its buttons are drawn by the app).
         .plugin(tauri_plugin_decorum::init())
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::Manager;
             use tauri::Emitter;
+            app.manage(update::UpdateState::new(updates));
             let dir = config_dir(app.handle())?;
             app.manage(doc::recent::RecentState { dir: dir.clone(), lock: std::sync::Mutex::new(()) });
             app.manage(platform::webview_mem::MemState::default());
@@ -78,6 +86,7 @@ pub fn run() {
             app.manage(suggest::Checker::new(suggest::spell::SpellService::new(suggest::spell::platform_backend(), Some(data.join("spelling").join("dictionary.txt")))));
             let recovery = doc::recovery::Recovery::new(data.join("recovery"), doc::recovery::IDLE_WRITE);
             app.manage(recovery.clone());
+            flush_recovery_on_panic(recovery.clone());
             #[cfg(windows)]
             if let Some(w) = app.get_webview_window("main") {
                 if let Ok(hwnd) = w.hwnd() {
@@ -140,6 +149,9 @@ pub fn run() {
             backstage::templates_list,
             backstage::templates_open_folder,
             backstage::about_info,
+            update::update_status,
+            update::update_check,
+            update::update_install,
             themes::themes_list,
             themes::themes_save,
             themes::themes_delete,
@@ -193,7 +205,7 @@ pub fn run() {
             platform::chrome::window_mica,
             platform::chrome::window_backdrop_dark
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building MarkFlow")
         .run(|app, event| {
             // Exit with unsaved work still pending: write it before the process goes.
@@ -206,18 +218,30 @@ pub fn run() {
         });
 }
 
+/// R101: release builds keep `panic = "abort"` (size; see DESIGN.md). A panic still runs this hook before the
+/// process goes, so the unsaved documents last pushed to recovery reach the disk and come back on the next start.
+fn flush_recovery_on_panic(recovery: doc::recovery::Recovery) {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        recovery.try_flush();
+        previous(info);
+    }));
+}
+
 /// The arguments of a second launch after the program name.
 fn argv_tasks(argv: &[String]) -> Vec<String> {
     argv.iter().skip(1).cloned().collect()
 }
 
-/// Where debug builds keep everything when `MARKFLOW_DATA_DIR` is set (tests never touch real data); release builds ignore it.
-fn test_base() -> Option<std::path::PathBuf> {
-    #[cfg(debug_assertions)]
+/// Where debug builds keep everything when `MARKFLOW_DATA_DIR` is set (tests never touch real data); release builds
+/// ignore it. The `isolated-data` feature keeps it in a release build too: `npm run ram` measures such a build, so the
+/// measurement never writes the user's real recent list or Jump List. Shipped builds are built without the feature.
+pub(crate) fn test_base() -> Option<std::path::PathBuf> {
+    #[cfg(any(debug_assertions, feature = "isolated-data"))]
     {
         base_from(std::env::var_os("MARKFLOW_DATA_DIR"))
     }
-    #[cfg(not(debug_assertions))]
+    #[cfg(not(any(debug_assertions, feature = "isolated-data")))]
     {
         None
     }
@@ -228,6 +252,7 @@ fn window_state_enabled(isolated: bool) -> bool {
     !isolated
 }
 
+#[cfg_attr(not(any(debug_assertions, feature = "isolated-data")), allow(dead_code))]
 fn base_from(var: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
     var.filter(|v| !v.is_empty()).map(|v| std::path::PathBuf::from(v).join("MarkFlow"))
 }
@@ -287,6 +312,27 @@ mod tests {
             assert_eq!(directive(none), ["'none'"], "{none}");
         }
         assert!(conf["app"]["security"]["assetProtocol"]["scope"].as_array().is_some_and(|s| s.is_empty()), "the asset scope is fed only from grants");
+    }
+
+    /// The release bundle (task 24c): one NSIS installer, per user, with the Markdown file associations; `.txt` is not
+    /// associated (only offered in "Open with" by the installer hook); WebView2 comes through the small download
+    /// bootstrapper, not an embedded runtime that would blow the 8 MB installer budget (A2).
+    #[test]
+    fn the_bundle_is_one_nsis_installer_with_the_markdown_associations() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let bundle = &conf["bundle"];
+        assert_eq!(bundle["targets"], serde_json::json!(["nsis"]));
+        let assoc = bundle["fileAssociations"].as_array().expect("file associations");
+        let exts: Vec<&str> = assoc.iter().flat_map(|a| a["ext"].as_array().unwrap()).filter_map(|e| e.as_str()).collect();
+        assert_eq!(exts, ["md", "markdown", "mdown", "mkd"]);
+        assert!(!exts.contains(&"txt"), ".txt stays the user's choice");
+        assert_eq!(bundle["windows"]["webviewInstallMode"]["type"], "downloadBootstrapper");
+        assert_eq!(bundle["windows"]["nsis"]["installMode"], "currentUser");
+        let hooks = bundle["windows"]["nsis"]["installerHooks"].as_str().expect("installer hooks");
+        let nsh = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(hooks)).unwrap();
+        assert!(nsh.contains(r#"Software\Classes\.txt\OpenWithProgids"#) && nsh.contains("MarkFlow.Markdown"));
+        assert!(nsh.contains("DeleteRegValue"), "the uninstaller takes the Open with entry away again");
+        assert_eq!(assoc[0]["name"], "MarkFlow.Markdown");
     }
 
     #[test]

@@ -373,7 +373,7 @@ pub fn build_document(input: &ExportInput, opts: &ExportOpts, page: bool) -> Res
 
 // ---- Saving ---------------------------------------------------------------------------------------------
 
-/// A file name stem: the document's own, else its title made safe for a file name, else "Untitled".
+/// A file name stem: the document's own, else its title made safe for a file name, else "Untitled" (`doc.untitled`).
 pub fn default_stem(doc_path: Option<&Path>, title: &str) -> String {
     if let Some(stem) = doc_path.and_then(Path::file_stem).map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.is_empty()) {
         return stem;
@@ -381,7 +381,7 @@ pub fn default_stem(doc_path: Option<&Path>, title: &str) -> String {
     let safe: String = clean_title(title).chars().map(|c| if "<>:\"/\\|?*".contains(c) { ' ' } else { c }).take(100).collect();
     let safe = safe.trim().trim_end_matches(['.', ' ']).to_owned();
     if safe.is_empty() {
-        "Untitled".into()
+        crate::i18n::t("doc.untitled")
     } else {
         safe
     }

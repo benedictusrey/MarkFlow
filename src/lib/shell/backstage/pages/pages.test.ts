@@ -527,12 +527,16 @@ describe('About page', () => {
     expect(screen.getByRole('status').textContent).toBe('Copied to the clipboard.');
   });
 
-  it('keeps Third-party licences dimmed, with the reason, and links nowhere', async () => {
+  it('shows the third-party licences generated at build, collapsed, and links nowhere', async () => {
     backend();
     render(AboutPage);
     const licences = screen.getByRole('button', { name: /Third-party licences/ }) as HTMLButtonElement;
-    expect(licences.disabled).toBe(true);
-    expect(licences.title).toBe('Not available yet');
+    expect(licences.disabled).toBe(false);
+    await fireEvent.click(licences);
+    expect(await screen.findByRole('heading', { name: 'Third-party licences' })).toBeTruthy();
+    // A checkout that has been built lists packages; one that has not says the list is made at build.
+    await screen.findByText(/packages, under \d+ licence texts|made when MarkFlow is built/);
+    expect(document.querySelector('details[open]')).toBeNull();
     expect(document.querySelector('a[href]')).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 // The templates of the New page. This module is only ever imported on demand, so the text of seven documents
 // stays out of the start-up bundle.
+import { t } from '../../i18n/t';
 import blog from './template-files/Blog post.md?raw';
 import changelog from './template-files/Changelog.md?raw';
 import journal from './template-files/Journal entry.md?raw';
@@ -14,11 +15,11 @@ export interface BundledTemplate {
 }
 
 export const bundledTemplates: BundledTemplate[] = [
-  { name: 'Note', text: note },
-  { name: 'Meeting notes', text: meeting },
-  { name: 'README', text: readme },
-  { name: 'Blog post', text: blog },
-  { name: 'Changelog', text: changelog },
-  { name: 'Journal entry', text: journal },
-  { name: 'Slide outline', text: slides },
+  { name: t('template.note'), text: note },
+  { name: t('template.meeting'), text: meeting },
+  { name: t('template.readme'), text: readme },
+  { name: t('template.blog'), text: blog },
+  { name: t('template.changelog'), text: changelog },
+  { name: t('template.journal'), text: journal },
+  { name: t('template.slides'), text: slides },
 ].map((t) => ({ ...t, text: t.text.replace(/\r\n/g, '\n') }));

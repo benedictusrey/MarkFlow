@@ -1,7 +1,8 @@
 import { t } from '../../i18n/t';
 import { openDialog, type DialogKind } from '../../state/ui.svelte';
 import type { Command } from '../registry';
-import { later, registerAll } from './util';
+import { checkForUpdates, installUpdate, updates } from '../../state/updates.svelte';
+import { later, NOT_YET, registerAll } from './util';
 
 const dialog = (id: string, icon: string, kind: DialogKind): Command => ({
   id,
@@ -17,7 +18,23 @@ export function helpCommands(): Command[] {
     dialog('help.markdownGuide', 'book-open-text', 'guide'),
     dialog('help.shortcuts', 'keyboard', 'shortcuts'),
     dialog('help.whatsNew', 'party-popper', 'whatsnew'),
-    later('help.checkUpdates', t('help.checkUpdates'), 'refresh-cw'),
+    {
+      // R136: disabled until the build carries the user's update key and endpoint (README, "Updates").
+      id: 'help.checkUpdates',
+      title: t('help.checkUpdates'),
+      icon: 'refresh-cw',
+      enabled: () => updates.configured && !updates.busy,
+      disabledReason: () => (updates.configured ? undefined : NOT_YET()),
+      run: () => checkForUpdates(true),
+    },
+    {
+      id: 'help.installUpdate',
+      title: t('help.installUpdate'),
+      icon: 'download',
+      when: () => updates.found !== null,
+      enabled: () => updates.found !== null && !updates.busy,
+      run: () => installUpdate(),
+    },
     later('help.reportIssue', t('help.reportIssue'), 'bug'),
   ];
 }

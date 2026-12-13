@@ -1,6 +1,7 @@
 // GFM tables: insert, format (aligned pipes) and Tab / Shift-Tab between cells. Pure StateCommands.
 import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorSelection, type EditorState, type StateCommand } from '@codemirror/state';
+import { t } from '../i18n/t';
 
 type Align = 'none' | 'left' | 'center' | 'right';
 
@@ -271,7 +272,7 @@ function placeTable(text: string, caret: number, replaceSelection = false): Stat
 export function insertTable(rows: number, cols: number): StateCommand {
   const nRows = Math.max(1, Math.floor(rows));
   const nCols = Math.max(1, Math.floor(cols));
-  const grid = [Array.from({ length: nCols }, (_, c) => `Column ${c + 1}`)];
+  const grid = [Array.from({ length: nCols }, (_, c) => t('table.column', { n: c + 1 }))];
   for (let r = 1; r < nRows; r++) grid.push(Array(nCols).fill(''));
   const out = render('', Array<Align>(nCols).fill('none'), grid);
   return placeTable(out.text, out.cells[nRows > 1 ? 1 : 0]![0]!.from);

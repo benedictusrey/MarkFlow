@@ -53,15 +53,16 @@ mod scripted {
 }
 
 fn add_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) -> tauri_plugin_dialog::FileDialogBuilder<R> {
-    b.add_filter("Markdown", &["md", "markdown", "mdown", "mkd"]).add_filter("Text", &["txt"]).add_filter("All files", &["*"])
+    use crate::i18n::t;
+    b.add_filter(t("dialog.filter.markdown"), &["md", "markdown", "mdown", "mkd"]).add_filter(t("dialog.filter.text"), &["txt"]).add_filter(t("dialog.filter.all"), &["*"])
 }
 
 fn add_theme_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) -> tauri_plugin_dialog::FileDialogBuilder<R> {
-    b.add_filter("Theme", &["json", "jsonc"])
+    b.add_filter(crate::i18n::t("dialog.filter.theme"), &["json", "jsonc"])
 }
 
 fn add_image_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) -> tauri_plugin_dialog::FileDialogBuilder<R> {
-    b.add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"])
+    b.add_filter(crate::i18n::t("dialog.filter.images"), &["png", "jpg", "jpeg", "gif", "webp"])
 }
 
 /// The files the user picked in a native dialog may be copied by `image_import` (once each), as dropped ones are.
@@ -142,11 +143,11 @@ pub async fn save_export_file(app: &tauri::AppHandle, name: String, ext: &'stati
     if let Some(scripted) = scripted::next() {
         return scripted.and_then(|v| v.into_iter().next());
     }
-    let label = match ext {
-        "html" => "Web page",
-        "pdf" => "PDF",
-        _ => "Word document",
-    };
+    let label = crate::i18n::t(match ext {
+        "html" => "dialog.filter.html",
+        "pdf" => "dialog.filter.pdf",
+        _ => "dialog.filter.docx",
+    });
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut b = app.dialog().file().add_filter(label, &[ext]).set_file_name(name);

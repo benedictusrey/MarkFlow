@@ -3,7 +3,7 @@ import { notify } from '../../commands/builtin/util';
 import { t } from '../../i18n/t';
 import { asDocError, dialogSave, docSave, renderMarkdown } from '../../ipc/api';
 import { dirOf } from '../../editor/imageSrc';
-import { documents } from '../../state/documents.svelte';
+import { documents, writeReason } from '../../state/documents.svelte';
 
 const BLOCKS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'UL', 'OL', 'TABLE', 'DIV', 'DETAILS', 'FIGURE', 'SECTION', 'ARTICLE', 'DL', 'HR', 'ASIDE']);
 const SKIPPED = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'HEAD']);
@@ -131,7 +131,7 @@ export async function exportPlainText(): Promise<boolean> {
     await docSave(path, text, 'utf-8', false, 'lf');
   } catch (e) {
     const err = asDocError(e);
-    documents.bar = { tone: 'error', message: t('export.writeFailed', { name: path.split(/[\\/]/).pop() ?? path, reason: err.message }) };
+    documents.bar = { tone: 'error', message: t('export.writeFailed', { name: path.split(/[\\/]/).pop() ?? path, reason: writeReason(err) }) };
     return false;
   }
   notify(t('export.done', { name: path.split(/[\\/]/).pop() ?? path }));

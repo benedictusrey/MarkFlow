@@ -42,6 +42,8 @@ export interface Settings {
   keys: { overrides: Record<string, string[]> };
   /** AI providers. Keys are never here (they are in the system keychain); the profiles are written through the `ai_*` commands. */
   ai: { quickProfile: string | null; qualityProfile: string | null; profiles: Profile[]; /** Origins (`https://host`) the user agreed to send text to, after seeing exactly what goes. */ acknowledged: string[] };
+  /** Update checks (R136): off until the user turns them on. */
+  updates: { /** Look for a new version each time MarkFlow starts. */ checkOnStart: boolean };
 }
 
 export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -57,6 +59,7 @@ export function defaultSettings(): Settings {
     appearance: { mica: true, snapHover: true },
     keys: { overrides: {} },
     ai: { quickProfile: null, qualityProfile: null, profiles: [], acknowledged: [] },
+    updates: { checkOnStart: false },
   };
 }
 

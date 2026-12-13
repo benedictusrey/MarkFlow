@@ -10,7 +10,8 @@
     "tauri": "tauri",
     "test": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ram-tree.test.ps1 && vitest run && cargo test --manifest-path src-tauri/Cargo.toml",
     "e2e": "node scripts/e2e.mjs",
-    "ram": "tauri build --no-bundle && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure-ram.ps1 -Exe src-tauri/target/release/markflow.exe"
+    "ram": "tauri build --no-bundle --features isolated-data && node scripts/ram.mjs",
+    "licences": "node scripts/licences.mjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",

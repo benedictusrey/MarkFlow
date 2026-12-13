@@ -159,3 +159,62 @@ repeat wry's defaults (setting it replaces them), and the hidden PDF export wind
 empty Task 1 shell), and the 1 MB Preview is about 140 MB over 180 MB: the renderer holds about 240 MB for that
 page (the DOM of 1 MB of Markdown plus Mermaid and KaTeX). Neither moves with WebView2 settings; both are for the
 release gates (Task 24c).
+
+### 2026-12-13: release gates (Task 24c)
+
+Release build made with `--features isolated-data` (so every run keeps its data in a fresh `%TEMP%` folder; shipped
+builds ignore `MARKFLOW_DATA_DIR`), measured by `npm run ram` (`scripts/ram.mjs` driving `scripts/measure-ram.ps1`),
+same fixtures and scenarios as Task 24b, three runs each, median against the budget.
+
+| Scenario | Budget (A2) | Task 24b (before) | Task 24c (after) |
+|---|---|---|---|
+| Idle, 50 KB document, Markdown | ≤ 120 MB | 123.7 / 123.7 / 126.2 MB | 116.4 / 117.0 / 118.7 MB |
+| 1 MB document in Preview, Mermaid and KaTeX | ≤ 180 MB | 321.4 / 327.6 / 336.8 MB | 137.9 / 132.4 / 137.2 MB (157.8 / 161.4 / 161.3 in an earlier batch) |
+| Minimised 30 s | ≤ 60 MB | 24.1 / 24.2 / 24.3 MB | 23.0 / 23.1 / 23.0 MB |
+| Installer (NSIS) | ≤ 8 MB | — | 5.77 MiB (6 046 175 bytes); `markflow.exe` 12.04 MiB |
+
+**Where the Preview memory went.** With the whole 1 MB document in the page the renderer held about 250 MB: about
+200 000 DOM nodes (70 000 of them in the preview), their style and layout objects, about 150 dead documents left by
+Mermaid and the sanitiser until the next full garbage collection, and Mermaid's ELK layout engine (1.5 MB of script,
+compiled and kept). What changed:
+
+1. **Windowed preview** (`src/lib/reader/windowed.ts`). Rendered HTML over 256 KB is cut into chunks of whole
+   top-level blocks (about 24 KB of HTML each). Only the chunks near the viewport are in the page; every other chunk
+   is an empty `.mf-hold` block of its measured (or estimated) height that carries the chunk's source-line range, so
+   scroll sync, the outline and Go to heading still find their line. An IntersectionObserver puts a chunk in the page
+   as it comes within a screen of the viewport; chunks more than three screens above or four below are measured and
+   let go again a quarter second after scrolling stops. Scroll sync and the outline ask for the chunk of a line
+   (`mf-reveal-line`) before they measure, so a jump lands on real blocks. KaTeX and Mermaid run only on the chunks in
+   the page. Short documents are untouched. Known limits: Select all and Copy in a windowed preview take only the
+   chunks in the page, and an opened `<details>` closes again when its chunk is let go.
+2. **Mermaid lays out with dagre**, its classic engine, unless a diagram asks for ELK itself; Mermaid is initialised
+   only when its configuration changes (theme or export), not before every diagram.
+3. **The window scan allocates nothing per tag**: a hand scanner, not a regular expression with captures, so cutting
+   a 4 MB page into chunks leaves no garbage.
+
+**Where the idle memory went.** A forced garbage collection 10 s after start took the tree from about 124 to
+113 MB: the JavaScript heap was 17.5 MB with 8.5 MB live. Most of the difference is V8's young generation, which grows
+during start-up (the Markdown parse of the whole document, the first suggestion pass, the word count) and stays grown
+while the app sits idle, since V8 has no reason to collect. What changed:
+
+1. **`--js-flags=--max-semi-space-size=1`** in `additionalBrowserArgs` (with wry's defaults repeated, and the PDF
+   window repeating the main window's arguments). Idle, same exe, two batches: 121.9 / 123.6 MB without, 115.9 /
+   115.9 MB with (renderer 48 to 42 MB). Cost, typing benchmark (A15, 100 KB document, three passes each):
+   keystroke-to-paint p95 4.6 / 5.0 / 4.8 ms without, 5.4 / 5.1 / 5.3 ms with; budget 8 ms. `--optimize-for-size`
+   gave the same saving less steadily and was not kept.
+2. **The status bar's word count** no longer makes an iterator result per character and a match array per word (about
+   1.4 MB of garbage per count on 50 KB, 28 MB on 1 MB); the hygiene check's per-line HTML-block test is an indexed
+   loop.
+
+Still floor, measured with the page navigated to `about:blank`: about 104 MB (browser 26, GPU 23, network 7, storage
+3, crashpad 2, `markflow.exe` about 12, empty renderer 33). Mica costs the renderer about 4 MB (transparent page).
+
+### Decision: release builds keep `panic = "abort"` (R101, reviewed in Task 24c)
+
+Kept. Unwinding would let `catch_unwind` save the suggestion checks from a scanner panic, but costs binary size (unwind
+tables and landing pads in every function: measured: the release exe is 16.51 MB with `panic = "unwind"` against 12.63 MB, +3.9 MB or 31 %) for a failure the scanners are tested against. Instead the
+panic hook (`flush_recovery_on_panic` in `lib.rs`) writes
+the pending recovery snapshot before the process ends, never waiting for a lock the panicking thread may hold
+(`Recovery::try_flush`), so unsaved edits come back on the next start; the scanners stay panic-free at the source
+(randomised multibyte tests, R101). Debug and test builds unwind, so `catch_unwind` there still turns a scanner panic
+into a logged, empty answer.

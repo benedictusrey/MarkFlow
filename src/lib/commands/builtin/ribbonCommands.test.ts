@@ -180,7 +180,7 @@ describe('Zen', () => {
 
 describe('what belongs to later tasks', () => {
   const later = [
-    'help.checkUpdates', 'help.reportIssue',
+    'help.reportIssue',
     'review.readability', 'review.outlineCheck', 'review.linkChecker', 'review.compareSnapshot', 'review.compareSaved',
   ];
   it.each(later)('%s is registered, disabled, and says why', async (id) => {
@@ -189,6 +189,41 @@ describe('what belongs to later tasks', () => {
     expect(enabled(id)).toBe(false);
     expect(cmd.disabledReason).toBe('Not available yet');
     expect(await execute(id)).toBe(false);
+  });
+});
+
+describe('Check for updates (R136)', () => {
+  const reason = () => {
+    const r = get('help.checkUpdates')!.disabledReason;
+    return typeof r === 'function' ? r() : r;
+  };
+  afterEach(async () => {
+    const { updates } = await import('../../state/updates.svelte');
+    Object.assign(updates, { configured: false, busy: false, found: null });
+  });
+
+  it('is disabled with "Not available yet" in a build without an update key and endpoint', async () => {
+    expect(enabled('help.checkUpdates')).toBe(false);
+    expect(reason()).toBe('Not available yet');
+    expect(await execute('help.checkUpdates')).toBe(false);
+  });
+
+  it('asks Rust for a manual check in a configured build, and offers Install when there is an update', async () => {
+    const { updates } = await import('../../state/updates.svelte');
+    const calls: unknown[] = [];
+    mockIPC((cmd, args) => {
+      calls.push([cmd, args]);
+      return cmd === 'update_check' ? { version: '1.1.0', notes: null } : null;
+    });
+    updates.configured = true;
+    expect(enabled('help.checkUpdates')).toBe(true);
+    expect(reason()).toBeUndefined();
+    expect(get('help.installUpdate')!.when?.({ platform: 'win' })).toBe(false);
+    expect(await execute('help.checkUpdates')).toBe(true);
+    await vi.waitFor(() => expect(updates.found?.version).toBe('1.1.0'));
+    expect(calls).toContainEqual(['update_check', { manual: true }]);
+    expect(documents.bar?.action?.command).toBe('help.installUpdate');
+    expect(get('help.installUpdate')!.when?.({ platform: 'win' })).toBe(true);
   });
 });
 

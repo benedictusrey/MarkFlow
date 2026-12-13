@@ -4,13 +4,15 @@
     label: string;
     hint?: string;
     checked: boolean;
+    /** Shown but not changeable; the hint says why. */
+    disabled?: boolean;
     onchange: (on: boolean) => void;
   }
-  let { label, hint, checked, onchange }: Props = $props();
+  let { label, hint, checked, disabled = false, onchange }: Props = $props();
 </script>
 
 <label class="row">
-  <input type="checkbox" {checked} onchange={(e) => onchange(e.currentTarget.checked)} />
+  <input type="checkbox" {checked} {disabled} onchange={(e) => onchange(e.currentTarget.checked)} />
   <span class="text">
     <span>{label}</span>
     {#if hint}<span class="hint">{hint}</span>{/if}
@@ -41,5 +43,8 @@
   .hint {
     color: var(--text-muted);
     font-size: var(--text-sm);
+  }
+  .row:has(input:disabled) .text > :first-child {
+    color: var(--text-muted);
   }
 </style>
