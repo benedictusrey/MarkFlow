@@ -283,10 +283,15 @@ mod recovery {
         let err = recover_after_replace_failure(1177, &bad_target, &b, &r).unwrap_err();
         assert!(b.exists() && r.exists());
         assert_eq!(std::fs::read(&b).unwrap(), b"original");
-        match err {
-            DocError::Io(m) => assert!(m.contains(&b.display().to_string()), "{m}"),
+        // F5: a kind of its own, so the front end can say where the original is (an `Io` message was dropped).
+        match &err {
+            DocError::OriginalKept { backup } => assert_eq!(backup, &b.display().to_string()),
             other => panic!("{other:?}"),
         }
+        let v = serde_json::to_value(&err).unwrap();
+        assert_eq!(v["kind"], "OriginalKept");
+        assert_eq!(v["backup"], b.display().to_string());
+        assert!(v["message"].as_str().unwrap().contains(&b.display().to_string()));
     }
 
     #[test]

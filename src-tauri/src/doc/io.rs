@@ -108,11 +108,8 @@ pub fn recover_after_replace_failure(code: u32, target: &Path, backup: &Path, re
     }
     if !target.exists() && backup.exists() {
         if let Err(e) = std::fs::rename(backup, target) {
-            return Err(DocError::Io(format!(
-                "Saving failed and the original could not be restored automatically ({e}). Your original file is kept at {} and the new text at {}.",
-                backup.display(),
-                replacement.display()
-            )));
+            eprintln!("markflow: the original could not be restored ({e}); new text at {}", replacement.display());
+            return Err(DocError::OriginalKept { backup: backup.display().to_string() });
         }
     }
     if target.exists() {
@@ -120,11 +117,8 @@ pub fn recover_after_replace_failure(code: u32, target: &Path, backup: &Path, re
         let _ = std::fs::remove_file(backup);
         Err(mapped(target))
     } else {
-        Err(DocError::Io(format!(
-            "Saving failed and the original file could not be found. Look for it at {} (new text at {}).",
-            backup.display(),
-            replacement.display()
-        )))
+        eprintln!("markflow: the original file could not be found after a failed save; new text at {}", replacement.display());
+        Err(DocError::OriginalKept { backup: backup.display().to_string() })
     }
 }
 
@@ -206,6 +200,19 @@ pub fn open_as(path: &Path, forced: Option<&Enc>) -> Result<LoadedDoc, DocError>
     })
 }
 
+/// F10: with `expected` (ms since the epoch, as `LoadedDoc`/`SaveInfo` report it) the file must still carry that
+/// timestamp; a file that is not there goes ahead (a new name, or one deleted, which saving recreates).
+pub fn check_unchanged(path: &Path, expected: Option<u64>) -> Result<(), DocError> {
+    let Some(expected) = expected else { return Ok(()) };
+    let Ok(modified) = std::fs::metadata(path).and_then(|m| m.modified()) else { return Ok(()) };
+    let now = modified.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    if now == expected {
+        Ok(())
+    } else {
+        Err(DocError::ChangedOnDisk)
+    }
+}
+
 pub fn save(path: &Path, text: &str, encoding: &Enc, bom: bool, eol: Eol) -> Result<SaveInfo, DocError> {
     let bytes = encoding::encode(text, encoding, bom, eol)?;
     atomic_write(path, &bytes)?;
@@ -277,10 +284,14 @@ pub async fn doc_save(
     encoding: Enc,
     bom: bool,
     eol: Eol,
+    expected_mtime: Option<u64>,
     watch: tauri::State<'_, Watcher>,
     history: tauri::State<'_, History>,
     grants: tauri::State<'_, Grants>,
 ) -> Result<SaveInfo, DocError> {
+    // The grant first: an ungranted path is never probed (R131).
+    grants.check(&path)?;
+    check_unchanged(&path, expected_mtime)?;
     let info = save_granted(&grants, &path, &text, &encoding, bom, eol, &watch, &history)?;
     crate::doc::image::note_doc(&app, &path);
     crate::commands::grant_asset_dir(&app, &path);
@@ -376,6 +387,27 @@ mod tests {
         g.grant_file(&linked);
         save_granted(&g, &linked, "saved", &Enc::Utf8, false, Eol::Lf, &watch, &h).unwrap();
         assert!(!open_granted(&g, &linked).unwrap().link_only);
+    }
+
+    /// F10: a save that names the timestamp it expects is refused, writing nothing, when the file changed since.
+    #[test]
+    fn a_save_with_a_stale_timestamp_is_refused_and_writes_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("a.md");
+        std::fs::write(&f, "loaded").unwrap();
+        let loaded = open(&f).unwrap();
+        let ms = |t: SystemTime| t.duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
+        // Another program writes the file; its timestamp moves on.
+        std::fs::write(&f, "theirs").unwrap();
+        let later = std::fs::metadata(&f).unwrap().modified().unwrap() + Duration::from_secs(5);
+        std::fs::File::options().write(true).open(&f).unwrap().set_modified(later).unwrap();
+        assert_eq!(check_unchanged(&f, Some(ms(loaded.mtime))), Err(DocError::ChangedOnDisk));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "theirs");
+        // The current timestamp, no timestamp, or a file that is not there (yet or any more) go ahead.
+        assert_eq!(check_unchanged(&f, Some(ms(later))), Ok(()));
+        assert_eq!(check_unchanged(&f, None), Ok(()));
+        assert_eq!(check_unchanged(&d.path().join("new.md"), Some(1)), Ok(()));
+        assert_eq!(serde_json::to_value(DocError::ChangedOnDisk).unwrap()["kind"], "ChangedOnDisk");
     }
 
     #[test]

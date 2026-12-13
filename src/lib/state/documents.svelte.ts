@@ -47,6 +47,8 @@ export interface Doc {
   encodingChosen: boolean;
   /** Opened through a link of another document's preview: read only, so Save goes to Save as (R138). */
   linkOnly: boolean;
+  /** The last save failed because the text holds characters the encoding cannot store: Save as writes UTF-8 (F2). */
+  unencodable: boolean;
 }
 
 export type SaveStatus = 'saved' | 'edited' | 'saving' | 'failed';
@@ -67,6 +69,8 @@ export interface Bar {
   docId?: string;
   /** When set, the document changed on disk while it had unsaved edits: the bar offers the three ways out. */
   conflictDocId?: string;
+  /** When set, the document holds characters its encoding cannot store: the bar offers to save it as UTF-8 (F2). */
+  encodingDocId?: string;
   /** An extra button that runs a command (it is dimmed while the command cannot run). */
   action?: { label: string; command: string };
 }
@@ -76,6 +80,9 @@ export interface CompareState {
   name: string;
   lines: DiffLine[];
 }
+
+/** Above this many characters a document is large: suggestions, completions and image previews are off (A10). */
+export const LARGE_FILE_CHARS = 5_000_000;
 
 /** How long a "Reloaded from disk" note stays up. */
 const INFO_BAR_MS = 4000;
@@ -104,7 +111,7 @@ function below(path: string, folder: string): string | null {
 /** Why a write failed, in the catalogue's words (`reason.<kind>`); "something went wrong" for a kind it lacks. */
 export function writeReason(err: DocErrorInfo): string {
   const key = `reason.${err.kind}`;
-  const s = t(key);
+  const s = t(key, { backup: err.backup ?? '' });
   return s === key ? t('reason.Io') : s;
 }
 
@@ -184,7 +191,7 @@ class Documents {
   /** Bring the last save failure back up as a bar. */
   showSaveFailure(id: string): void {
     const d = this.list.find((x) => x.id === id);
-    if (d?.saveFailure) this.bar = { tone: 'error', message: d.saveFailure, docId: d.id };
+    if (d?.saveFailure) this.bar = d.unencodable ? { tone: 'error', message: d.saveFailure, encodingDocId: d.id } : { tone: 'error', message: d.saveFailure, docId: d.id };
   }
 
   /** The line ending the next save writes. The text in memory always uses `\n`. */
@@ -284,7 +291,7 @@ class Documents {
   }
 
   #add(
-    doc: Omit<Doc, 'id' | 'savedEncoding' | 'savedBom' | 'savedEol' | 'saving' | 'saveFailure' | 'encodingChosen' | 'linkOnly'> &
+    doc: Omit<Doc, 'id' | 'savedEncoding' | 'savedBom' | 'savedEol' | 'saving' | 'saveFailure' | 'encodingChosen' | 'linkOnly' | 'unencodable'> &
       Partial<Pick<Doc, 'savedEncoding' | 'savedBom' | 'savedEol' | 'linkOnly'>>,
   ): string {
     const id = `d${++this.#seq}`;
@@ -297,6 +304,7 @@ class Documents {
       saving: false,
       saveFailure: null,
       encodingChosen: false,
+      unencodable: false,
       ...doc,
     });
     this.activeId = id;
@@ -356,6 +364,8 @@ class Documents {
       });
       if (replace) this.list = this.list.filter((d) => d.id !== replace);
       void this.#recent(l.path, 'file');
+      // A10: say why a large document behaves differently.
+      if (l.text.length > LARGE_FILE_CHARS) this.bar = { tone: 'info', message: t('bar.largeFile', { name: basename(l.path) }) };
       return id;
     } catch (e) {
       const err = asDocError(e);
@@ -416,19 +426,68 @@ class Documents {
     if (last) this.bar = { tone: 'warning', message: t('bar.deleted', { name: last.name }), docId: last.id };
   }
 
-  /** Write `doc` to `path`; on failure raise the error bar for `doc` and return null. */
-  async #write(doc: Doc, path: string, encoding: string, bom: boolean) {
+  /**
+   * Write `doc` to `path`; on failure raise the error bar for `doc` and return null. With `expectedMtime` the file
+   * must still have the timestamp it had when it was loaded or last saved: `'changed'` when it does not (F10).
+   */
+  async #write(doc: Doc, path: string, encoding: string, bom: boolean, expectedMtime: number | null = null) {
     doc.saving = true;
     try {
-      return await docSave(path, doc.text, encoding, bom, doc.eol);
+      return await docSave(path, doc.text, encoding, bom, doc.eol, expectedMtime);
     } catch (e) {
-      const message = t('bar.saveFailed', { name: doc.name, reason: this.#saveReason(asDocError(e)) });
+      const err = asDocError(e);
+      if (err.kind === 'ChangedOnDisk') return 'changed' as const;
+      if (err.kind === 'InvalidEncoding') {
+        // F2: Save as in the same encoding would fail again; the way out is UTF-8, which stores every character.
+        doc.unencodable = true;
+        const message = t('bar.saveUnencodable', { name: doc.name, encoding });
+        doc.saveFailure = message;
+        this.bar = { tone: 'error', message, encodingDocId: doc.id };
+        return null;
+      }
+      const message = t('bar.saveFailed', { name: doc.name, reason: this.#saveReason(err) });
       doc.saveFailure = message;
       this.bar = { tone: 'error', message, docId: doc.id };
       return null;
     } finally {
       doc.saving = false;
     }
+  }
+
+  /** The encoding Save as and Save a copy write: UTF-8 for a file that cannot be written back in its own. */
+  #targetEncoding(doc: Doc): [string, boolean] {
+    return (doc.lossy || doc.unencodable) && !doc.encodingChosen ? ['utf-8', false] : [doc.encoding, doc.bom];
+  }
+
+  /** F2: switch the document to UTF-8 (no byte order mark) and save it. */
+  async saveAsUtf8(id: string): Promise<boolean> {
+    if (!this.list.some((d) => d.id === id)) return false;
+    this.setEncoding(id, 'utf-8', false);
+    return this.save(id);
+  }
+
+  /**
+   * F10: the file changed on disk since it was loaded, and the watcher did not say so. Same text as last saved (only
+   * touched): note the new timestamp and save once more. Otherwise the conflict bar offers Keep mine / Load from
+   * disk / Compare, and nothing is written.
+   */
+  async #changedOnDisk(doc: Doc, retry: boolean): Promise<boolean> {
+    let disk: LoadedDoc;
+    try {
+      disk = await docOpen(doc.path!);
+    } catch (e) {
+      const err = asDocError(e);
+      if (err.kind === 'NotFound') this.#markMissing(doc);
+      else this.bar = { tone: 'error', message: t('bar.openFailed', { name: doc.name, reason: this.#openReason(err) }) };
+      return false;
+    }
+    if (retry && disk.text === doc.savedText) {
+      doc.mtime = disk.mtime;
+      return this.#save(doc.id, false);
+    }
+    this.#conflicts.set(doc.id, disk);
+    this.#showConflict(doc.id);
+    return false;
   }
 
   /** Let the editor refresh generated content; a failure there never stops the save. */
@@ -444,6 +503,10 @@ class Documents {
   }
 
   async save(id: string): Promise<boolean> {
+    return this.#save(id, true);
+  }
+
+  async #save(id: string, retry: boolean): Promise<boolean> {
     const ready = this.#prepare(id);
     if (ready) await ready;
     const doc = this.list.find((d) => d.id === id);
@@ -463,7 +526,9 @@ class Documents {
       return false;
     }
     const { text, encoding, bom, eol } = doc;
-    const info = await this.#write(doc, doc.path, encoding, bom);
+    const expected = doc.mtime > 0 && !doc.missing ? doc.mtime : null;
+    const info = await this.#write(doc, doc.path, encoding, bom, expected);
+    if (info === 'changed') return this.#changedOnDisk(doc, retry);
     if (!info) return false;
     doc.savedText = text;
     doc.savedEncoding = encoding;
@@ -472,10 +537,11 @@ class Documents {
     doc.saveFailure = null;
     doc.mixedEol = false;
     doc.encodingChosen = false;
+    doc.unencodable = false;
     doc.mtime = info.mtime;
     doc.missing = false;
     this.#conflicts.delete(doc.id);
-    if (this.bar?.docId === doc.id || this.bar?.conflictDocId === doc.id) this.bar = null;
+    if (this.bar?.docId === doc.id || this.bar?.conflictDocId === doc.id || this.bar?.encodingDocId === doc.id) this.bar = null;
     void this.#recent(doc.path, 'file');
     this.afterSave?.(doc);
     this.savedListeners.forEach((f) => f(doc.path));
@@ -513,17 +579,19 @@ class Documents {
       this.bar = { tone: 'error', message: refusal, docId: doc.id };
       return false;
     }
-    // A lossy file would write U+FFFD over its odd bytes in its old encoding; the copy is plain UTF-8.
-    const [encoding, bom] = doc.lossy && !doc.encodingChosen ? ['utf-8', false] : [doc.encoding, doc.bom];
+    // A lossy file would write U+FFFD over its odd bytes in its old encoding, and an unencodable one would fail
+    // again: the copy is plain UTF-8.
+    const [encoding, bom] = this.#targetEncoding(doc);
     const { text, eol } = doc;
     const info = await this.#write(doc, path, encoding, bom);
-    if (!info) return false;
+    if (!info || info === 'changed') return false;
     doc.savedEncoding = encoding;
     doc.savedBom = bom;
     doc.savedEol = eol;
     doc.saveFailure = null;
     doc.mixedEol = false;
     doc.encodingChosen = false;
+    doc.unencodable = false;
     doc.path = path;
     doc.name = basename(path);
     doc.missing = false;
@@ -555,8 +623,9 @@ class Documents {
       this.bar = { tone: 'error', message: refusal, docId: doc.id };
       return false;
     }
-    const [encoding, bom] = doc.lossy && !doc.encodingChosen ? ['utf-8', false] : [doc.encoding, doc.bom];
-    return (await this.#write(doc, path, encoding, bom)) !== null;
+    const [encoding, bom] = this.#targetEncoding(doc);
+    const info = await this.#write(doc, path, encoding, bom);
+    return info !== null && info !== 'changed';
   }
 
   async saveAll(): Promise<boolean> {
@@ -595,6 +664,7 @@ class Documents {
       savedEol: l.eol,
       saveFailure: null,
       encodingChosen: false,
+      unencodable: false,
       mixedEol: l.mixedEol,
       lossy: l.lossy,
       mtime: l.mtime,

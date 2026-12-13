@@ -112,6 +112,14 @@
       const ready = !!cmd && (cmd.enabled ? cmd.enabled(getContext()) : true);
       return [{ label: bar.action.label, run: () => void execute(command), disabled: !ready, title: ready ? undefined : t('common.notAvailableYet') }, dismiss];
     }
+    const encodingDoc = bar.encodingDocId;
+    if (encodingDoc) {
+      return [
+        { label: t('bar.saveAsUtf8'), run: () => void documents.saveAsUtf8(encodingDoc) },
+        { label: t('bar.saveAs'), run: () => void documents.saveAs(encodingDoc) },
+        dismiss,
+      ];
+    }
     const docId = bar.docId;
     const conflict = bar.conflictDocId;
     if (conflict) {

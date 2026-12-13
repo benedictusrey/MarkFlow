@@ -44,6 +44,12 @@ pub enum DocError {
     ImageTooLarge,
     #[error("{0}")]
     Io(String),
+    /// A save failed and the original file could not be put back where it was: it is kept at `backup` (F5).
+    #[error("Saving failed and the original file could not be put back. It is kept at {backup}.")]
+    OriginalKept { backup: String },
+    /// The file's timestamp is not the one the save expected: another program changed it (F10). Nothing was written.
+    #[error("The file changed on disk since MarkFlow last read or saved it.")]
+    ChangedOnDisk,
     /// The path did not come from a dialog, a drop, the command line, the recent list or an open folder (R131).
     #[error("MarkFlow has not been given access to that file or folder.")]
     PathNotGranted,
@@ -67,6 +73,8 @@ impl DocError {
             DocError::UnsupportedImage => "UnsupportedImage",
             DocError::ImageTooLarge => "ImageTooLarge",
             DocError::Io(_) => "Io",
+            DocError::OriginalKept { .. } => "OriginalKept",
+            DocError::ChangedOnDisk => "ChangedOnDisk",
             DocError::PathNotGranted => "PathNotGranted",
         }
     }
@@ -75,9 +83,16 @@ impl DocError {
 impl Serialize for DocError {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut st = s.serialize_struct("DocError", 2)?;
+        let backup = match self {
+            DocError::OriginalKept { backup } => Some(backup),
+            _ => None,
+        };
+        let mut st = s.serialize_struct("DocError", if backup.is_some() { 3 } else { 2 })?;
         st.serialize_field("kind", self.kind())?;
         st.serialize_field("message", &self.to_string())?;
+        if let Some(b) = backup {
+            st.serialize_field("backup", b)?;
+        }
         st.end()
     }
 }

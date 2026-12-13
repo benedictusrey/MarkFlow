@@ -14,18 +14,26 @@ export type DocErrorKind =
   | 'UnsupportedImage'
   | 'ImageTooLarge'
   | 'Io'
+  /** A save could not put the original file back: it is kept at `backup` (F5). */
+  | 'OriginalKept'
+  /** The file changed on disk since it was loaded or last saved (F10): nothing was written. */
+  | 'ChangedOnDisk'
   /** The path did not come from a dialog, a drop, the command line, the recent list or an open folder (R131). */
   | 'PathNotGranted';
 export interface DocErrorInfo {
   kind: DocErrorKind;
   message: string;
+  /** `OriginalKept`: where the original file is now. */
+  backup?: string;
 }
 
 /** Normalise whatever a failed invoke rejected with into `{ kind, message }`. */
 export function asDocError(e: unknown): DocErrorInfo {
   if (e && typeof e === 'object' && 'kind' in e) {
-    const o = e as { kind: unknown; message?: unknown };
-    return { kind: String(o.kind) as DocErrorKind, message: String(o.message ?? '') };
+    const o = e as { kind: unknown; message?: unknown; backup?: unknown };
+    const info: DocErrorInfo = { kind: String(o.kind) as DocErrorKind, message: String(o.message ?? '') };
+    if (typeof o.backup === 'string') info.backup = o.backup;
+    return info;
   }
   return { kind: 'Io', message: typeof e === 'string' ? e : e instanceof Error ? e.message : String(e) };
 }
@@ -64,8 +72,9 @@ export interface Recent {
 export const docOpen = (path: string) => invoke<LoadedDoc>('doc_open', { path });
 /** Read a file again as the chosen encoding, whatever its bytes look like. Nothing is written. */
 export const docReopen = (path: string, encoding: string) => invoke<LoadedDoc>('doc_reopen', { path, encoding });
-export const docSave = (path: string, text: string, encoding: string, bom: boolean, eol: Eol) =>
-  invoke<SaveInfo>('doc_save', { path, text, encoding, bom, eol });
+/** With `expectedMtime` (ms) the save is refused with `ChangedOnDisk` when the file's timestamp differs (F10). */
+export const docSave = (path: string, text: string, encoding: string, bom: boolean, eol: Eol, expectedMtime: number | null = null) =>
+  invoke<SaveInfo>('doc_save', { path, text, encoding, bom, eol, expectedMtime });
 
 export const recentList = () => invoke<Recent>('recent_list');
 export const recentAdd = (path: string, kind: 'file' | 'folder') => invoke<void>('recent_add', { path, kind });

@@ -12,7 +12,9 @@ interface Calls {
 let calls: Calls;
 let files: Record<string, Partial<{ text: string; encoding: string; bom: boolean; eol: string; lossy: boolean; linkOnly: boolean }>>;
 let saveDialogAnswers: Array<string | null>;
-let saveError: { kind: string; message: string } | null;
+let saveError: { kind: string; message: string; backup?: string } | null;
+let saveErrorOnce: { kind: string; message: string } | null;
+let expectedMtimes: Array<number | null | undefined>;
 
 function loaded(path: string) {
   const f = files[path];
@@ -35,6 +37,8 @@ beforeEach(() => {
   files = {};
   saveDialogAnswers = [];
   saveError = null;
+  saveErrorOnce = null;
+  expectedMtimes = [];
   mockIPC((cmd, args) => {
     const a = args as Record<string, any>;
     switch (cmd) {
@@ -43,6 +47,12 @@ beforeEach(() => {
         if (a.path.startsWith('C:/secret/')) throw { kind: 'PathNotGranted', message: 'MarkFlow has not been given access to that file or folder.' };
         return loaded(a.path);
       case 'doc_save':
+        expectedMtimes.push(a.expectedMtime);
+        if (saveErrorOnce) {
+          const e = saveErrorOnce;
+          saveErrorOnce = null;
+          throw e;
+        }
         if (saveError) throw saveError;
         calls.saves.push({ path: a.path, text: a.text, encoding: a.encoding, bom: a.bom, eol: a.eol });
         return { mtime: 2000, size: a.text.length };
@@ -462,5 +472,89 @@ describe('generated content on save', () => {
     }
     expect(asked).toBe(false);
     expect(calls.saves[0]!.text).toBe('<!-- toc -->\nstale\n<!-- /toc -->');
+  });
+});
+
+describe('final review: save failures that need a way out', () => {
+  it('F2: a character the encoding cannot hold explains itself and saves as UTF-8, never losing the text', async () => {
+    files['C:/n/legacy.md'] = { text: 'caf\u00e9', encoding: 'windows-1252' };
+    const id = (await documents.open('C:/n/legacy.md'))!;
+    documents.setText(id, 'caf\u00e9 \u2192 bar');
+    saveError = { kind: 'InvalidEncoding', message: 'windows-1252 cannot store \u2192' };
+    expect(await documents.save(id)).toBe(false);
+    expect(documents.active.text).toBe('caf\u00e9 \u2192 bar');
+    expect(documents.isDirty(id)).toBe(true);
+    expect(documents.bar).toMatchObject({ tone: 'error', encodingDocId: id });
+    expect(documents.bar!.message).toContain('windows-1252');
+    expect(documents.bar!.message).toContain('UTF-8');
+    saveError = null;
+    expect(await documents.saveAsUtf8(id)).toBe(true);
+    expect(calls.saves.at(-1)).toMatchObject({ path: 'C:/n/legacy.md', text: 'caf\u00e9 \u2192 bar', encoding: 'utf-8', bom: false });
+    expect(documents.active).toMatchObject({ encoding: 'utf-8', savedEncoding: 'utf-8' });
+    expect(documents.isDirty(id)).toBe(false);
+    expect(documents.bar).toBeNull();
+  });
+
+  it('F2: after such a failure Save as writes UTF-8 instead of failing the same way again', async () => {
+    files['C:/n/legacy.md'] = { text: 'x', encoding: 'windows-1252' };
+    const id = (await documents.open('C:/n/legacy.md'))!;
+    documents.setText(id, '\u2713 done');
+    saveError = { kind: 'InvalidEncoding', message: 'no' };
+    expect(await documents.save(id)).toBe(false);
+    saveError = null;
+    saveDialogAnswers = ['C:/n/copy.md'];
+    expect(await documents.saveAs(id)).toBe(true);
+    expect(calls.saves.at(-1)).toMatchObject({ path: 'C:/n/copy.md', encoding: 'utf-8' });
+  });
+
+  it('F5: a save that could not put the original back says where the original is', async () => {
+    files['C:/n/a.md'] = { text: 'one' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    documents.setText(id, 'two');
+    saveError = { kind: 'OriginalKept', message: 'x', backup: 'C:/n/.a.md.markflow-bak-1f' };
+    expect(await documents.save(id)).toBe(false);
+    expect(documents.bar!.message).toContain('C:/n/.a.md.markflow-bak-1f');
+  });
+
+  it('F10: Save sends the timestamp it loaded and a file changed on disk raises the conflict bar instead of being overwritten', async () => {
+    files['C:/n/a.md'] = { text: 'mine before' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    documents.setText(id, 'mine after');
+    files['C:/n/a.md'] = { text: 'theirs' };
+    saveErrorOnce = { kind: 'ChangedOnDisk', message: 'changed' };
+    expect(await documents.save(id)).toBe(false);
+    expect(expectedMtimes).toEqual([1000]);
+    expect(calls.saves).toEqual([]);
+    expect(documents.bar).toMatchObject({ tone: 'warning', message: 'a.md changed on disk.', conflictDocId: id });
+    expect(documents.active.text).toBe('mine after');
+    documents.keepMine(id);
+    expect(await documents.save(id)).toBe(true);
+    expect(calls.saves.at(-1)).toMatchObject({ text: 'mine after' });
+  });
+
+  it('F10: a file only touched on disk (same text) is saved over after one fresh look', async () => {
+    files['C:/n/a.md'] = { text: 'same' };
+    const id = (await documents.open('C:/n/a.md'))!;
+    documents.setText(id, 'edited');
+    saveErrorOnce = { kind: 'ChangedOnDisk', message: 'changed' };
+    expect(await documents.save(id)).toBe(true);
+    expect(calls.saves).toEqual([{ path: 'C:/n/a.md', text: 'edited', encoding: 'utf-8', bom: false, eol: 'lf' }]);
+    expect(expectedMtimes).toHaveLength(2);
+  });
+
+  it('F10: Save as to a new file and Save a copy send no timestamp', async () => {
+    const id = documents.active.id;
+    documents.setText(id, 'new');
+    saveDialogAnswers = ['C:/n/new.md', 'C:/n/copy.md'];
+    expect(await documents.saveAs(id)).toBe(true);
+    expect(await documents.saveCopy(id)).toBe(true);
+    expect(expectedMtimes).toEqual([null, null]);
+  });
+
+  it('F9: a document above 5 MB opens with a bar that explains what is turned off', async () => {
+    files['C:/n/big.md'] = { text: 'x'.repeat(5_000_001) };
+    await documents.open('C:/n/big.md');
+    expect(documents.bar).toMatchObject({ tone: 'info' });
+    expect(documents.bar!.message).toContain('big.md');
   });
 });
