@@ -24,10 +24,20 @@ pub enum Task {
 /// Sent to the page when a second launch carries a task.
 pub const TASK_EVENT: &str = "app://jump-task";
 
-/// The task this launch was started with (a Jump List task), for the page to run once it is ready.
+/// The task this launch was started with (a Jump List task), for the page to run once it is ready. Handed out once:
+/// a page that loads again (a reload) must not open a second new document or dialog (T24b M2).
 #[tauri::command]
 pub fn startup_task() -> Option<Task> {
-    task_from_args(std::env::args().skip(1))
+    static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    take_task_once(&TAKEN, std::env::args().skip(1))
+}
+
+/// The task named in `args` the first time it is asked for; `None` every time after.
+pub fn take_task_once<I: IntoIterator<Item = String>>(taken: &std::sync::atomic::AtomicBool, args: I) -> Option<Task> {
+    if taken.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    task_from_args(args)
 }
 
 /// The task named on a command line, if any (the last one wins).

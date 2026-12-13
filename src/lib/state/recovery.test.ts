@@ -122,6 +122,28 @@ describe('restoring the last session', () => {
     stop();
   });
 
+  it('F3: an unreadable snapshot is reported with where its bytes were kept, and nothing is pushed over it until an edit', async () => {
+    mockIPC((cmd, args) => {
+      if (cmd === 'recovery_list') throw 'C:\\data\\recovery\\session.unread-17.json';
+      if (cmd === 'recovery_push') {
+        pushes.push((args as any).docs);
+        return null;
+      }
+      if (cmd === 'watch_set') return null;
+      throw new Error('unexpected ' + cmd);
+    });
+    expect(await documents.recoverSession()).toBe(0);
+    expect(documents.recoveryFailed).toBe(true);
+    expect(documents.bar?.tone).toBe('error');
+    expect(documents.bar?.message).toContain('C:\\data\\recovery\\session.unread-17.json');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const stop = startPersistence();
+    flushSync();
+    vi.advanceTimersByTime(1000);
+    expect(pushes).toEqual([]);
+    stop();
+  });
+
   it('a file changed since the snapshot raises the conflict bar instead of adopting the disk text', async () => {
     disk['C:/n/a.md'] = 'theirs';
     diskMtime['C:/n/a.md'] = 2000;
@@ -195,6 +217,23 @@ describe('pushing snapshots', () => {
     flushSync();
     vi.advanceTimersByTime(350);
     expect(pushes.at(-1)).toEqual([]);
+    stop();
+  });
+
+  it('F1: a page that is going away pushes its unsaved work at once, not 300 ms later', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const stop = startPersistence();
+    flushSync();
+    vi.advanceTimersByTime(400);
+    pushes.length = 0;
+    const id = documents.active.id;
+    documents.setText(id, 'typed right before the reload');
+    flushSync();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]![0]).toMatchObject({ id, text: 'typed right before the reload' });
+    vi.advanceTimersByTime(400);
+    expect(pushes).toHaveLength(1);
     stop();
   });
 

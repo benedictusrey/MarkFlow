@@ -18,6 +18,7 @@
   import { registerBuiltinSources } from './lib/suggest/hygiene';
   import { registerRibbonGalleries } from './lib/shell/ribbon/galleries';
   import CompareDialog from './lib/shell/CompareDialog.svelte';
+  import { blockBrowserMenu } from './lib/shell/contextMenu';
   import ConfirmCloseDialog from './lib/shell/ConfirmCloseDialog.svelte';
   import DocTabs from './lib/shell/DocTabs.svelte';
   import GotoBar from './lib/shell/GotoBar.svelte';
@@ -37,7 +38,7 @@
   import { startThemeSync } from './lib/theme/sync.svelte';
 
   onMount(() => {
-    const offs = [registerAllBuiltins(), registerBuiltinSources(), registerRibbonGalleries(), bindKeys(window), startAssist(), startThemeSync()];
+    const offs = [registerAllBuiltins(), registerBuiltinSources(), registerRibbonGalleries(), bindKeys(window), blockBrowserMenu(window), startAssist(), startThemeSync()];
     documents.beforeSave = refreshGenerated;
     documents.afterSave = (doc) => void reloadAfterSave(doc);
     documents.afterSaveAs = (doc) => void ignores.moveTo(doc.id, doc.path);

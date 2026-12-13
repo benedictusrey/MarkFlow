@@ -105,6 +105,11 @@ pub fn run() {
                 if let Some(a) = webview.app_handle().try_state::<ai::commands::AiState>() {
                     a.cancel_all();
                 }
+                // F1: whatever made the page load again, the set the old page pushed last reaches the disk now,
+                // before the new page lists what to recover (and pushes a set of its own).
+                if let Some(r) = webview.app_handle().try_state::<doc::recovery::Recovery>() {
+                    r.flush();
+                }
             }
         })
         .on_window_event(|window, event| {
@@ -326,6 +331,25 @@ mod tests {
             assert_eq!(directive(none), ["'none'"], "{none}");
         }
         assert!(conf["app"]["security"]["assetProtocol"]["scope"].as_array().is_some_and(|s| s.is_empty()), "the asset scope is fed only from grants");
+    }
+
+    /// F1: WebView2's browser accelerator keys stay off on the main window. With them on, F5 / Ctrl+R reload the page
+    /// (every open document is dropped), Ctrl+P prints the app chrome and Ctrl+F opens the browser's find bar.
+    #[test]
+    fn browser_accelerator_keys_are_off_on_the_main_window() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let windows = conf["app"]["windows"].as_array().expect("windows");
+        let main = windows.iter().find(|w| w["label"] == "main").expect("the main window");
+        assert_eq!(main["browserAcceleratorKeys"], serde_json::json!(false), "F5, Ctrl+R, Ctrl+P and Ctrl+F must not reach the browser");
+    }
+
+    /// F1 / T24b M2: a Jump List task is handed out once; a page reload must not run it again.
+    #[test]
+    fn the_startup_task_is_taken_once() {
+        let taken = std::sync::atomic::AtomicBool::new(false);
+        let args = || vec!["--new".to_string()];
+        assert_eq!(super::platform::jumplist::take_task_once(&taken, args()), Some(super::platform::jumplist::Task::New));
+        assert_eq!(super::platform::jumplist::take_task_once(&taken, args()), None, "a reloaded page gets nothing");
     }
 
     /// The release bundle (task 24c): one NSIS installer, per user, with the Markdown file associations; `.txt` is not

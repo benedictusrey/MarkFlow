@@ -863,9 +863,11 @@ class Documents {
     let snaps: SnapshotDoc[];
     try {
       snaps = await recoveryList();
-    } catch {
+    } catch (e) {
+      // The backend names where the unread snapshot is now (moved aside, never deleted): say so.
       this.recoveryFailed = true;
-      this.bar = { tone: 'error', message: t('bar.recoveryFailed') };
+      const kept = typeof e === 'string' && /[\\/]/.test(e) ? e : null;
+      this.bar = { tone: 'error', message: kept ? t('bar.recoveryFailedKept', { path: kept }) : t('bar.recoveryFailed') };
       return 0;
     }
     if (snaps.length === 0) return 0;

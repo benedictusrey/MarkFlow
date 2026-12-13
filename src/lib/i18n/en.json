@@ -54,6 +54,7 @@
   "bar.compareFailed": "Couldn't compare {name} with the version on disk.",
   "bar.recovered": "Recovered {count} unsaved documents from your last session.",
   "bar.recoveryFailed": "Couldn't check for unsaved documents from your last session.",
+  "bar.recoveryFailedKept": "Couldn't read the unsaved documents from your last session. Nothing was deleted: the file is kept at {path}.",
   "bar.recoveredOne": "Recovered 1 unsaved document from your last session.",
   "compare.title": "Compare {name}",
   "compare.body": "Lines marked − are only in your version. Lines marked + are only on disk.",
