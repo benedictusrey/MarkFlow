@@ -111,8 +111,11 @@
   });
 
   /** Called by the preview itself, so it is in place for a first patch that happens during the mount. */
-  function onPatched(enhanced: boolean, ar: HTMLElement) {
+  function onPatched(enhanced: boolean, ar: HTMLElement, chunk = false) {
     blockCache = null;
+    // Chunks of a long document coming into the page follow a scroll or a jump: holding the reading position
+    // again would throw the reader back to where the switch left them.
+    if (chunk) return;
     const sc = ar.closest<HTMLElement>('.mf-preview');
     if (!sc) return;
     if (!enhanced && pendingPreview !== null) {

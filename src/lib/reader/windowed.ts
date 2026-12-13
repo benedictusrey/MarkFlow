@@ -9,8 +9,12 @@
 // are escaped (text has no raw `<`), and there are no comments or raw-text elements. That is what makes a scan of the
 // string enough to find where top-level blocks end.
 
-/** Documents whose HTML is longer than this are windowed; shorter ones are put in the page whole, as before. */
-export const WINDOW_THRESHOLD = 256 * 1024;
+/**
+ * Documents whose HTML is longer than this are windowed; shorter ones are put in the page whole, as before. The
+ * 100 KB document of the A15 benchmarks renders to about 400 KB and stays whole; the 1 MB one of the RAM budget
+ * (about 4 MB of HTML) is windowed.
+ */
+export const WINDOW_THRESHOLD = 512 * 1024;
 /** A chunk ends at the first block boundary past this many characters of HTML. */
 export const CHUNK_CHARS = 24 * 1024;
 /** Height a chunk is given before it has been seen, per character of its HTML, until real chunks are measured. */

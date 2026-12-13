@@ -348,7 +348,7 @@ describe('Preview', () => {
     document.addEventListener('mf-patched', seen);
     render(Preview, { text: 'x', path: null, docId: 'p' });
     await vi.waitFor(() => expect(seen).toHaveBeenCalled());
-    expect(seen.mock.calls[0]![0].detail).toEqual({ enhanced: false });
+    expect(seen.mock.calls[0]![0].detail).toEqual({ enhanced: false, chunk: false });
     document.removeEventListener('mf-patched', seen);
   });
 
@@ -401,7 +401,7 @@ describe('Preview', () => {
     const seen = vi.fn();
     render(Preview, { text: 'same', path: null, docId: 'p', onpatched: seen });
     await tick();
-    expect(seen).toHaveBeenCalledWith(false, body());
+    expect(seen).toHaveBeenCalledWith(false, body(), false);
   });
 
   it('tells the shell when a large document is held back and when the reader asks for it', async () => {
@@ -554,5 +554,32 @@ describe('Preview of a long document (windowed, R139)', () => {
     render(Preview, { text: 'short', path: null, docId: 's' });
     await vi.waitFor(() => expect(body().querySelectorAll(':scope > p').length).toBe(51));
     expect(body().querySelector('.mf-hold')).toBeNull();
+  });
+
+  // I2 (24c review): patching keeps an expanded <details> open; letting its chunk go and bringing it back must too.
+  it('keeps an opened <details> open when its chunk is let go and comes back', async () => {
+    const html =
+      '<details data-sourcepos="1:1-3:10"><summary>More</summary><p>inside</p></details>\n' +
+      Array.from({ length: 2000 }, (_, i) => `<p data-sourcepos="${i + 5}:1-${i + 5}:9">${'w'.repeat(300)}</p>\n`).join('');
+    h.render.mockImplementation(async () => out(html));
+    render(Preview, { text: 'details', path: null, docId: 'd' });
+    await vi.waitFor(() => expect(body().querySelector('details')).not.toBeNull());
+    body().querySelector('details')!.open = true;
+
+    // Scrolled far down: every chunk in the page is far above the viewport.
+    const rect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const i = Number((this as HTMLElement).dataset?.mfChunk);
+      return Number.isInteger(i) ? new DOMRect(0, (i - 10) * 10_000, 100, 10) : new DOMRect(0, 0, 100, 10);
+    };
+    try {
+      document.querySelector('.mf-preview')!.dispatchEvent(new Event('scroll'));
+      await vi.waitFor(() => expect(body().querySelector('details')).toBeNull(), { timeout: 2000 });
+    } finally {
+      Element.prototype.getBoundingClientRect = rect;
+    }
+    const { revealLine } = await import('../editor/scrollSync');
+    revealLine(body(), 2);
+    expect(body().querySelector('details')?.open).toBe(true);
   });
 });

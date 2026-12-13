@@ -87,4 +87,41 @@ describe('Workspace', () => {
     expect(document.activeElement).toBe(document.querySelector('.cm-content'));
     radio.remove();
   });
+
+  // I1 (24c review): a long document's preview brings chunks into the page as the reader scrolls or jumps. Those
+  // loads must not re-apply the reading position held since the switch, or split-view sync and Outline jumps snap back.
+  it.each([
+    ['Preview (an Outline jump)', false],
+    ['split view (the editor drives the preview)', true],
+  ])('does not hold the reading position again when a chunk of a long document comes in: %s', async (_name, split) => {
+    const long = Array.from({ length: 2000 }, (_, i) => `<p data-sourcepos="${i + 1}:1-${i + 1}:9">${'w'.repeat(300)}</p>\n`).join('');
+    mockIPC((cmd) => (cmd === 'render_markdown' ? { html: long, headings: [], hasMath: false, hasMermaid: false, frontMatter: null } : null));
+    render(Workspace);
+    await settle();
+    ui.split = split;
+    // The render's own enhanced announcement holds the position once more: wait for it before watching.
+    let rendered = false;
+    const seen = (e: Event) => {
+      const d = (e as CustomEvent<{ enhanced: boolean; chunk: boolean }>).detail;
+      if (d.enhanced && !d.chunk) rendered = true;
+    };
+    document.addEventListener('mf-patched', seen);
+    setMode('preview', 'shortcut');
+    await vi.waitFor(() => expect(rendered).toBe(true), { timeout: 3000 });
+    document.removeEventListener('mf-patched', seen);
+    await settle();
+    expect(document.querySelector('.mf-prose .mf-hold')).not.toBeNull();
+    expect(h.restore).toHaveBeenCalled();
+    h.restore.mockClear();
+
+    const article = document.querySelector<HTMLElement>('.mf-prose')!;
+    expect(article.querySelector('[data-sourcepos^="1500:"]')).toBeNull();
+    const { revealLine } = await vi.importActual<typeof import('../editor/scrollSync')>('../editor/scrollSync');
+    revealLine(article, 1500);
+    expect(article.querySelector('[data-sourcepos^="1500:"]')).not.toBeNull();
+    // The chunk's enhance pass is announced a frame later; it must not move the reader.
+    await new Promise((r) => setTimeout(r, 50));
+    await settle();
+    expect(h.restore).not.toHaveBeenCalled();
+  });
 });

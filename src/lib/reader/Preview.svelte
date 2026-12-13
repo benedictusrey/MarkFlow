@@ -15,12 +15,18 @@
   const chunkHeights = new Map<string, number>();
   /** Pixels per character of chunk HTML, learnt from chunks that were measured: the estimate for unseen ones. */
   const density = { px: 0, chars: 0 };
+  /**
+   * The `<details>` a reader opened in chunks that were let go, by chunk key: their positions among the chunk's
+   * `<details>`. Put back when the chunk comes into the page again, so an opened one stays open (A11 patching rule).
+   */
+  const openDetails = new Map<string, number[]>();
 
   /** Drop the kept render (tests). */
   export function forgetRender(): void {
     last = null;
     loadedImages.clear();
     chunkHeights.clear();
+    openDetails.clear();
     density.px = density.chars = 0;
   }
 </script>
@@ -51,7 +57,7 @@
     path?: string | null;
     docId?: string;
     /** Called after every patch (and again once math, diagrams and code are drawn), with the article. */
-    onpatched?: (enhanced: boolean, article: HTMLElement) => void;
+    onpatched?: (enhanced: boolean, article: HTMLElement, chunk: boolean) => void;
     /** The document is too large to render until asked. */
     ongated?: () => void;
     /** The reader asked for the large document to be rendered. */
@@ -93,6 +99,13 @@
 
   /** The page's nodes for `out`: whole, or windowed when the document is long. */
   function fragmentFor(out: RenderOut, docId: string, dir: string | null): DocumentFragment {
+    // A windowed page holds its view itself (`keepView`); the browser's scroll anchoring would move it a second time.
+    // Its blocks also lay out at their real size (no `content-visibility` skipping, see prose.css), so the height
+    // keepView measures is the height the page settles at.
+    const windowed = out.html.length > WINDOW_THRESHOLD;
+    const sc = body.closest<HTMLElement>('.mf-preview');
+    if (sc) sc.style.overflowAnchor = windowed ? 'none' : '';
+    body.classList.toggle('mf-windowed', windowed);
     if (out.html.length <= WINDOW_THRESHOLD) {
       win = null;
       io?.disconnect();
@@ -132,6 +145,64 @@
     for (const el of body.querySelectorAll(':scope > .mf-hold')) io.observe(el);
   }
 
+  /** The top-level elements of live chunk `i`: from its marked first element up to the next chunk's first. */
+  function chunkElements(i: number): Element[] {
+    const out: Element[] = [];
+    let el: Element | null = body.querySelector(`:scope > [data-mf-chunk="${i}"]`);
+    while (el) {
+      out.push(el);
+      el = el.nextElementSibling;
+      if (el?.hasAttribute('data-mf-chunk')) break;
+    }
+    return out;
+  }
+
+  const detailsIn = (els: Element[]): HTMLDetailsElement[] =>
+    els.flatMap((e) => (e instanceof HTMLDetailsElement ? [e, ...e.querySelectorAll('details')] : [...e.querySelectorAll('details')]));
+
+  /**
+   * Run `patch` and keep the first block on screen where it was. Chunks coming in or going out above the viewport
+   * swap estimated heights for real ones; the browser's scroll anchoring cannot hold the view because the morph
+   * replaces the nodes it would anchor to. Used for chunk loads and releases, never for a new render (the shell
+   * places those itself).
+   */
+  function keepView(patch: () => void): void {
+    const sc = body.closest<HTMLElement>('.mf-preview');
+    if (!sc) return patch();
+    const top = sc.getBoundingClientRect().top;
+    let anchor: Element | null = null;
+    let offset = 0;
+    for (const el of body.children) {
+      if (el.classList.contains('mf-hold') || !el.hasAttribute('data-sourcepos')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.bottom > top) {
+        anchor = el;
+        offset = r.top - top;
+        break;
+      }
+    }
+    const key = anchor?.getAttribute('data-sourcepos');
+    patch();
+    if (!anchor || !key) return;
+    // By its source position, not by the node: the morph reuses nodes, so the same node may now hold another block.
+    const now = body.querySelector(`:scope > [data-sourcepos="${CSS.escape(key)}"]`);
+    if (now) sc.scrollTop += now.getBoundingClientRect().top - top - offset;
+  }
+
+  /** Put the page in line with the live chunks, then reopen the `<details>` the reader had open in them. */
+  function place(frag: DocumentFragment): void {
+    patchPreview(body, frag);
+    const w = win;
+    if (!w || openDetails.size === 0) return;
+    for (const i of w.live) {
+      const opened = openDetails.get(w.chunks[i]!.key);
+      if (!opened) continue;
+      const all = detailsIn(chunkElements(i));
+      for (const n of opened) all[n]?.setAttribute('open', '');
+      openDetails.delete(w.chunks[i]!.key);
+    }
+  }
+
   /**
    * Let go of live chunks far from the viewport (more than three screens above or four below), measuring each first
    * so its placeholder keeps the page the same height. True when something was let go.
@@ -152,6 +223,9 @@
       const bottom = starts[k + 1]?.getBoundingClientRect().top ?? end;
       if (bottom >= view.top - 3 * h && top <= view.bottom + 4 * h) return;
       const c = w.chunks[i]!;
+      const opened = detailsIn(chunkElements(i)).flatMap((d, n) => (d.open ? [n] : []));
+      if (opened.length) openDetails.set(c.key, opened);
+      else openDetails.delete(c.key);
       const height = Math.max(1, bottom - top);
       chunkHeights.set(c.key, height);
       density.px += height;
@@ -175,12 +249,14 @@
   async function recompose(): Promise<void> {
     const w = win;
     if (!w || !alive) return;
-    trim();
-    patchPreview(body, fragmentFor(w.out, w.docId, w.dir));
+    keepView(() => {
+      trim();
+      place(fragmentFor(w.out, w.docId, w.dir));
+    });
     observe();
     const still = () => alive && win === w;
     await enhance(body, w.out, still);
-    if (still()) announce(true);
+    if (still()) announce(true, true);
   }
 
   /** Put the chunk holding source `line` (and its neighbours) in the page now: the caller measures right after. */
@@ -190,10 +266,10 @@
     const want = [index - 1, index, index + 1].filter((i) => i >= 0 && i < w.chunks.length && !w.live.has(i));
     if (!want.length) return;
     for (const i of want) w.live.add(i);
-    patchPreview(body, fragmentFor(w.out, w.docId, w.dir));
+    keepView(() => place(fragmentFor(w.out, w.docId, w.dir)));
     observe();
     const still = () => alive && win === w;
-    void afterPaint().then(() => (still() ? enhance(body, w.out, still) : undefined)).then(() => (still() ? announce(true) : undefined));
+    void afterPaint().then(() => (still() ? enhance(body, w.out, still) : undefined)).then(() => (still() ? announce(true, true) : undefined));
   }
 
   function onRevealLine(e: Event): void {
@@ -206,8 +282,9 @@
     if (!win) return;
     clearTimeout(trimTimer);
     trimTimer = setTimeout(() => {
-      if (win && alive && trim()) {
-        patchPreview(body, fragmentFor(win.out, win.docId, win.dir));
+      const w = win;
+      if (w && alive && trim()) {
+        keepView(() => place(fragmentFor(w.out, w.docId, w.dir)));
         observe();
       }
     }, 250);
@@ -227,7 +304,7 @@
       // would hold back the switch's first frame.
       let painted: Promise<void> | null = null;
       if (own && !body.firstChild) {
-        patchPreview(body, fragmentFor(own.out, forDoc, dirOf(docPath)));
+        place(fragmentFor(own.out, forDoc, dirOf(docPath)));
         observe();
         announce(false);
         painted = afterPaint();
@@ -242,7 +319,7 @@
       if (mine !== seq || !alive || forDoc !== sourceId) return;
       last = { docId: forDoc, md: markdown, out };
     }
-    patchPreview(body, fragmentFor(out, forDoc, dirOf(docPath)));
+    place(fragmentFor(out, forDoc, dirOf(docPath)));
     observe();
     announce(false);
     const current = () => mine === seq && alive && forDoc === sourceId;
@@ -263,11 +340,15 @@
     });
   }
 
-  /** Tell the shell the page changed: `enhanced` once math, diagrams and code have been drawn as well. */
-  function announce(enhanced: boolean) {
+  /**
+   * Tell the shell the page changed: `enhanced` once math, diagrams and code have been drawn as well. `chunk` when
+   * only chunks of a long document came into the page (scrolling, a reveal): not a new render, so nothing that
+   * re-applies a reading position may follow it, or it would undo the scroll or jump that brought the chunk in.
+   */
+  function announce(enhanced: boolean, chunk = false) {
     // The callback first: it is in place before the first patch of a fresh mount, which can be this very task.
-    onpatched?.(enhanced, body);
-    body.dispatchEvent(new CustomEvent('mf-patched', { bubbles: true, detail: { enhanced } }));
+    onpatched?.(enhanced, body, chunk);
+    body.dispatchEvent(new CustomEvent('mf-patched', { bubbles: true, detail: { enhanced, chunk } }));
   }
 
   $effect(() => {

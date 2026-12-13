@@ -48,7 +48,7 @@ You asked for the smallest RAM footprint while staying a full app. Three options
 3. **One highlighter.** Preview code blocks use the same Lezer parsers as the editor (`@lezer/highlight`), not
    Shiki or Prism, so there is no second grammar engine or WASM.
 4. **Viewport-only work.** CodeMirror already renders only the visible viewport. Preview sections use
-   `content-visibility: auto`, and a long document's preview (rendered HTML over 256 KB) keeps only the chunks near
+   `content-visibility: auto`, and a long document's preview (rendered HTML over 512 KB) keeps only the chunks near
    the viewport in the DOM; the rest are placeholders of their measured height (`reader/windowed.ts`, R139).
    Mermaid lays diagrams out with dagre, not ELK, unless a diagram asks for ELK. Spelling and style checks run only
    on visible, changed blocks.

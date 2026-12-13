@@ -463,6 +463,12 @@
 
 /* A long document's preview: a chunk that is not in the page stands in as an empty block of its height
    (reader/windowed.ts). It takes no gap of its own; the block after it keeps its usual one. */
+/* A windowed page keeps only a few screens of blocks in the DOM: they lay out at their real size, so the view the
+   preview holds while chunks come and go is not moved afterwards by skipped blocks resolving their height. */
+.mf-prose.mf-windowed > * {
+  content-visibility: visible;
+}
+
 .mf-prose > .mf-hold {
   margin-block: 0;
   content-visibility: visible;

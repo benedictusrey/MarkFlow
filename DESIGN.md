@@ -178,15 +178,17 @@ same fixtures and scenarios as Task 24b, three runs each, median against the bud
 Mermaid and the sanitiser until the next full garbage collection, and Mermaid's ELK layout engine (1.5 MB of script,
 compiled and kept). What changed:
 
-1. **Windowed preview** (`src/lib/reader/windowed.ts`). Rendered HTML over 256 KB is cut into chunks of whole
+1. **Windowed preview** (`src/lib/reader/windowed.ts`). Rendered HTML over 512 KB is cut into chunks of whole
    top-level blocks (about 24 KB of HTML each). Only the chunks near the viewport are in the page; every other chunk
    is an empty `.mf-hold` block of its measured (or estimated) height that carries the chunk's source-line range, so
    scroll sync, the outline and Go to heading still find their line. An IntersectionObserver puts a chunk in the page
    as it comes within a screen of the viewport; chunks more than three screens above or four below are measured and
    let go again a quarter second after scrolling stops. Scroll sync and the outline ask for the chunk of a line
    (`mf-reveal-line`) before they measure, so a jump lands on real blocks. KaTeX and Mermaid run only on the chunks in
-   the page. Short documents are untouched. Known limits: Select all and Copy in a windowed preview take only the
-   chunks in the page, and an opened `<details>` closes again when its chunk is let go.
+   the page. Short documents are untouched. An opened `<details>` is remembered when its chunk is let go and
+   opened again when the chunk comes back; chunk loads never re-apply the reading position held since the switch, so
+   split-view sync and Outline jumps stay where they land. Known limit: Select all and Copy in a windowed preview take
+   only the chunks in the page.
 2. **Mermaid lays out with dagre**, its classic engine, unless a diagram asks for ELK itself; Mermaid is initialised
    only when its configuration changes (theme or export), not before every diagram.
 3. **The window scan allocates nothing per tag**: a hand scanner, not a regular expression with captures, so cutting
