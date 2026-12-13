@@ -1,7 +1,7 @@
 import { undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { clearMocks } from '@tauri-apps/api/mocks';
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { registerAllBuiltins } from '../../commands/builtin';
 import { execute } from '../../commands/registry';
@@ -211,9 +211,7 @@ describe('Outline', () => {
     render(Editor);
     await settle();
     const r = render(Outline);
-    await settle();
-    await new Promise((res) => setTimeout(res, 30));
-    await settle();
+    await waitFor(() => expect(screen.getAllByRole('button').length).toBeGreaterThan(0));
     return r;
   }
   const labels = () => screen.getAllByRole('button').map((b) => b.querySelector('.text')?.textContent);
@@ -225,10 +223,7 @@ describe('Outline', () => {
     await settle();
     showPanel('outline');
     render(Outline);
-    await settle();
-    await new Promise((res) => setTimeout(res, 30));
-    await settle();
-    expect(document.activeElement?.classList.contains('item')).toBe(true);
+    await waitFor(() => expect(document.activeElement?.classList.contains('item')).toBe(true));
   });
 
   it('lists the headings of the document on screen', async () => {
@@ -253,18 +248,13 @@ describe('Outline', () => {
     expect(documents.active.text).toBe(view().state.doc.toString());
     undo(view());
     expect(view().state.doc.toString()).toBe(DOC);
-    await new Promise((res) => setTimeout(res, 200));
-    await settle();
-    expect(labels()).toEqual(['Top', 'A', 'A1', 'B', 'B1', 'C']);
+    await waitFor(() => expect(labels()).toEqual(['Top', 'A', 'A1', 'B', 'B1', 'C']));
   });
 
   it('marks the section the caret is in, after the pause', async () => {
     await shown();
     view().dispatch({ selection: { anchor: DOC.indexOf('b sub') } });
-    await new Promise((res) => setTimeout(res, 250));
-    await settle();
-    const current = document.querySelector('[aria-current="location"] .text')?.textContent;
-    expect(current).toBe('B1');
+    await waitFor(() => expect(document.querySelector('[aria-current="location"] .text')?.textContent).toBe('B1'));
   });
 
   it('follows typing after a pause, not on every key', async () => {
@@ -272,9 +262,7 @@ describe('Outline', () => {
     view().dispatch({ changes: { from: DOC.length, insert: '\n## D\n' } });
     await settle();
     expect(labels()).not.toContain('D');
-    await new Promise((res) => setTimeout(res, 250));
-    await settle();
-    expect(labels()).toContain('D');
+    await waitFor(() => expect(labels()).toContain('D'));
   });
 
   it('says so when there are no headings', async () => {
@@ -311,10 +299,10 @@ describe('Folder search', () => {
     expect(screen.getAllByRole('region')).toHaveLength(2);
     expect(document.querySelector('mark')?.textContent).toBe('hello');
     await fireEvent.click(screen.getAllByRole('button').find((b) => b.textContent?.includes('say '))!);
-    await new Promise((res) => setTimeout(res, 60));
-    await settle();
-    expect(documents.active.path).toBe(`${ROOT}\\a.md`);
-    expect(view().state.doc.lineAt(view().state.selection.main.head).number).toBe(3);
+    await waitFor(() => {
+      expect(documents.active.path).toBe(`${ROOT}\\a.md`);
+      expect(view().state.doc.lineAt(view().state.selection.main.head).number).toBe(3);
+    });
   });
 
   it('the switches reach the backend and a new search replaces the old one', async () => {

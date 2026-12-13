@@ -19,6 +19,8 @@
 
   let headings = $state.raw<OutlineHeading[]>([]);
   let current = $state(-1);
+  /** The headings have been read at least once (a parse still running at mount reads as "not yet"). */
+  let headingsRead = $state(false);
   let list: HTMLElement | undefined = $state();
   let drag = $state<{ index: number; drop: Drop | null } | null>(null);
   let pending: { index: number; y: number; pointerId: number } | null = null;
@@ -29,6 +31,7 @@
     if (!ed) {
       headings = [];
       current = -1;
+      headingsRead = true;
       return;
     }
     const st = ed.view.state;
@@ -38,6 +41,7 @@
       later();
       return;
     }
+    headingsRead = true;
     const same = hs.length === headings.length && hs.every((h, i) => h.from === headings[i]!.from && h.text === headings[i]!.text && h.level === headings[i]!.level);
     if (!same) headings = hs;
     current = currentHeading(hs, st.selection.main.head);
@@ -175,9 +179,11 @@
   }
 
   // Keys move into the list when the command asked for the Outline.
-  // A request made before this panel finished loading is still pending when it mounts.
+  // A request made before this panel finished loading is still pending when it mounts, and it waits until the
+  // headings have been read: a parse still running at mount must not use the request up on an empty list.
   $effect(() => {
     void sidebar.focusToken;
+    if (!headingsRead) return;
     untrack(() => {
       if (sidebar.pending !== 'outline') return;
       sidebar.pending = null;
