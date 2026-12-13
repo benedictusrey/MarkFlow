@@ -116,9 +116,18 @@ impl IgnoreStore {
         match std::fs::metadata(&src_file) {
             Ok(_) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => {
+                self.flag_destination(to);
+                return Err(e.to_string());
+            }
         }
-        let src = self.try_get(from)?;
+        let src = match self.try_get(from) {
+            Ok(src) => src,
+            Err(e) => {
+                self.flag_destination(to);
+                return Err(e);
+            }
+        };
         let dst = self.try_get(to)?;
         let mut rules = src.rules;
         rules.extend(dst.rules);
@@ -127,6 +136,19 @@ impl IgnoreStore {
             Ok(()) => Ok(true),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
             Err(e) => Err(e.to_string()),
+        }
+    }
+}
+
+impl IgnoreStore {
+    /// R113: a source sidecar that exists but cannot be read may hold "never send": the file under its new name is
+    /// marked never send (its own rules kept), so a rename cannot launder the flag. A destination that cannot be read
+    /// is left alone: the AI gate already refuses on it.
+    fn flag_destination(&self, to: &Path) {
+        if let Ok(dst) = self.try_get(to) {
+            if let Err(e) = self.set(to, &DocIgnores { rules: dst.rules, never_send: true }) {
+                eprintln!("markflow: could not mark {} never send: {e}", to.display());
+            }
         }
     }
 }
@@ -302,7 +324,8 @@ mod tests {
         std::fs::write(s.file_for(a), b"{broken").unwrap();
         assert!(s.move_sidecar(a, b).is_err());
         assert_eq!(std::fs::read(s.file_for(a)).unwrap(), b"{broken");
-        assert!(!s.file_for(b).exists());
+        // R113: the unread source may have said "never send"; the renamed file must not send in its place.
+        assert_eq!(s.try_get(b).unwrap(), DocIgnores { rules: vec![], never_send: true });
         // A damaged destination: the source stays, and the destination is not overwritten.
         s.set(a, &DocIgnores { rules: vec![], never_send: true }).unwrap();
         std::fs::write(s.file_for(b), b"{bad").unwrap();
