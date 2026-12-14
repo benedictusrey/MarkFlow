@@ -2,17 +2,17 @@
 
 ![MarkFlow: Markdown, written beautifully. A calm, native Markdown editor for Windows, with a ribbon you already know.](docs/banners/banner-1-write.jpg)
 
-**A calm, fast Markdown editor for Windows.**<br>
+**A calm, fast Markdown editor for Windows, macOS and Linux.**<br>
 Write with live styling and a ribbon you already know, then read the same file as a finished page.<br>
 Your notes stay plain `.md` files, saved exactly as you wrote them.
 
 [![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-6D8BFF?style=flat-square)](../../releases)
-[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0E1320?style=flat-square&logo=windows&logoColor=white)](#install)
+[![Windows, macOS and Linux](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-0E1320?style=flat-square)](#install)
 [![Licence: GPL-3.0 or later](https://img.shields.io/badge/licence-GPL--3.0--or--later-6D8BFF?style=flat-square)](LICENSE)
 [![Offline first, no telemetry](https://img.shields.io/badge/privacy-offline%20first%2C%20no%20telemetry-4FC8B8?style=flat-square)](#privacy-and-security)
 [![Built with Tauri 2, Rust and Svelte 5](https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20Svelte%205-F08A7E?style=flat-square)](#how-its-built)
 
-### [Download for Windows](../../releases/latest)
+### [Download for Windows, macOS and Linux](../../releases/latest)
 
 [Why MarkFlow](#why-markflow) &nbsp;·&nbsp; [Features](#features) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp;
 [Shortcuts](#keyboard-shortcuts) &nbsp;·&nbsp; [Privacy](#privacy-and-security) &nbsp;·&nbsp;
@@ -33,7 +33,7 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 | | |
 |---|---|
 | **Plain files are sacred** | A file you open and don't change saves back byte for byte, in its own encoding and line endings. |
-| **Fast before fancy** | A native Windows app on Tauri and Rust, not a browser in a box. Every feature has a speed and memory budget, checked by the tests. |
+| **Fast before fancy** | A native desktop app on Tauri and Rust, not a browser in a box. Every feature has a speed and memory budget, checked by the tests. |
 | **Help without nagging** | Suggestions wait until you pause, never interrupt, and switch off in one click. |
 | **Everything by keyboard** | Every command is in the ribbon, the command palette and a shortcut. |
 | **Offline by default** | Nothing leaves your PC unless you turn it on. |
@@ -54,7 +54,7 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
   are saved next to your document.
 - **Find your way.** Outline (drag a heading to move its whole section), Explorer, folder search and quick open
   (**Ctrl+P**).
-- **Export** to HTML, PDF and Word, or print.
+- **Export** to HTML, PDF (on Windows) and Word, or print.
 
 ### Familiar tools. Your colours. Plain files.
 
@@ -70,7 +70,7 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 
 ### Quiet help, on your terms
 
-- **Spelling** through Windows' own spell checker, and **Markdown checks** (broken links, missing image
+- **Spelling** through your system's own spell checker, and **Markdown checks** (broken links, missing image
   descriptions, skipped heading levels) with one-click fixes.
 - **Completions** for links, headings, images, code languages and emoji, only after Markdown syntax such as `[` or
   `](`, never on plain prose.
@@ -81,7 +81,7 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 ### Never lose work
 
 - **Safe saving:** MarkFlow writes a temporary file and swaps it in, so a failed save can't damage your file.
-- **Crash recovery:** unsaved documents, even untitled ones, come back after a crash or a Windows restart.
+- **Crash recovery:** unsaved documents, even untitled ones, come back after a crash or a restart.
 - **Version history:** a local snapshot on every save, to compare with and restore.
 - **Changed on disk:** edits made by other apps reload automatically, or MarkFlow asks first if you have unsaved
   changes.
@@ -104,27 +104,57 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 
 ## Install
 
-### Requirements
+Every release has one installer per system on the **[latest release](../../releases/latest)** page.
 
-Windows 10 (1809 or later) or Windows 11, 64-bit.
+| System | Download | Runs on |
+|---|---|---|
+| Windows | `MarkFlow_1.0.0_x64-setup.exe` | Windows 10 (1809 or later) and 11, 64-bit; ARM PCs through emulation |
+| macOS | `MarkFlow_1.0.0_universal.dmg` | macOS 11 Big Sur or later, Apple silicon and Intel |
+| Linux | `MarkFlow_1.0.0_amd64.AppImage` | Most 64-bit distributions from 2022 on (Ubuntu 22.04, Fedora 36, Debian 12 and newer) |
 
-### Three steps
+### Windows
 
-1. Download `MarkFlow_1.0.0_x64-setup.exe` from the **[latest release](../../releases/latest)**.
-2. Run it. It installs for your user only, with no administrator rights, and fetches Microsoft WebView2 if your PC
-   doesn't have it (Windows 11 already does).
-3. Open any Markdown file. MarkFlow registers `.md`, `.markdown`, `.mdown` and `.mkd`, and appears in *Open with* for
+1. Run `MarkFlow_1.0.0_x64-setup.exe`. It installs for your user only, with no administrator rights, and fetches
+   Microsoft WebView2 if your PC doesn't have it (Windows 11 already does).
+2. Open any Markdown file. MarkFlow registers `.md`, `.markdown`, `.mdown` and `.mkd`, and appears in *Open with* for
    `.txt` without taking it over.
 
-### If Windows SmartScreen warns you
+The installer isn't code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*. Choose
+**More info**, then **Run anyway**.
+
+### macOS
+
+1. Open `MarkFlow_1.0.0_universal.dmg` and drag **MarkFlow** into **Applications**.
+2. The first time, **right-click MarkFlow → Open**, then **Open** again. The app isn't notarised by Apple yet, so a
+   plain double-click is refused once. If macOS says the app "is damaged", run this once in Terminal:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/MarkFlow.app
+   ```
+
+### Linux
+
+1. Make the AppImage executable and run it:
+
+   ```bash
+   chmod +x MarkFlow_1.0.0_amd64.AppImage
+   ./MarkFlow_1.0.0_amd64.AppImage
+   ```
+
+2. On Ubuntu 22.04 and later, AppImages need FUSE 2 once: `sudo apt install libfuse2` (`libfuse2t64` on 24.04).
+
+### Check your download
 
 > [!NOTE]
-> The installer isn't code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*. Choose
-> **More info**, then **Run anyway**. To check your download first, compare its SHA-256 with the one in the
-> [release notes](docs/releases/v1.0.0/release-notes.md):
+> Each release lists the SHA-256 of every file in `SHA256SUMS.txt`. Compare yours before you install:
 >
 > ```powershell
-> Get-FileHash .\MarkFlow_1.0.0_x64-setup.exe -Algorithm SHA256
+> Get-FileHash .\MarkFlow_1.0.0_x64-setup.exe -Algorithm SHA256   # Windows
+> ```
+>
+> ```bash
+> shasum -a 256 MarkFlow_1.0.0_universal.dmg                      # macOS
+> sha256sum MarkFlow_1.0.0_amd64.AppImage                         # Linux
 > ```
 
 ## Keyboard shortcuts
@@ -139,7 +169,8 @@ Windows 10 (1809 or later) or Windows 11, 64-bit.
 | Heading 1 to 6 | **Ctrl+1** to **Ctrl+6** | | Preferences | **Ctrl+,** |
 | Insert link | **Ctrl+K** | | Full screen | **F11** |
 
-Every shortcut is listed, searchable and printable, under *Help → Keyboard shortcuts*.
+On macOS, **Ctrl** in these shortcuts is **⌘** and **Alt** is **⌥**. Every shortcut is listed, searchable and
+printable, under *Help → Keyboard shortcuts*.
 
 ## Privacy and security
 
@@ -148,7 +179,8 @@ Every shortcut is listed, searchable and printable, under *Help → Keyboard sho
 - **No telemetry, no account.** MarkFlow collects nothing and never asks you to sign in.
 - **Offline by default.** It goes online only for what you turn on: AI, update checks (off until you opt in), and
   web images inside your documents (which you can block in *Preferences*).
-- **Your AI keys stay in Windows Credential Manager,** never in a settings file and never in the app's web view.
+- **Your AI keys stay in the system keychain** (Windows Credential Manager, macOS Keychain or the Linux Secret
+  Service), never in a settings file and never in the app's web view.
   Requests leave from the Rust core over HTTPS.
 - **You see what AI sees.** The first use of a provider shows exactly what will be sent; only the selection or
   paragraph you're working on goes, and any document can be marked *Never send to AI*.
@@ -164,7 +196,7 @@ Found a security problem? Please report it privately through
 
 ## Build from source
 
-### Prerequisites
+### Prerequisites (Windows)
 
 - **Windows 10 or 11** (x64). WebView2 comes with Windows 11; the installer fetches it on Windows 10 if missing.
 - **Node.js 22+** and npm.
@@ -303,17 +335,23 @@ before it is installed, and requests require TLS 1.2 or newer.
 
 </details>
 
-### Linux notes
+### Building on macOS and Linux
 
-MarkFlow targets Windows; the Linux build compiles but is not tested in CI. On Linux you need, besides Tauri's
-[Linux prerequisites](https://tauri.app/start/prerequisites/) (WebKitGTK 4.1 and friends):
+The release workflow ([.github/workflows/release.yml](.github/workflows/release.yml)) builds and starts all three
+installers on every tag. To build locally, follow Tauri's [prerequisites](https://tauri.app/start/prerequisites/)
+for your system, then:
 
-- **OpenSSL** development headers (`libssl-dev` on Debian/Ubuntu, `openssl-devel` on Fedora): AI requests and the
-  updater use the system TLS library (`native-tls`).
-- A **Hunspell dictionary** for spelling suggestions, read through the `spellbook` crate: `en_US.aff` and
-  `en_US.dic` from the app's `dictionaries/` resources, or from `/usr/share/hunspell` or `/usr/share/myspell` (the
-  `hunspell-en-us` package). Without one, spelling suggestions are simply off.
-- A Secret Service provider (GNOME Keyring or KWallet) to store AI API keys.
+- **macOS:** `npx tauri build --target universal-apple-darwin --bundles dmg` (after
+  `rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
+- **Linux:** `npx tauri build --bundles appimage`, with WebKitGTK 4.1 and the **OpenSSL** development headers
+  (`libssl-dev` on Debian/Ubuntu, `openssl-devel` on Fedora): AI requests and the updater use the system TLS library
+  (`native-tls`).
+
+On Linux, spelling reads a **Hunspell dictionary** (`en_US.aff` and `en_US.dic`) from `/usr/share/hunspell` or
+`/usr/share/myspell` (the `hunspell-en-us` package); without one, spelling suggestions are simply off. AI keys need a
+Secret Service provider (GNOME Keyring or KWallet).
+
+PDF export, the Jump List, Mica and the WebView2 memory tuning are Windows features; the other systems skip them.
 
 ## How it's built
 

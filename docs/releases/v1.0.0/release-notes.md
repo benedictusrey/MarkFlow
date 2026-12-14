@@ -1,38 +1,49 @@
 # MarkFlow 1.0.0
 
-The first release of MarkFlow: a calm, fast Markdown editor for Windows. Write with live styling and a Word-style
-ribbon, then read the same file as a finished page. Your notes stay plain `.md` files.
+The first release of MarkFlow: a calm, fast Markdown editor for Windows, macOS and Linux. Write with live styling and
+a Word-style ribbon, then read the same file as a finished page. Your notes stay plain `.md` files.
 
 ## Highlights
 
 - **Write and read:** live-styled Markdown, a Preview that renders tables, Mermaid diagrams and KaTeX maths, and a
-  split view. Ctrl+E switches between them.
+  split view. Ctrl+E (⌘E on macOS) switches between them.
 - **Familiar tools:** a ribbon with KeyTips (Alt), a command palette (Ctrl+Shift+P), Outline, Explorer and folder
   search.
 - **Make it yours:** eight built-in themes, and a Theme Studio that builds your own with readable contrast and
   imports VS Code themes.
-- **Quiet help:** Windows spelling, Markdown checks with one-click fixes, and completions that appear only after
+- **Quiet help:** system spelling, Markdown checks with one-click fixes, and completions that appear only after
   Markdown syntax.
 - **Optional AI:** rewrite, summarise, translate or continue writing with Anthropic, OpenAI, Google Gemini,
-  OpenRouter, Ollama, LM Studio or any compatible endpoint. Off until you set it up; keys stay in Windows
-  Credential Manager.
+  OpenRouter, Ollama, LM Studio or any compatible endpoint. Off until you set it up; keys stay in the system keychain.
 - **Never lose work:** safe saving, crash recovery for unsaved documents, and local version history.
-- **Export:** HTML, PDF and Word.
+- **Export:** HTML, PDF (Windows) and Word.
 - **Private by default:** no telemetry, no account, offline unless you turn something on.
 
 ## Install
 
-Download `MarkFlow_1.0.0_x64-setup.exe` below and run it. It installs for your user only and needs Windows 10
-(1809 or later) or Windows 11, 64-bit.
+| System | Download | Runs on |
+|---|---|---|
+| Windows | `MarkFlow_1.0.0_x64-setup.exe` | Windows 10 (1809 or later) and 11, 64-bit; ARM PCs through emulation |
+| macOS | `MarkFlow_1.0.0_universal.dmg` | macOS 11 or later, Apple silicon and Intel |
+| Linux | `MarkFlow_1.0.0_amd64.AppImage` | Most 64-bit distributions from 2022 on |
 
-The installer is not code-signed yet, so Windows SmartScreen may warn you: choose **More info**, then **Run anyway**.
-Check that your download is intact first:
+The installers are not code-signed yet:
 
-```powershell
-Get-FileHash .\MarkFlow_1.0.0_x64-setup.exe -Algorithm SHA256
-```
+- **Windows:** if SmartScreen warns you, choose **More info**, then **Run anyway**.
+- **macOS:** drag MarkFlow into Applications, then the first time **right-click → Open**. If macOS says the app is
+  damaged, run `xattr -dr com.apple.quarantine /Applications/MarkFlow.app` once.
+- **Linux:** `chmod +x MarkFlow_1.0.0_amd64.AppImage`, then run it. Ubuntu 22.04 and later need `libfuse2` once.
 
-SHA-256: `994e7567d3b1c3d4893fb24982698b4002e4ce1b5a9b3c55497a29966dab1d9a`
+Check that your download is intact: compare its SHA-256 with `SHA256SUMS.txt` on this release
+(`Get-FileHash <file> -Algorithm SHA256` on Windows, `shasum -a 256 <file>` on macOS, `sha256sum <file>` on Linux).
+
+## Platform notes
+
+- PDF export, the Jump List and the Mica window backdrop are Windows only.
+- Spelling uses Windows' spell checker, macOS's own spell checker, or a Hunspell dictionary on Linux
+  (`hunspell-en-us`).
+- AI keys are kept in Windows Credential Manager, the macOS Keychain, or the Linux Secret Service (GNOME Keyring or
+  KWallet).
 
 ## Licence
 
