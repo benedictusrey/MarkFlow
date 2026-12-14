@@ -18,7 +18,7 @@ jobs:
           - os: windows-latest
             args: --bundles nsis
             smoke: ''
-          - os: macos-latest
+          - os: macos-15
             args: --target universal-apple-darwin --bundles dmg
             smoke: >-
               hdiutil attach -nobrowse -mountpoint /tmp/markflow src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg &&
@@ -41,7 +41,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.os == 'macos-15' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: swatinem/rust-cache@v2
         with:
