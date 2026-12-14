@@ -2,6 +2,8 @@
   "name": "markflow",
   "private": true,
   "version": "1.0.0",
+  "license": "GPL-3.0-only",
+  "author": "Benedictus RH (https://github.com/benedictusrey)",
   "type": "module",
   "scripts": {
     "dev": "vite",
