@@ -32,7 +32,7 @@ Check that your download is intact first:
 Get-FileHash .\MarkFlow_1.0.0_x64-setup.exe -Algorithm SHA256
 ```
 
-SHA-256: `f4352e54c67b561536dd4e79de00c42460b99145a79c8df068552a9fe0eaa5c3`
+SHA-256: `994e7567d3b1c3d4893fb24982698b4002e4ce1b5a9b3c55497a29966dab1d9a`
 
 ## Licence
 
