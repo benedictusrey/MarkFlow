@@ -30,7 +30,13 @@ export interface Command {
 
 const commands = new Map<string, Command>();
 const listeners = new Set<() => void>();
-let provider: () => CommandContext = () => ({ platform: 'win' });
+/** macOS uses ⌘ for `Mod-` shortcuts; Windows and Linux use Ctrl. */
+export function platformOf(userAgent: string): CommandContext['platform'] {
+  return /Macintosh|Mac OS X/.test(userAgent) ? 'mac' : 'win';
+}
+
+const platform = platformOf(typeof navigator === 'undefined' ? '' : navigator.userAgent);
+let provider: () => CommandContext = () => ({ platform });
 
 function notify(): void {
   for (const l of [...listeners]) l();

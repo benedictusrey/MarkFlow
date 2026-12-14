@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { all, execute, get, register, setContextProvider, subscribe, type Command } from './registry';
+import { all, execute, get, platformOf, register, setContextProvider, subscribe, type Command } from './registry';
 
 const cleanups: Array<() => void> = [];
 function reg(cmd: Command) {
@@ -75,5 +75,14 @@ describe('registry', () => {
     unsub();
     reg({ id: 'a.sub2', title: 'a', run: () => {} });
     expect(l).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('platformOf', () => {
+  it('reads macOS from the WebKit user agent and everything else as Ctrl-based', () => {
+    expect(platformOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)')).toBe('mac');
+    expect(platformOf('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Edg/131.0')).toBe('win');
+    expect(platformOf('Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)')).toBe('win');
+    expect(platformOf('')).toBe('win');
   });
 });

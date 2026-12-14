@@ -1,5 +1,5 @@
-//! NSSpellChecker on macOS. Not compiled on Windows and not verified there: it is written to the same trait as the
-//! Windows backend and needs a build on a Mac before it is relied on.
+//! NSSpellChecker on macOS. Not built yet (see `platform_backend` in mod.rs) and not verified: it is written to the
+//! same trait as the Windows backend and needs a build on a Mac before it is relied on.
 //!
 //! Known limitation: AppKit documents `NSSpellChecker` as a main-thread object, while the suggestion checks run on
 //! worker threads (`spawn_blocking`). The generated bindings of objc2-app-kit 0.3 do not demand a `MainThreadMarker`

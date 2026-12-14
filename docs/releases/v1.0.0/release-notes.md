@@ -11,8 +11,8 @@ a Word-style ribbon, then read the same file as a finished page. Your notes stay
   search.
 - **Make it yours:** eight built-in themes, and a Theme Studio that builds your own with readable contrast and
   imports VS Code themes.
-- **Quiet help:** system spelling, Markdown checks with one-click fixes, and completions that appear only after
-  Markdown syntax.
+- **Quiet help:** system spelling (Windows and Linux), Markdown checks with one-click fixes, and completions that
+  appear only after Markdown syntax.
 - **Optional AI:** rewrite, summarise, translate or continue writing with Anthropic, OpenAI, Google Gemini,
   OpenRouter, Ollama, LM Studio or any compatible endpoint. Off until you set it up; keys stay in the system keychain.
 - **Never lose work:** safe saving, crash recovery for unsaved documents, and local version history.
@@ -30,8 +30,9 @@ a Word-style ribbon, then read the same file as a finished page. Your notes stay
 The installers are not code-signed yet:
 
 - **Windows:** if SmartScreen warns you, choose **More info**, then **Run anyway**.
-- **macOS:** drag MarkFlow into Applications, then the first time **right-click → Open**. If macOS says the app is
-  damaged, run `xattr -dr com.apple.quarantine /Applications/MarkFlow.app` once.
+- **macOS:** drag MarkFlow into Applications and open it once; when macOS refuses, go to **System Settings →
+  Privacy & Security** and choose **Open Anyway**. If macOS says the app is damaged, run
+  `xattr -dr com.apple.quarantine /Applications/MarkFlow.app` once.
 - **Linux:** `chmod +x MarkFlow_1.0.0_amd64.AppImage`, then run it. Ubuntu 22.04 and later need `libfuse2` once.
 
 Check that your download is intact: compare its SHA-256 with `SHA256SUMS.txt` on this release
@@ -40,8 +41,8 @@ Check that your download is intact: compare its SHA-256 with `SHA256SUMS.txt` on
 ## Platform notes
 
 - PDF export, the Jump List and the Mica window backdrop are Windows only.
-- Spelling uses Windows' spell checker, macOS's own spell checker, or a Hunspell dictionary on Linux
-  (`hunspell-en-us`).
+- Spelling uses Windows' spell checker, or a Hunspell dictionary on Linux (`hunspell-en-us`). Spelling on macOS
+  comes in a later release.
 - AI keys are kept in Windows Credential Manager, the macOS Keychain, or the Linux Secret Service (GNOME Keyring or
   KWallet).
 

@@ -54,7 +54,7 @@ jobs:
         if: matrix.os == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev xvfb dbus
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libdbus-1-dev patchelf libssl-dev xvfb dbus
 
       - run: npm ci
 
@@ -71,4 +71,6 @@ jobs:
       - name: Smoke test (the app starts and stays up for 15 s)
         if: matrix.smoke != ''
         shell: bash
+        env:
+          WEBKIT_DISABLE_COMPOSITING_MODE: 1 # WebKitGTK under Xvfb has no GPU
         run: ${{ matrix.smoke }}

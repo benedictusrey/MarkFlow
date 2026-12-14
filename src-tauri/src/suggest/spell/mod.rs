@@ -12,8 +12,6 @@ use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
 pub mod hunspell;
-#[cfg(target_os = "macos")]
-pub mod macos;
 #[cfg(windows)]
 pub mod windows;
 
@@ -48,11 +46,10 @@ pub trait SpellBackend: Send + Sync {
 pub fn platform_backend() -> Arc<dyn SpellBackend> {
     #[cfg(windows)]
     return Arc::new(windows::WindowsSpell::new());
-    #[cfg(target_os = "macos")]
-    return Arc::new(macos::MacSpell);
     #[cfg(target_os = "linux")]
     return Arc::new(hunspell::Hunspell::new());
-    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    // shortcut: macOS has no checker yet; macos.rs (NSSpellChecker) is not built until its calls run on the main thread.
+    #[cfg(not(any(windows, target_os = "linux")))]
     return Arc::new(Unavailable);
 }
 

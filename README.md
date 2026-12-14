@@ -70,8 +70,8 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 
 ### Quiet help, on your terms
 
-- **Spelling** through your system's own spell checker, and **Markdown checks** (broken links, missing image
-  descriptions, skipped heading levels) with one-click fixes.
+- **Spelling** through your system's own spell checker (Windows and Linux; macOS comes later), and **Markdown
+  checks** (broken links, missing image descriptions, skipped heading levels) with one-click fixes.
 - **Completions** for links, headings, images, code languages and emoji, only after Markdown syntax such as `[` or
   `](`, never on plain prose.
 - **Optional AI**, off until you set it up: rewrite, shorten, translate, summarise or continue writing. Use Anthropic
@@ -125,8 +125,9 @@ The installer isn't code-signed yet, so Windows SmartScreen may say *"Windows pr
 ### macOS
 
 1. Open `MarkFlow_1.0.0_universal.dmg` and drag **MarkFlow** into **Applications**.
-2. The first time, **right-click MarkFlow → Open**, then **Open** again. The app isn't notarised by Apple yet, so a
-   plain double-click is refused once. If macOS says the app "is damaged", run this once in Terminal:
+2. Open it once. The app isn't notarised by Apple yet, so macOS refuses the first launch. Go to **System Settings →
+   Privacy & Security**, scroll down and choose **Open Anyway** next to MarkFlow. If macOS says the app "is damaged"
+   instead, run this once in Terminal:
 
    ```bash
    xattr -dr com.apple.quarantine /Applications/MarkFlow.app
@@ -337,8 +338,8 @@ before it is installed, and requests require TLS 1.2 or newer.
 
 ### Building on macOS and Linux
 
-The release workflow ([.github/workflows/release.yml](.github/workflows/release.yml)) builds and starts all three
-installers on every tag. To build locally, follow Tauri's [prerequisites](https://tauri.app/start/prerequisites/)
+The release workflow ([.github/workflows/release.yml](.github/workflows/release.yml)) builds all three
+installers on every tag and starts the macOS and Linux builds as a smoke test. To build locally, follow Tauri's [prerequisites](https://tauri.app/start/prerequisites/)
 for your system, then:
 
 - **macOS:** `npx tauri build --target universal-apple-darwin --bundles dmg` (after
