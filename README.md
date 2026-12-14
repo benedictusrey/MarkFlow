@@ -1,169 +1,151 @@
 <div align="center">
 
-<img src="icon/MarkFlow_icon_app.png" alt="MarkFlow icon" width="112" height="112">
+![MarkFlow: Markdown, written beautifully. A calm, native Markdown editor for Windows, with a ribbon you already know.](docs/banners/banner-1-write.jpg)
 
-# MarkFlow
-
-**Markdown, written beautifully.**
-
-A calm, fast Markdown editor for Windows: write with live styling and a ribbon you already know,<br>
-then read the same file as a finished page. Your notes stay plain `.md` files.
+**A calm, fast Markdown editor for Windows.**<br>
+Write with live styling and a ribbon you already know, then read the same file as a finished page.<br>
+Your notes stay plain `.md` files, saved exactly as you wrote them.
 
 [![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-6D8BFF?style=flat-square)](../../releases)
 [![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0E1320?style=flat-square&logo=windows&logoColor=white)](#install)
-[![Built with Tauri 2](https://img.shields.io/badge/Tauri-2-4FC8B8?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
-[![Svelte 5](https://img.shields.io/badge/Svelte-5-F08A7E?style=flat-square&logo=svelte&logoColor=white)](https://svelte.dev)
-[![Rust](https://img.shields.io/badge/Rust-stable-0E1320?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![Licence: GPL-3.0 or later](https://img.shields.io/badge/licence-GPL--3.0--or--later-6D8BFF?style=flat-square)](LICENSE)
 [![Offline first, no telemetry](https://img.shields.io/badge/privacy-offline%20first%2C%20no%20telemetry-4FC8B8?style=flat-square)](#privacy-and-security)
+[![Built with Tauri 2, Rust and Svelte 5](https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20Svelte%205-F08A7E?style=flat-square)](#how-its-built)
 
-**[Download for Windows](../../releases/latest)** &nbsp;&nbsp;
-[Features](#features) &nbsp;&nbsp;
-[Shortcuts](#keyboard-shortcuts) &nbsp;&nbsp;
-[Privacy](#privacy-and-security) &nbsp;&nbsp;
-[Build it yourself](#build-from-source)
+### [Download for Windows](../../releases/latest)
+
+[Features](#features) &nbsp;&nbsp; [Install](#install) &nbsp;&nbsp; [Shortcuts](#keyboard-shortcuts) &nbsp;&nbsp;
+[Privacy](#privacy-and-security) &nbsp;&nbsp; [Build from source](#build-from-source)
 
 </div>
 
-<!-- ![MarkFlow: Markdown, written beautifully. The MarkFlow icon and name, its M unwinding into a blue, teal and coral stroke that lands on the editor window.](docs/banners/banner-1-write.png) -->
-
-![MarkFlow writing a Markdown document in the Dusk theme, with the Word-style ribbon above the editor](docs/screenshot/01-editor-dusk.png)
-
 ## Why MarkFlow
 
-Most Markdown editors ask you to choose: a plain text box that is fast but bare, or a rich editor that hides your
-file behind its own format. MarkFlow is my answer to that. It gives you the discoverability of Word (a ribbon,
-menus, KeyTips) on top of files that stay **plain Markdown**, saved exactly as you wrote them.
+Markdown editors usually make you choose: a plain text box that is fast but bare, or a rich editor that hides your
+file behind its own format. MarkFlow gives you both halves. You get the discoverability of Word (a ribbon, menus and
+KeyTips) on top of files that stay **plain Markdown**, which any other editor, Git or GitHub can read.
 
-- **Plain files are sacred.** A file you open and don't change saves back byte for byte, in its own encoding and
-  line endings. MarkFlow never rewrites what you didn't touch.
-- **Fast before fancy.** It is a native Windows app built on Tauri and Rust, not a browser in a box. Every feature
-  has a speed and memory budget, checked by the test suite.
-- **Help without nagging.** Suggestions are quiet by default, appear only when you pause, and are easy to turn off.
-- **Everything by keyboard.** Every command has a place in the ribbon, the command palette and the keyboard.
-- **Offline by default.** It works with no internet at all. Nothing is sent anywhere unless you ask for it.
+![Everything you need, nothing in the way: the command palette, a finished page with a table and a flowchart, the Insert ribbon in the Linen theme, and MarkFlow's principles.](docs/banners/banner-4-overview.jpg)
+
+| | |
+|---|---|
+| **Plain files are sacred** | A file you open and don't change saves back byte for byte, in its own encoding and line endings. |
+| **Fast before fancy** | A native Windows app on Tauri and Rust, not a browser in a box. Every feature has a speed and memory budget, checked by the tests. |
+| **Help without nagging** | Suggestions wait until you pause, never interrupt, and switch off in one click. |
+| **Everything by keyboard** | Every command is in the ribbon, the command palette and a shortcut. |
+| **Offline by default** | Nothing leaves your PC unless you turn it on. |
 
 ## Features
 
-### Write and read
+### Write it. Switch. Read it.
 
-<!-- ![Write it. Switch. Read it. A giant MarkFlow M splits one window into Markdown source and the finished page.](docs/banners/banner-2-switch.png) -->
+![Write it. Switch. Read it. The same document as Markdown on the left and as a finished page on the right.](docs/banners/banner-2-switch.jpg)
 
-Write with **live-styled Markdown**: headings, bold, lists and tasks look like themselves while the syntax stays in
-the file. Press **Ctrl+E** to read the same file as a finished page, or **Ctrl+\\** to see both side by side.
+- **Live styling.** Headings, bold, lists and tasks look like themselves as you type, and the Markdown stays in the
+  file.
+- **One switch.** **Ctrl+E** turns the file into a finished page; **Ctrl+\\** shows both side by side, scrolling
+  together.
+- **Rich Markdown.** GitHub-flavoured tables, task lists, footnotes and alerts, front matter, Mermaid diagrams and
+  KaTeX maths.
+- **Smart editing.** Lists continue on Enter, tables align themselves, web pages paste as Markdown, and pasted images
+  are saved next to your document.
+- **Find your way.** Outline (drag a heading to move its whole section), Explorer, folder search and quick open
+  (**Ctrl+P**).
+- **Export** to HTML, PDF and Word, or print.
 
-| Preview | Split view |
-|---|---|
-| ![The document as a finished page in Preview, with a table, a flowchart and a formula](docs/screenshot/02-preview-dusk.png) | ![Markdown and Preview side by side in the light Dawn theme](docs/screenshot/03-split-dawn.png) |
+### Familiar tools. Your colours. Plain files.
 
-- **GitHub-flavoured Markdown:** tables, task lists, footnotes, strikethrough, alerts (`> [!TIP]`) and front matter.
-- **Diagrams and maths:** Mermaid flowcharts, sequence and Gantt diagrams, and KaTeX formulas, loaded only when a
-  document uses them.
-- **Smart editing:** lists continue on Enter, tables line themselves up, pasted web pages turn into Markdown, and
-  pasted images are saved next to your document.
-- **Outline and Explorer:** jump to any heading, drag a heading to move its whole section, open a folder and search
-  across it.
-- **Export:** HTML, PDF and Word (`.docx`), plus print with a proper print layout.
+![Familiar tools, your colours, plain files: MarkFlow in the Dusk, Linen and Dawn themes and the Theme Studio.](docs/banners/banner-3-yours.jpg)
 
-### Make it yours
+- **A ribbon you already know,** with KeyTips (**Alt**) and a command palette (**Ctrl+Shift+P** or **Alt+Q**).
+- **Eight built-in themes:** Dusk, Dawn, Linen, Graphite, Tidewater, Fjord, and high-contrast dark and light. Dusk
+  and Dawn can follow Windows light and dark mode.
+- **Theme Studio** builds a theme from one accent colour, checks the contrast of every colour pair, and imports VS
+  Code themes.
+- **Focus** mode, typewriter scrolling, full screen and a readable line width.
+- **Your shortcuts:** change any of them in *Preferences*.
 
-<!-- ![Familiar tools. Your colours. Plain files. The MarkFlow mark weaving through the app in the Dusk, Dawn and Linen themes and the Theme Studio.](docs/banners/banner-3-yours.png) -->
+### Quiet help, on your terms
 
-A ribbon like Word's, with KeyTips (press **Alt**), a command palette (**Ctrl+Shift+P**), eight built-in themes and a
-**Theme Studio** that builds your own and keeps every colour readable.
-
-| Insert ribbon, Linen theme | Theme Studio |
-|---|---|
-| ![The Insert ribbon tab in the warm Linen theme](docs/screenshot/04-ribbon-insert-linen.png) | ![Theme Studio building a theme with a live preview](docs/screenshot/05-theme-studio.png) |
-
-- **Eight themes:** Dusk and Dawn (they can follow Windows light and dark mode), Linen, Graphite, Tidewater, Fjord,
-  and high-contrast dark and light.
-- **Theme Studio:** pick an accent colour and MarkFlow builds the rest, checking contrast on every pair. You can also
-  import a VS Code theme, and export yours to share.
-- **Focus:** focus mode, typewriter scrolling, full screen and a readable line width.
-
-### Quiet help
-
-- **Spelling** through Windows' own spell checker, and **Markdown checks** for broken links, missing image
-  descriptions and skipped heading levels, each with a one-click fix.
-- **Completions** for links, headings, images, code languages and emoji, only after you type `[`, `](`, `![` or a
-  code fence, never on plain prose.
-- **Optional AI assistance** (off until you set it up): rewrite, shorten, translate, summarise or continue writing,
-  with your choice of provider: Anthropic (Claude), OpenAI, Google Gemini, OpenRouter, a local model through Ollama
-  or LM Studio, or any compatible endpoint. Every change arrives as a card you accept or discard.
+- **Spelling** through Windows' own spell checker, and **Markdown checks** (broken links, missing image
+  descriptions, skipped heading levels) with one-click fixes.
+- **Completions** for links, headings, images, code languages and emoji, only after Markdown syntax such as `[` or
+  `](`, never on plain prose.
+- **Optional AI**, off until you set it up: rewrite, shorten, translate, summarise or continue writing. Use Anthropic
+  (Claude), OpenAI, Google Gemini, OpenRouter, a local model in Ollama or LM Studio, or any compatible endpoint.
+  Every change arrives as a card you accept or discard.
 
 ### Never lose work
 
-- **Safe saving:** MarkFlow writes to a temporary file and swaps it in, so a failed save never damages your file.
+- **Safe saving:** MarkFlow writes a temporary file and swaps it in, so a failed save can't damage your file.
 - **Crash recovery:** unsaved documents, even untitled ones, come back after a crash or a Windows restart.
-- **Version history:** a local snapshot on every save, which you can compare with and restore.
-- **Changed on disk:** if another app edits your file, MarkFlow reloads it, or asks first when you have unsaved
+- **Version history:** a local snapshot on every save, to compare with and restore.
+- **Changed on disk:** edits made by other apps reload automatically, or MarkFlow asks first if you have unsaved
   changes.
 
-| Command palette | About |
+<details>
+<summary><b>More screenshots</b></summary>
+<br>
+
+| Writing in Markdown, Dusk | Reading in Preview |
 |---|---|
-| ![The command palette finding the heading commands, with their shortcuts](docs/screenshot/06-command-palette.png) | ![The About page, showing MarkFlow 1.0.0 made by Benedictus RH](docs/screenshot/07-about.png) |
+| ![The Markdown editor in the Dusk theme](docs/screenshot/01-editor-dusk.png) | ![The same document as a finished page in Preview](docs/screenshot/02-preview-dusk.png) |
+| **Split view, Dawn** | **Insert ribbon, Linen** |
+| ![Markdown and Preview side by side in the light Dawn theme](docs/screenshot/03-split-dawn.png) | ![The Insert ribbon in the warm Linen theme](docs/screenshot/04-ribbon-insert-linen.png) |
+| **Theme Studio** | **Command palette** |
+| ![Theme Studio building a theme with a live preview and contrast checks](docs/screenshot/05-theme-studio.png) | ![The command palette finding the heading commands, with their shortcuts](docs/screenshot/06-command-palette.png) |
+
+</details>
 
 ## Install
 
-1. Download `MarkFlow_<version>_x64-setup.exe` from the **[latest release](../../releases/latest)**.
-2. Run it. It installs for your user only (no administrator rights needed), and fetches Microsoft WebView2 if your
-   PC doesn't have it yet (Windows 11 already does).
-3. Open any `.md` file with MarkFlow. The installer registers `.md`, `.markdown`, `.mdown` and `.mkd`, and adds
-   MarkFlow to *Open with* for `.txt` without taking over that file type.
+1. Download `MarkFlow_1.0.0_x64-setup.exe` from the **[latest release](../../releases/latest)**.
+2. Run it. It installs for your user only, with no administrator rights, and fetches Microsoft WebView2 if your PC
+   doesn't have it (Windows 11 already does).
+3. Open any Markdown file. MarkFlow registers `.md`, `.markdown`, `.mdown` and `.mkd`, and appears in *Open with* for
+   `.txt` without taking it over.
+
+**Requirements:** Windows 10 (1809 or later) or Windows 11, 64-bit.
 
 > [!NOTE]
-> The installer is not code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*. Choose
-> **More info**, check that the file came from this repository's Releases page, then **Run anyway**. To confirm the
-> download is intact, compare its SHA-256 with the one listed in the release notes:
+> The installer isn't code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*. Choose
+> **More info**, then **Run anyway**. To check your download first, compare its SHA-256 with the one in the
+> [release notes](docs/releases/v1.0.0/release-notes.md):
 >
 > ```powershell
 > Get-FileHash .\MarkFlow_1.0.0_x64-setup.exe -Algorithm SHA256
 > ```
 
-**Requirements:** Windows 10 (version 1809 or later) or Windows 11, 64-bit.
-
 ## Keyboard shortcuts
 
-| Action | Shortcut |
-|---|---|
-| Switch between Markdown and Preview | **Ctrl+E** |
-| Split view (both side by side) | **Ctrl+\\** |
-| Search commands | **Ctrl+Shift+P** or **Alt+Q** |
-| Show KeyTips on the ribbon | **Alt** |
-| Quick open a file | **Ctrl+P** |
-| New, open, save, save as | **Ctrl+N**, **Ctrl+O**, **Ctrl+S**, **Ctrl+Shift+S** |
-| Heading 1 to 6 | **Ctrl+1** to **Ctrl+6** |
-| Insert a link | **Ctrl+K** |
-| Find, replace, go to line | **Ctrl+F**, **Ctrl+H**, **Ctrl+G** |
-| Explorer, Outline | **Ctrl+Shift+E**, **Ctrl+Shift+O** |
-| Suggestions pane, next suggestion | **Ctrl+Shift+R**, **F8** |
-| Quick fix at the cursor | **Ctrl+.** |
-| Preferences | **Ctrl+,** |
-| Full screen | **F11** |
+| Action | Shortcut | | Action | Shortcut |
+|---|---|---|---|---|
+| Markdown ↔ Preview | **Ctrl+E** | | Find, replace | **Ctrl+F**, **Ctrl+H** |
+| Split view | **Ctrl+\\** | | Go to line | **Ctrl+G** |
+| Search commands | **Ctrl+Shift+P**, **Alt+Q** | | Explorer, Outline | **Ctrl+Shift+E**, **Ctrl+Shift+O** |
+| Ribbon KeyTips | **Alt** | | Suggestions, next one | **Ctrl+Shift+R**, **F8** |
+| Quick open | **Ctrl+P** | | Quick fix | **Ctrl+.** |
+| Heading 1 to 6 | **Ctrl+1** to **Ctrl+6** | | Preferences | **Ctrl+,** |
+| Insert link | **Ctrl+K** | | Full screen | **F11** |
 
-The full list, searchable and printable, is under *Help → Keyboard shortcuts*, and you can change any shortcut in
-*Preferences*.
+Every shortcut is listed, searchable and printable, under *Help → Keyboard shortcuts*.
 
 ## Privacy and security
 
-MarkFlow is built to be trusted with your writing:
+- **No telemetry, no account.** MarkFlow collects nothing and never asks you to sign in.
+- **Offline by default.** It goes online only for what you turn on: AI, update checks (off until you opt in), and
+  web images inside your documents (which you can block in *Preferences*).
+- **Your AI keys stay in Windows Credential Manager,** never in a settings file and never in the app's web view.
+  Requests leave from the Rust core over HTTPS.
+- **You see what AI sees.** The first use of a provider shows exactly what will be sent; only the selection or
+  paragraph you're working on goes, and any document can be marked *Never send to AI*.
+- **Safe previews.** HTML in Markdown is cleaned (no scripts, no event handlers, no `javascript:` links), and links
+  are checked before they open in your browser.
+- **Signed updates.** When updates are enabled, every download is verified against the project's public key.
 
-- **No telemetry, no account.** MarkFlow never collects usage data and never asks you to sign in.
-- **Offline by default.** It only goes online for things you turn on: AI assistance, update checks (off until you
-  opt in), and images in your documents that point to the web (you can block those in *Preferences*).
-- **Your AI keys stay in Windows.** API keys are stored in Windows Credential Manager, never in a settings file and
-  never in the app's web view. Requests leave from the app's Rust core over HTTPS.
-- **You see what AI sees.** The first time you use a provider, MarkFlow shows exactly what will be sent. Only the
-  selection or paragraph you're working on is sent, and any document can be marked *Never send to AI*.
-- **Safe previews.** HTML inside Markdown is cleaned before it is shown: no scripts, no event handlers, no
-  `javascript:` links. Links open in your browser only after their address is checked.
-- **Signed updates.** When updates are enabled, every download is verified against the project's public key before
-  it is installed.
-
-**Found a security problem?** Please don't open a public issue. Report it privately through
-**[Security → Report a vulnerability](../../security/advisories/new)** on this repository, and I will reply there.
-The full policy is in [SECURITY.md](SECURITY.md).
+Found a security problem? Please report it privately through
+**[Security → Report a vulnerability](../../security/advisories/new)**, not in a public issue. See
+[SECURITY.md](SECURITY.md).
 
 ## Build from source
 
@@ -342,7 +324,6 @@ release's records (checkpoint, rulings, build storage, reviews) are under [docs/
 
 - **Found a bug or have an idea?** [Open an issue](../../issues/new). *File → About → Copy diagnostics* copies
   your version details (never your file names or text) so you can paste them in.
-- **Like MarkFlow?** A star on this repository helps other people find it.
 - **Want to contribute?** Open an issue first to talk it through, then send a pull request. Please run `npm test`
   and `npm run check` before you do.
 
@@ -374,5 +355,7 @@ Third-party licences*.
 </table>
 
 <div align="center">
-<sub>MarkFlow: write in Markdown, read it beautifully.</sub>
+<br>
+<img src="icon/MarkFlow_icon_app.png" alt="" width="48" height="48"><br>
+<sub>If MarkFlow helps you write, a ⭐ helps other people find it.</sub>
 </div>
