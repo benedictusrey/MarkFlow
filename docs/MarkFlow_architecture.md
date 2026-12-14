@@ -101,7 +101,7 @@ diagnostics return and are shown under the suggestion policy (A7).
 MarkFlow/
   MarkFlow_architecture.md        this document
   PRODUCT.md, DESIGN.md           design context extracted from A1 and A8 (Task 1)
-  icon/MarkFlow.png
+  icon/MarkFlow_icon_app.png (drafts in icon/drafts/)
   package.json, vite.config.ts, svelte.config.js, tsconfig.json
   scripts/measure-ram.ps1, scripts/bench-typing.ts
   src/
@@ -543,7 +543,7 @@ Verify commands: Rust `cargo test --manifest-path src-tauri/Cargo.toml <filter>`
 `scripts/measure-ram.ps1`, `src-tauri/tauri.conf.json`, `src/styles/{reset,tokens,base,motion}.css`.
 **Produces:** `npm run tauri dev`, `npm run build`, `npm test`, `npm run e2e`, `npm run ram`.
 - `git init`; Vite + Svelte 5 + TS strict; Tauri 2 with `decorations: false`, single window 1200×800, min
-  720×480, icons generated from `icon/MarkFlow.png` (`npx tauri icon`).
+  720×480, icons generated from `icon/MarkFlow_icon_app.png` (`npx tauri icon`).
 - `measure-ram.ps1 -Exe <path> -Seconds 10` prints total private working set (MB) of the process tree; exits 1
   above `-BudgetMb`.
 - **Tests:** `tests/e2e/specs/boot.e2e.ts`: window opens, title is "Untitled — MarkFlow", editor focused.

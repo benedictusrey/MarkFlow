@@ -28,7 +28,7 @@ the right peak, then a short blend to coral `#F08A7E` down the right leg, ending
 
 - **Always paste the PNG.** Never ask an image model to draw the icon or the M: it will invent a different
   logo. Every prompt below leaves an empty place for it.
-- Never recolour, outline, add glow to, rotate, crop or squash it. Never use the older glassy drafts in `icon/`
+- Never recolour, outline, add glow to, rotate, crop or squash it. Never use the older glassy drafts in `icon/drafts/`
   (`MarkFlow_icon.png`, `MarkFlow.png`): the app icon is `MarkFlow_icon_app.png`.
 - The tile is nearly the colour of the banner background, so lift it: a 1 px border at white 7 % opacity and a
   soft shadow below it (0 16px 40px, black 45 %). It should read as a real app icon sitting on the surface.

@@ -14,7 +14,7 @@ then read the same file as a finished page. Your notes stay plain `.md` files.
 [![Built with Tauri 2](https://img.shields.io/badge/Tauri-2-4FC8B8?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
 [![Svelte 5](https://img.shields.io/badge/Svelte-5-F08A7E?style=flat-square&logo=svelte&logoColor=white)](https://svelte.dev)
 [![Rust](https://img.shields.io/badge/Rust-stable-0E1320?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![Licence: GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-6D8BFF?style=flat-square)](LICENSE)
+[![Licence: GPL-3.0 or later](https://img.shields.io/badge/licence-GPL--3.0--or--later-6D8BFF?style=flat-square)](LICENSE)
 [![Offline first, no telemetry](https://img.shields.io/badge/privacy-offline%20first%2C%20no%20telemetry-4FC8B8?style=flat-square)](#privacy-and-security)
 
 **[Download for Windows](../../releases/latest)** &nbsp;&nbsp;
@@ -163,6 +163,7 @@ MarkFlow is built to be trusted with your writing:
 
 **Found a security problem?** Please don't open a public issue. Report it privately through
 **[Security → Report a vulnerability](../../security/advisories/new)** on this repository, and I will reply there.
+The full policy is in [SECURITY.md](SECURITY.md).
 
 ## Build from source
 
@@ -347,11 +348,12 @@ release's records (checkpoint, rulings, build storage, reviews) are under [docs/
 
 ## License
 
-MarkFlow is free software, released under the **[GNU General Public License v3.0](LICENSE)** (GPL-3.0-only).
+MarkFlow is free software, released under the **[GNU General Public License v3.0 or later](LICENSE)** (GPL-3.0-or-later).
 
 In plain words: you can use MarkFlow for anything, study its code, change it and share it, including your changed
 versions. If you share a changed version, you must share its source code under the same licence and keep the
-copyright notice. It comes with no warranty.
+copyright notice. You may also use any later version of the GPL that the Free Software Foundation publishes. It
+comes with no warranty.
 
 Copyright © 2026 Benedictus RH.
 
