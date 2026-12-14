@@ -14,8 +14,9 @@ Your notes stay plain `.md` files, saved exactly as you wrote them.
 
 ### [Download for Windows](../../releases/latest)
 
-[Features](#features) &nbsp;&nbsp; [Install](#install) &nbsp;&nbsp; [Shortcuts](#keyboard-shortcuts) &nbsp;&nbsp;
-[Privacy](#privacy-and-security) &nbsp;&nbsp; [Build from source](#build-from-source)
+[Why MarkFlow](#why-markflow) &nbsp;·&nbsp; [Features](#features) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp;
+[Shortcuts](#keyboard-shortcuts) &nbsp;·&nbsp; [Privacy](#privacy-and-security) &nbsp;·&nbsp;
+[Build from source](#build-from-source) &nbsp;·&nbsp; [License](#license)
 
 </div>
 
@@ -26,6 +27,8 @@ file behind its own format. MarkFlow gives you both halves. You get the discover
 KeyTips) on top of files that stay **plain Markdown**, which any other editor, Git or GitHub can read.
 
 ![Everything you need, nothing in the way: the command palette, a finished page with a table and a flowchart, the Insert ribbon in the Linen theme, and MarkFlow's principles.](docs/banners/banner-4-overview.jpg)
+
+### Principles
 
 | | |
 |---|---|
@@ -83,8 +86,10 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 - **Changed on disk:** edits made by other apps reload automatically, or MarkFlow asks first if you have unsaved
   changes.
 
+### Screenshots
+
 <details>
-<summary><b>More screenshots</b></summary>
+<summary><b>Show six screenshots</b></summary>
 <br>
 
 | Writing in Markdown, Dusk | Reading in Preview |
@@ -99,13 +104,19 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 
 ## Install
 
+### Requirements
+
+Windows 10 (1809 or later) or Windows 11, 64-bit.
+
+### Three steps
+
 1. Download `MarkFlow_1.0.0_x64-setup.exe` from the **[latest release](../../releases/latest)**.
 2. Run it. It installs for your user only, with no administrator rights, and fetches Microsoft WebView2 if your PC
    doesn't have it (Windows 11 already does).
 3. Open any Markdown file. MarkFlow registers `.md`, `.markdown`, `.mdown` and `.mkd`, and appears in *Open with* for
    `.txt` without taking it over.
 
-**Requirements:** Windows 10 (1809 or later) or Windows 11, 64-bit.
+### If Windows SmartScreen warns you
 
 > [!NOTE]
 > The installer isn't code-signed yet, so Windows SmartScreen may say *"Windows protected your PC"*. Choose
@@ -132,6 +143,8 @@ Every shortcut is listed, searchable and printable, under *Help → Keyboard sho
 
 ## Privacy and security
 
+### What MarkFlow promises
+
 - **No telemetry, no account.** MarkFlow collects nothing and never asks you to sign in.
 - **Offline by default.** It goes online only for what you turn on: AI, update checks (off until you opt in), and
   web images inside your documents (which you can block in *Preferences*).
@@ -143,14 +156,15 @@ Every shortcut is listed, searchable and printable, under *Help → Keyboard sho
   are checked before they open in your browser.
 - **Signed updates.** When updates are enabled, every download is verified against the project's public key.
 
+### Reporting a vulnerability
+
 Found a security problem? Please report it privately through
 **[Security → Report a vulnerability](../../security/advisories/new)**, not in a public issue. See
 [SECURITY.md](SECURITY.md).
 
 ## Build from source
 
-<details>
-<summary><b>Prerequisites</b></summary>
+### Prerequisites
 
 - **Windows 10 or 11** (x64). WebView2 comes with Windows 11; the installer fetches it on Windows 10 if missing.
 - **Node.js 22+** and npm.
@@ -159,12 +173,14 @@ Found a security problem? Please report it privately through
 - Everything else is fetched by the build itself (npm packages, crates, and NSIS the first time `npx tauri build`
   makes an installer).
 
+### Quick start
+
 ```powershell
 npm install
 npx tauri dev
 ```
 
-#### Project-local tools (`.tools/`)
+### Project-local tools
 
 Tools that tests and the release build need live in `.tools/` (ignored by git), so nothing is installed system-wide:
 
@@ -176,10 +192,7 @@ Tools that tests and the release build need live in `.tools/` (ignored by git), 
 
 `tauri-driver` falls back to `~/.cargo/bin` and `cargo-about` to the `PATH` when they are not in `.tools/cargo/bin`.
 
-</details>
-
-<details>
-<summary><b>Everyday commands</b></summary>
+### Everyday commands
 
 | Command | What it does |
 |---|---|
@@ -193,6 +206,8 @@ Tools that tests and the release build need live in `.tools/` (ignored by git), 
 | `npm run licences` | Regenerates `src/generated/licences.json` (the third-party licences shown in *About*). |
 | `npx tauri build` | The release build: the exe and the NSIS installer in `src-tauri/target/release/bundle/nsis/`. |
 
+### Debug builds and test data
+
 `cargo test` rebuilds `src-tauri/target/debug/markflow.exe` **without** the front end. Rebuild it with
 `npx tauri build --debug --no-bundle` (or let `npm run e2e` do it) before running end-to-end specs by hand.
 
@@ -204,10 +219,7 @@ ignores the variable.
 A debug build takes tens of gigabytes; [docs/releases/v1.0.0/MarkFlow_debug-v1.0.0.md](docs/releases/v1.0.0/MarkFlow_debug-v1.0.0.md)
 explains what it holds and how to clean it.
 
-</details>
-
-<details>
-<summary><b>RAM budgets</b></summary>
+### RAM budgets
 
 `npm run ram` checks the four budgets of the architecture (A2) and exits non-zero if one is over:
 
@@ -223,10 +235,7 @@ runs; `node scripts/ram.mjs --runs 5` for more, `--only idle,preview` for some).
 itself; don't use the machine heavily while it runs. `scripts/measure-ram.ps1` measures one run and refuses an exe
 that does not honour `MARKFLOW_DATA_DIR`.
 
-</details>
-
-<details>
-<summary><b>Release and signed updates</b></summary>
+### Release build
 
 ```powershell
 npx tauri build
@@ -241,11 +250,15 @@ build runs `scripts/licences.mjs` first and fails without `cargo-about`.
 When you publish a release, list the installer's SHA-256 (`Get-FileHash <file> -Algorithm SHA256`) in the release
 notes, so people can check their download.
 
-#### Updates (opt-in)
+### Signed updates (opt-in)
 
 The updater is wired in (`tauri-plugin-updater`) but ships switched off: the repository holds **no update endpoint
 and no signing key**, so *Help → Check for updates* says "Not available yet" and the *Check for updates when
-MarkFlow starts* preference is greyed out. To publish signed updates:
+MarkFlow starts* preference is greyed out.
+
+<details>
+<summary><b>Show the steps to publish signed updates</b></summary>
+<br>
 
 1. Generate a key pair once, and keep the private key out of the repository:
 
@@ -290,8 +303,7 @@ before it is installed, and requests require TLS 1.2 or newer.
 
 </details>
 
-<details>
-<summary><b>Linux notes</b></summary>
+### Linux notes
 
 MarkFlow targets Windows; the Linux build compiles but is not tested in CI. On Linux you need, besides Tauri's
 [Linux prerequisites](https://tauri.app/start/prerequisites/) (WebKitGTK 4.1 and friends):
@@ -303,9 +315,9 @@ MarkFlow targets Windows; the Linux build compiles but is not tested in CI. On L
   `hunspell-en-us` package). Without one, spelling suggestions are simply off.
 - A Secret Service provider (GNOME Keyring or KWallet) to store AI API keys.
 
-</details>
-
 ## How it's built
+
+### Tech stack
 
 | Layer | Technology |
 |---|---|
@@ -316,27 +328,40 @@ MarkFlow targets Windows; the Linux build compiles but is not tested in CI. On L
 | Diagrams and maths | [Mermaid](https://mermaid.js.org) and [KaTeX](https://katex.org), loaded on demand |
 | Tests | Vitest, `cargo test`, and WebdriverIO end-to-end tests against the real app |
 
-The product brief is in [PRODUCT.md](PRODUCT.md), the visual system ("Night current") in [DESIGN.md](DESIGN.md), and
-the full architecture with its decisions in [docs/MarkFlow_architecture.md](docs/MarkFlow_architecture.md). Each
-release's records (checkpoint, rulings, build storage, reviews) are under [docs/releases/](docs/releases/).
+### Design documents
+
+| Document | What it holds |
+|---|---|
+| [PRODUCT.md](PRODUCT.md) | The product brief |
+| [DESIGN.md](DESIGN.md) | The visual system, "Night current" |
+| [docs/MarkFlow_architecture.md](docs/MarkFlow_architecture.md) | The full architecture and its decisions |
+| [docs/releases/](docs/releases/) | Each release's records: checkpoint, rulings and build storage |
 
 ## Feedback and contributing
 
-- **Found a bug or have an idea?** [Open an issue](../../issues/new). *File → About → Copy diagnostics* copies
-  your version details (never your file names or text) so you can paste them in.
-- **Want to contribute?** Open an issue first to talk it through, then send a pull request. Please run `npm test`
-  and `npm run check` before you do.
+### Report a bug or suggest an idea
+
+[Open an issue](../../issues/new). *File → About → Copy diagnostics* copies your version details (never your file
+names or text) so you can paste them in.
+
+### Contribute code
+
+Open an issue first to talk it through, then send a pull request. Please run `npm test` and `npm run check` before
+you do.
 
 ## License
 
 MarkFlow is free software, released under the **[GNU General Public License v3.0 or later](LICENSE)** (GPL-3.0-or-later).
 
-In plain words: you can use MarkFlow for anything, study its code, change it and share it, including your changed
-versions. If you share a changed version, you must share its source code under the same licence and keep the
-copyright notice. You may also use any later version of the GPL that the Free Software Foundation publishes. It
-comes with no warranty.
+### In plain words
+
+You can use MarkFlow for anything, study its code, change it and share it, including your changed versions. If you
+share a changed version, you must share its source code under the same licence and keep the copyright notice. You may
+also use any later version of the GPL that the Free Software Foundation publishes. It comes with no warranty.
 
 Copyright © 2026 Benedictus RH.
+
+### Third-party software
 
 The third-party software MarkFlow is built from keeps its own licences, listed in the app under *File → About →
 Third-party licences*.
