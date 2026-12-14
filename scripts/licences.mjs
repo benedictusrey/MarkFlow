@@ -1,7 +1,8 @@
 // Third-party licences for About → Third-party licences, generated before every build (`beforeBuildCommand`).
 //
-// - Rust: `cargo about generate --format json` over src-tauri (Windows target, no build or dev dependencies; the
-//   accepted licences are in src-tauri/about.toml). cargo-about lives in .tools/cargo/bin (README) or on PATH.
+// - Rust: `cargo about generate --format json` over src-tauri (Windows, macOS and Linux targets, no build or dev
+//   dependencies; the accepted licences are in src-tauri/about.toml). cargo-about lives in
+//   .tools/cargo/bin (README) or on PATH.
 // - npm: every package package-lock.json marks as shipped (not dev), with the licence text from its own folder.
 //
 // Identical licence texts are kept once, with the packages that use them. The result is
