@@ -1,0 +1,74 @@
+# Builds the Windows, macOS and Linux installers. A `v*` tag puts them in a draft release; a manual run only builds.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: --bundles nsis
+            smoke: ''
+          - os: macos-latest
+            args: --target universal-apple-darwin --bundles dmg
+            smoke: >-
+              open src-tauri/target/universal-apple-darwin/release/bundle/macos/MarkFlow.app &&
+              sleep 15 && pgrep -ilx markflow
+          - os: ubuntu-22.04
+            args: --bundles appimage
+            smoke: >-
+              chmod +x src-tauri/target/release/bundle/appimage/*.AppImage &&
+              (xvfb-run -a dbus-run-session -- src-tauri/target/release/bundle/appimage/*.AppImage --appimage-extract-and-run &) &&
+              sleep 15 && pgrep -ilx markflow
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+
+      - name: Linux build dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev xvfb dbus
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: MarkFlow __VERSION__
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      - name: Smoke test (the app starts and stays up for 15 s)
+        if: matrix.smoke != ''
+        shell: bash
+        run: ${{ matrix.smoke }}
