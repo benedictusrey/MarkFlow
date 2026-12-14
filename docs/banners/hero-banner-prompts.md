@@ -16,7 +16,7 @@ Earlier drafts treated the icon's `M` stroke as a flat 2D line drawn directly ac
 | [`banner-1-write.jpg`](banner-1-write.jpg) | `2400 × 960` | `5:2` | Top hero (below badges) | **The Horizon Current:** Left editorial lockup, right floating Dusk editor, sweeping satin current cradling the window | [`01-editor-dusk.png`](../screenshot/01-editor-dusk.png) |
 | [`banner-2-switch.jpg`](banner-2-switch.jpg) | `2400 × 960` | `5:2` | Above *Write and read* | **The Luminous Seam:** Pixel-aligned Markdown and Preview split by a razor-thin chromatic prism seam (`Ctrl+E`) | [`01-editor-dusk.png`](../screenshot/01-editor-dusk.png), [`02-preview-dusk.png`](../screenshot/02-preview-dusk.png) |
 | [`banner-3-yours.jpg`](banner-3-yours.jpg) | `2400 × 960` | `5:2` | Above *Make it yours* | **Four Worlds, One Calm Craft:** Precision-stepped cascade of Theme Studio, Dawn, Linen, and Dusk | [`05-theme-studio.png`](../screenshot/05-theme-studio.png), [`03-split-dawn.png`](../screenshot/03-split-dawn.png), [`04-ribbon-insert-linen.png`](../screenshot/04-ribbon-insert-linen.png), [`01-editor-dusk.png`](../screenshot/01-editor-dusk.png) |
-| [`banner-4-highlights.png`](banner-4-highlights.png) | `2400 × 960` | `5:2` | Above *Features* or *Quiet help* | **Quiet Precision:** 5-tile studio bento showcasing command palette, Mermaid/KaTeX preview, Linen ribbon, offline safety, and quiet help | [`06-command-palette.png`](../screenshot/06-command-palette.png), [`02-preview-dusk.png`](../screenshot/02-preview-dusk.png), [`04-ribbon-insert-linen.png`](../screenshot/04-ribbon-insert-linen.png) |
+| [`banner-4-overview.jpg`](banner-4-overview.jpg) | `2400 × 960` | `5:2` | Above *Features* or *Quiet help* | **Quiet Precision:** 5-tile studio bento showcasing command palette, Mermaid/KaTeX preview, Linen ribbon, offline safety, and quiet help | [`06-command-palette.png`](../screenshot/06-command-palette.png), [`02-preview-dusk.png`](../screenshot/02-preview-dusk.png), [`04-ribbon-insert-linen.png`](../screenshot/04-ribbon-insert-linen.png) |
 | [`social-preview.png`](social-preview.png) | `1280 × 640` | `2:1` | GitHub *Social preview* | **The Centred Reveal:** Symmetrical OpenGraph share card with centred lockup, crisp headline, and rising Dusk window | [`01-editor-dusk.png`](../screenshot/01-editor-dusk.png) |
 
 ---
@@ -220,7 +220,7 @@ Create a 5:2 dark-studio showcase banner (2400x960) for MarkFlow using the five 
 
 ---
 
-## 6. Banner 4: Feature Highlights (`banner-4-highlights.png`)
+## 6. Banner 4: Feature Highlights (`banner-4-overview.jpg`)
 
 **Role:** Placed above `## Features` (as the panoramic feature-overview opener) or above `### Quiet help` in `README.md`. Distils MarkFlow's everyday power into one calm, scannable studio bento: keyboard mastery, rich diagrams and maths, offline-first file safety, familiar Word-style themes, and optional quiet assistance.
 
@@ -291,11 +291,11 @@ Before enabling the banners in [`README.md`](../../README.md), verify every expo
 3. **Dual-theme GitHub edge check:** Preview each banner on both GitHub Light (`#FFFFFF`) and GitHub Dark (`#0D1117`). Square outer corners with `#090D16` vignette edges must sit cleanly against both without haloing or clipped shadows.
 4. **Mobile `400 px` legibility check:** Scale each `2400 × 960` banner down to `400 px` wide (a phone viewport). The `MarkFlow` wordmark, headline, and primary document title must stay crisp and instantly scannable.
 5. **Export & compression targets:**
-   - Export `banner-1-write.jpg`, `banner-2-switch.jpg`, `banner-3-yours.jpg`, and `banner-4-highlights.png` as PNG at `2400 × 960`, and `social-preview.png` at `1280 × 640`.
+   - Export `banner-1-write.jpg`, `banner-2-switch.jpg`, `banner-3-yours.jpg`, and `banner-4-overview.jpg` as PNG at `2400 × 960`, and `social-preview.png` at `1280 × 640`.
    - Losslessly compress with [Squoosh](https://squoosh.app) (OxiPNG level 3) or `oxipng -o 3`, keeping each `2400 × 960` banner under `700 KB` and `social-preview.png` under `500 KB`.
 6. **Wire into `README.md` & GitHub:**
    - Save the files in `docs/banners/` using the exact filenames in the overview table.
-   - Replace the three commented placeholders in [`README.md`](../../README.md) (and optionally add `banner-4-highlights.png` above `## Features` or `### Quiet help`) with these matching tags:
+   - Replace the three commented placeholders in [`README.md`](../../README.md) (and optionally add `banner-4-overview.jpg` above `## Features` or `### Quiet help`) with these matching tags:
 
 ```markdown
 ![MarkFlow — Markdown, written beautifully. Floating dark Dusk editor with Word-style ribbon cradled by the MarkFlow blue, teal, and coral current.](docs/banners/banner-1-write.jpg)
@@ -304,7 +304,7 @@ Before enabling the banners in [`README.md`](../../README.md), verify every expo
 
 ![Familiar tools. Your colours. Plain files. Stepped cascade of MarkFlow in Theme Studio, Dawn, Linen, and Dusk themes.](docs/banners/banner-3-yours.jpg)
 
-![Everything you need. Nothing in the way. MarkFlow studio bento highlighting the command palette, Mermaid diagrams, Linen Insert ribbon, offline safety, and quiet help.](docs/banners/banner-4-highlights.png)
+![Everything you need. Nothing in the way. MarkFlow studio bento highlighting the command palette, Mermaid diagrams, Linen Insert ribbon, offline safety, and quiet help.](docs/banners/banner-4-overview.jpg)
 ```
 
    - Upload `docs/banners/social-preview.png` in the GitHub repository under **Settings → General → Social preview**.
