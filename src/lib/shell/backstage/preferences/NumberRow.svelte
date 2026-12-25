@@ -35,7 +35,8 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-6);
-    padding: var(--space-3) 0;
+    min-block-size: 48px;
+    padding-block: var(--space-4);
   }
   .field {
     display: flex;
@@ -44,7 +45,8 @@
   }
   input {
     inline-size: 84px;
-    padding: var(--space-2) var(--space-3);
+    block-size: 32px;
+    padding: 0 var(--space-4);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);

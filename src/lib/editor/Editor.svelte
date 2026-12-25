@@ -27,6 +27,7 @@
     const h = createEditor(host, d.text, {
       docId: d.id,
       label: t('doc.label'),
+      hint: t('doc.hint'),
       lineNumbers: settings.editor.lineNumbers,
       wordWrap: settings.editor.wordWrap,
       syntaxMarks: settings.editor.syntaxMarks,

@@ -60,7 +60,7 @@
 </script>
 
 <input type="search" class="search" aria-label={t('prefs.keySearch')} placeholder={t('prefs.keySearch')} bind:value={query} />
-<ul class="rows" aria-label={t('prefs.keyboard')}>
+<ul class="bs-group" aria-label={t('prefs.keyboard')}>
   {#each rows as r (r.id)}
     <li>
       <div class="line">
@@ -107,22 +107,16 @@
     inline-size: 100%;
     box-sizing: border-box;
     margin-block-end: var(--space-4);
-    padding: var(--space-3) var(--space-4);
+    block-size: 32px;
+    padding: 0 var(--space-4);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);
     color: var(--text-primary);
     font: inherit;
   }
-  .rows {
-    display: grid;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
   li {
-    padding: var(--space-2) var(--space-3);
-    border-bottom: 1px solid var(--border-subtle);
+    padding: var(--space-3) var(--space-4) var(--space-3) var(--space-6);
   }
   .line {
     display: flex;
@@ -184,9 +178,9 @@
     align-items: center;
     gap: var(--space-3);
     margin-block-start: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border-inline-start: 3px solid var(--signal-amber);
-    background: var(--bg-panel);
+    padding: var(--space-4) var(--space-5);
+    border: 1px solid var(--signal-amber);
+    border-radius: var(--radius-control);
   }
   .conflict p {
     flex: 1 1 100%;

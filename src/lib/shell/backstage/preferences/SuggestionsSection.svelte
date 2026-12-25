@@ -10,23 +10,27 @@
   const on = (kind: (typeof SUGGESTION_KINDS)[number]) => (kind === 'spelling' ? settings.suggestions.kinds.spelling && settings.suggestions.spelling : settings.suggestions.kinds[kind]);
 </script>
 
-<ChoiceRow
-  label={t('prefs.suggestionLevel')}
-  value={settings.suggestions.intensity}
-  options={[
-    { value: 'off', label: t('review.intensityOff') },
-    { value: 'quiet', label: t('review.intensityQuiet') },
-    { value: 'helpful', label: t('review.intensityHelpful') },
-  ] satisfies Array<{ value: Intensity; label: string }>}
-  onchange={(intensity) => void update({ suggestions: { intensity } })}
-/>
+<div class="bs-group bs-rows">
+  <ChoiceRow
+    label={t('prefs.suggestionLevel')}
+    value={settings.suggestions.intensity}
+    options={[
+      { value: 'off', label: t('review.intensityOff') },
+      { value: 'quiet', label: t('review.intensityQuiet') },
+      { value: 'helpful', label: t('review.intensityHelpful') },
+    ] satisfies Array<{ value: Intensity; label: string }>}
+    onchange={(intensity) => void update({ suggestions: { intensity } })}
+  />
+</div>
 <p class="hint">{t('prefs.suggestionLevelHint')}</p>
 
 <fieldset>
   <legend>{t('prefs.suggestionKinds')}</legend>
-  {#each SUGGESTION_KINDS as kind (kind)}
-    <ToggleRow label={t(`suggest.kind.${kind}`)} checked={on(kind)} onchange={(checked) => void setKindEnabled(kind, checked)} />
-  {/each}
+  <div class="bs-group bs-rows">
+    {#each SUGGESTION_KINDS as kind (kind)}
+      <ToggleRow label={t(`suggest.kind.${kind}`)} checked={on(kind)} onchange={(checked) => void setKindEnabled(kind, checked)} />
+    {/each}
+  </div>
 </fieldset>
 
 <fieldset>
@@ -34,7 +38,7 @@
   {#if settings.suggestions.disabledRules.length === 0}
     <p class="hint">{t('prefs.noTurnedOffRules')}</p>
   {:else}
-    <ul>
+    <ul class="bs-group bs-rows">
       {#each settings.suggestions.disabledRules as rule (rule)}
         <li>
           <span class="rule">{rule}</span>
@@ -47,37 +51,36 @@
 
 <style>
   fieldset {
-    margin: 0;
-    padding: var(--space-3) 0;
+    min-inline-size: 0;
+    margin: var(--space-8) 0 0;
+    padding: 0;
     border: 0;
   }
   legend {
     padding: 0;
-    margin-block-end: var(--space-3);
+    margin-block-end: var(--space-4);
+    font-size: var(--text-md);
+    font-weight: 600;
   }
   .hint {
-    margin: 0;
+    margin: var(--space-4) 0 0;
     color: var(--text-muted);
     font-size: var(--text-sm);
-  }
-  ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
   li {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-5);
-    padding: var(--space-2) 0;
+    min-block-size: 44px;
   }
   .rule {
     font-family: var(--font-code);
     font-size: var(--text-sm);
   }
   button {
-    padding: var(--space-2) var(--space-4);
+    block-size: 32px;
+    padding: 0 var(--space-6);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-elevated);
@@ -86,7 +89,7 @@
     cursor: default;
   }
   button:hover {
-    background: var(--bg-panel);
+    border-color: var(--accent);
   }
   button:focus-visible {
     outline: 2px solid var(--accent);

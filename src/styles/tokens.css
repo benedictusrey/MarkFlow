@@ -102,6 +102,7 @@
   --text-base: 13px;
   --text-md: 14.5px;
   --text-lg: 16px;
+  --text-xl: 24px;
   --leading-ui: 1.4;
 
   /* Writing surface */
@@ -140,4 +141,5 @@
   --text-base: 14.5px;
   --text-md: 16px;
   --text-lg: 18px;
+  --text-xl: 26px;
 }

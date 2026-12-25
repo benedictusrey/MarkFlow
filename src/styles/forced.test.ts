@@ -42,6 +42,9 @@ describe('forced colours', () => {
     expect(block).toMatch(/--bg-editor:\s*Canvas/);
     expect(block).toMatch(/--text-primary:\s*CanvasText/);
   });
+  it('fills the current File page and the chosen segment of a setting', () => {
+    for (const sel of [".backstage [aria-current='page']", '.options > label:has(input:checked)']) expect(declarationsFor(sel), sel).toMatch(/background:\s*Highlight/);
+  });
   it('keeps focus rings visible', () => {
     expect(block).toMatch(/:focus-visible[^}]*outline:\s*2px solid Highlight/);
     expect(block).not.toMatch(/outline:\s*(none|0)/);

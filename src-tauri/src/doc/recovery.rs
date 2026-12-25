@@ -500,7 +500,14 @@ mod tests {
             r.try_flush(); // returns at once
         }
         assert!(r.list().unwrap().is_empty());
-        r.try_flush();
+        // The worker holds the lock for an instant as it starts, and a try at that instant writes nothing.
+        for _ in 0..100 {
+            r.try_flush();
+            if !r.list().unwrap().is_empty() {
+                break;
+            }
+            sleep(10);
+        }
         assert_eq!(r.list().unwrap().len(), 1);
     }
 

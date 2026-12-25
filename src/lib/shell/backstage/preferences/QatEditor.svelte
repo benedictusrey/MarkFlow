@@ -34,7 +34,7 @@
   <h3 id="qat-title">{t('prefs.qat')}</h3>
   <p class="hint">{t('prefs.qatHint')}</p>
   {#if current.length}
-    <ol class="list" aria-label={t('prefs.qat')}>
+    <ol class="bs-group list" aria-label={t('prefs.qat')}>
       {#each current as id, i (id)}
         <li>
           <span class="title">{titleOf(id)}</span>
@@ -49,7 +49,7 @@
   {/if}
 
   <input type="search" aria-label={t('prefs.qatSearch')} placeholder={t('prefs.qatSearch')} bind:value={query} />
-  <ul class="list" aria-label={t('prefs.qatAvailable')}>
+  <ul class="bs-group list" aria-label={t('prefs.qatAvailable')}>
     {#each candidates as c (c.id)}
       <li>
         <span class="title">{c.title}</span>
@@ -62,10 +62,10 @@
 <style>
   section {
     display: grid;
-    gap: var(--space-3);
-    margin-block-start: var(--space-6);
+    gap: var(--space-4);
+    margin-block-start: var(--space-9);
   }
-  h3 {
+  section h3 {
     margin: 0;
     font-size: var(--text-md);
   }
@@ -75,23 +75,18 @@
     font-size: var(--text-sm);
   }
   .list {
-    display: grid;
-    gap: var(--space-1);
-    margin: 0;
-    padding: 0;
-    max-block-size: 220px;
+    max-block-size: 232px;
     overflow-y: auto;
-    list-style: none;
   }
   li {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-control);
+    min-block-size: 40px;
+    padding-inline: var(--space-6) var(--space-4);
   }
   li:hover {
-    background: var(--bg-panel);
+    background: var(--bg-elevated);
   }
   .title {
     flex: 1;
@@ -124,7 +119,9 @@
     border-color: var(--accent);
   }
   button:disabled {
-    opacity: 0.4;
+    background: transparent;
+    color: var(--text-muted);
+    opacity: 0.6;
   }
   button:focus-visible,
   input:focus-visible {
@@ -132,7 +129,8 @@
     outline-offset: -1px;
   }
   input {
-    padding: var(--space-3) var(--space-4);
+    block-size: 32px;
+    padding: 0 var(--space-4);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);

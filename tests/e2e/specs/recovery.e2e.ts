@@ -20,7 +20,8 @@ describe('hot exit', () => {
     expect(fs.existsSync(path.join(dataDir(), 'recovery', 'session.json'))).toBe(true);
 
     // Not a graceful close: the process is killed outright.
-    execSync('taskkill /F /IM markflow.exe', { stdio: 'ignore' });
+    // Only the debug exe under test: a MarkFlow the person at this computer has open must not be touched.
+    execSync(`powershell -NoProfile -Command "Get-Process markflow | Where-Object Path -eq '${application}' | Stop-Process -Force"`, { stdio: 'ignore' });
     await browser.pause(500);
 
     await browser.reloadSession({ 'tauri:options': { application } } as WebdriverIO.Capabilities);

@@ -12,18 +12,20 @@
   }
 </script>
 
-<ChoiceRow
-  label={t('prefs.autosave')}
-  value={settings.files.autosave}
-  options={[
-    { value: 'off', label: t('prefs.autosaveOff') },
-    { value: 'afterDelay', label: t('prefs.autosaveDelay') },
-    { value: 'onFocusChange', label: t('prefs.autosaveFocus') },
-  ] satisfies Array<{ value: Autosave; label: string }>}
-  onchange={(autosave) => void update({ files: { autosave } })}
-/>
+<div class="bs-group bs-rows">
+  <ChoiceRow
+    label={t('prefs.autosave')}
+    value={settings.files.autosave}
+    options={[
+      { value: 'off', label: t('prefs.autosaveOff') },
+      { value: 'afterDelay', label: t('prefs.autosaveDelay') },
+      { value: 'onFocusChange', label: t('prefs.autosaveFocus') },
+    ] satisfies Array<{ value: Autosave; label: string }>}
+    onchange={(autosave) => void update({ files: { autosave } })}
+  />
+</div>
 <p class="hint">{t('prefs.autosaveHint')}</p>
-<ul class="facts">
+<ul class="bs-group bs-rows facts">
   <li><strong>{t('prefs.filesHotExit')}</strong> {t('prefs.filesHotExitText')}</li>
   <li><strong>{t('prefs.filesHistory')}</strong> {t('prefs.filesHistoryText')}</li>
   <li>
@@ -39,22 +41,16 @@
 
 <style>
   .hint {
-    margin: 0 0 var(--space-5);
+    margin: var(--space-4) 0 var(--space-8);
     color: var(--text-muted);
     font-size: var(--text-sm);
-  }
-  .facts {
-    display: grid;
-    gap: var(--space-4);
-    margin: 0;
-    padding: 0;
-    list-style: none;
   }
   strong {
     display: block;
     font-weight: 600;
   }
   li {
+    padding-block: var(--space-5);
     color: var(--text-muted);
   }
   li strong {
@@ -71,7 +67,8 @@
   input {
     flex: 1;
     max-inline-size: 320px;
-    padding: var(--space-2) var(--space-3);
+    block-size: 32px;
+    padding: 0 var(--space-4);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);

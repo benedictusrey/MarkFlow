@@ -317,6 +317,8 @@
     const ro = new ResizeObserver(() => {
       if (body.clientWidth === width) return;
       width = body.clientWidth;
+      // Blocks off screen are skipped again while the size changes, so dragging the divider stays light.
+      body.classList.remove('mf-settled');
       clearTimeout(timer);
       timer = setTimeout(() => {
         forgetHeights(body);
@@ -407,6 +409,8 @@
     const delay = id === shownId ? RENDER_DELAY_MS : 0;
     shownId = id;
     if (delay === 0) {
+      // Another document opens with only what is on screen laid out.
+      body.classList.remove('mf-settled');
       untrack(() => void run(md, p));
       return () => void seq++;
     }
@@ -512,6 +516,7 @@
         }}>{t('preview.render')}</button>
     </div>
   {/if}
+  {#if !source}<p class="empty">{t('preview.empty')}</p>{/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <article class="mf-prose" bind:this={body} hidden={gated} onclick={onClick} onauxclick={onAuxClick} ondblclick={onDblClick}></article>
 </div>
@@ -544,6 +549,18 @@
   .mf-prose :global(.mf-load-image:focus-visible) {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
+  }
+  /* Where the first line of the page will be. */
+  .empty {
+    position: absolute;
+    inset-inline: 0;
+    inline-size: min(var(--preview-measure), 100% - var(--space-11) * 2);
+    margin: var(--space-11) auto 0;
+    color: var(--text-muted);
+    font-family: var(--preview-font);
+    font-size: var(--preview-size);
+    line-height: var(--preview-leading);
+    pointer-events: none;
   }
   .large {
     display: grid;

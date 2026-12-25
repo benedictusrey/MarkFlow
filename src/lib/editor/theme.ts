@@ -12,13 +12,15 @@ export const editorTheme = EditorView.theme({
     fontSize: 'var(--editor-size)',
   },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: 'inherit', lineHeight: 'var(--editor-leading)', overflow: 'auto' },
+  // Opaque itself, although the editor behind it is too: only then does scrolling move the text already painted instead of painting it again.
+  '.cm-scroller': { fontFamily: 'inherit', lineHeight: 'var(--editor-leading)', overflow: 'auto', backgroundColor: 'var(--bg-editor)' },
   '.cm-content': {
     caretColor: 'var(--accent)',
     // A centred readable measure: whatever is left of the measure becomes side padding, so clicks in the margins still land in the text.
     paddingInline: 'var(--editor-pad, max(var(--space-9), calc((100% - var(--editor-measure)) / 2)))',
     paddingBlock: 'var(--space-9) var(--space-11)',
   },
+  '.cm-content[data-hint]::before': { content: 'attr(data-hint)', position: 'absolute', color: 'var(--text-muted)', pointerEvents: 'none' },
   '.cm-line': { padding: 0 },
   '.cm-cursor, .cm-dropCursor': { borderLeft: '2px solid var(--accent)', marginLeft: '-1px' },
   // The base theme paints focused selections with a more specific selector, hence !important.

@@ -5,7 +5,10 @@
   import { t } from '../../../i18n/t';
   import { docOpen, templatesList, templatesOpenFolder, type Template } from '../../../ipc/api';
   import { documents } from '../../../state/documents.svelte';
+  import FileText from '@lucide/svelte/icons/file-text';
+  import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Action from '../parts/Action.svelte';
+  import Sheet from '../parts/Sheet.svelte';
   import { closeBackstage } from '../backstageState.svelte';
 
   /** The bundled templates are a chunk of their own, fetched when this page is first shown. */
@@ -17,9 +20,6 @@
     void import('../templates').then((m) => (bundled = m.bundledTemplates));
     void templatesList().then((list) => (mine = list), () => {});
   });
-
-  /** What the template holds, in a line: its section headings. */
-  const outline = (text: string) => [...text.matchAll(/^##+ +(.+)$/gm)].map((m) => m[1]).slice(0, 4).join(', ');
 
   /** A new untitled document holding `text`; its name follows its first heading. */
   function create(text: string) {
@@ -37,82 +37,80 @@
   }
 </script>
 
-<div class="page">
-  <Action label={t('new.blank')} hint={t('new.blankHint')} keys={formatKeys(displayKeys('file.new'), getContext().platform)} onclick={() => create('')} />
+<ul class="grid">
+  <li>
+    <button type="button" class="card" onclick={() => create('')}>
+      <span class="name">{t('new.blank')}</span>
+      <span class="keys">{formatKeys(displayKeys('file.new'), getContext().platform)}</span>
+      <Sheet text="" />
+    </button>
+  </li>
+  {#each bundled as tpl (tpl.name)}
+    <li><button type="button" class="card" onclick={() => create(tpl.text)}><span class="name">{tpl.name}</span><Sheet text={tpl.text} /></button></li>
+  {/each}
+</ul>
 
-  <h3>{t('new.templates')}</h3>
-  <ul class="grid">
-    {#each bundled as tpl (tpl.name)}
-      <li><button type="button" class="card" onclick={() => create(tpl.text)}><span>{tpl.name}</span><span class="peek" aria-hidden="true">{outline(tpl.text)}</span></button></li>
-    {/each}
-  </ul>
-
-  <h3>{t('new.yours')}</h3>
-  {#if mine.length}
-    <ul class="grid">
-      {#each mine as tpl (tpl.path)}
-        <li><button type="button" class="card" onclick={() => void fromFile(tpl)}>{tpl.name}</button></li>
-      {/each}
-    </ul>
-  {:else}
-    <p class="note">{t('new.yoursEmpty')}</p>
-  {/if}
-  {#if failed}<p class="note" role="alert">{t('new.templateFailed')}</p>{/if}
-  <Action label={t('new.openFolder')} onclick={() => void templatesOpenFolder().catch(() => (failed = true))} />
+<h3>{t('new.yours')}</h3>
+<div class="bs-group">
+  {#each mine as tpl (tpl.path)}
+    <Action label={tpl.name} icon={FileText} onclick={() => void fromFile(tpl)} />
+  {/each}
+  <Action label={t('new.openFolder')} icon={FolderOpen} onclick={() => void templatesOpenFolder().catch(() => (failed = true))} />
 </div>
+{#if mine.length === 0}<p class="bs-note under">{t('new.yoursEmpty')}</p>{/if}
+{#if failed}<p class="problem" role="alert">{t('new.templateFailed')}</p>{/if}
 
 <style>
-  .page {
-    display: grid;
-    gap: var(--space-3);
-    max-inline-size: 640px;
-  }
-  h3 {
-    margin: var(--space-6) 0 var(--space-2);
-    padding-inline: var(--space-5);
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    gap: var(--space-4);
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: var(--space-8) var(--space-7);
     margin: 0;
-    padding: 0 var(--space-5);
+    padding: 0;
     list-style: none;
   }
   .card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-4);
     inline-size: 100%;
-    block-size: 100%;
-    padding: var(--space-5);
-    border: 1px solid var(--border-control);
-    border-radius: var(--radius-menu);
-    background: var(--bg-panel);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
     color: var(--text-primary);
     font: inherit;
     text-align: start;
     cursor: default;
   }
-  .peek {
-    display: block;
-    margin-block-start: var(--space-2);
-    color: var(--text-muted);
-    font-size: var(--text-sm);
+  /* The name comes first for a screen reader and under the page for the eye. */
+  .card :global(.sheet) {
+    order: -1;
+    transition: transform var(--motion-base) var(--ease-enter);
   }
-  .card:hover {
+  .card:hover :global(.sheet) {
     border-color: var(--accent);
+    transform: translateY(-2px);
   }
-  .card:active {
-    background: var(--bg-elevated);
+  .card:active :global(.sheet) {
+    transform: none;
   }
   .card:focus-visible {
     outline: 2px solid var(--accent);
-    outline-offset: 1px;
+    outline-offset: 4px;
   }
-  .note {
-    margin: 0;
-    padding-inline: var(--space-5);
+  .keys {
     color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+  .under {
+    margin-block-start: var(--space-4);
+    font-size: var(--text-sm);
+  }
+  .problem {
+    margin: var(--space-5) 0 0;
+    color: var(--signal-coral-ink);
   }
 </style>

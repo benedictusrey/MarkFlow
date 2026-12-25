@@ -224,7 +224,11 @@
     align-items: stretch;
     height: var(--tab-height);
     background: var(--bg-chrome);
-    border-bottom: 1px solid var(--border-subtle);
+  }
+  /* Drawn inside, so the tab in front can cover its part of the line and open onto the page. */
+  .strip,
+  .tools {
+    box-shadow: inset 0 -1px 0 var(--border-subtle);
   }
   .tools {
     flex: none;
@@ -232,7 +236,6 @@
     align-items: center;
     gap: var(--space-3);
     padding-inline: var(--space-4);
-    border-inline-start: 1px solid var(--border-subtle);
   }
   .tool {
     display: grid;
@@ -275,6 +278,7 @@
     align-items: stretch;
     overflow-x: auto;
     overflow-y: hidden;
+    padding-inline: var(--space-4);
     scrollbar-width: none;
   }
   .tab {
@@ -284,8 +288,11 @@
     flex: 0 1 180px;
     min-width: 96px;
     max-width: 220px;
+    margin-block-start: var(--space-2);
+    border: 1px solid transparent;
+    border-block-end: 0;
+    border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
     color: var(--text-muted);
-    border-right: 1px solid var(--border-subtle);
     transition: transform var(--motion-fast) var(--ease-enter);
     touch-action: none;
   }
@@ -298,16 +305,15 @@
     background: var(--bg-elevated);
     box-shadow: var(--shadow-popover);
   }
+  .tab:hover:not(.active, .dragging) {
+    background: var(--bg-panel);
+    border-color: var(--border-subtle);
+    box-shadow: inset 0 -1px 0 var(--border-subtle);
+  }
   .tab.active {
+    border-color: var(--border-subtle);
     background: var(--bg-editor);
     color: var(--text-primary);
-  }
-  .tab.active::after {
-    content: '';
-    position: absolute;
-    inset: auto 0 0 0;
-    height: 2px;
-    background: var(--accent);
   }
   .label {
     flex: 1;
@@ -320,6 +326,9 @@
     font: inherit;
     text-align: left;
     cursor: default;
+  }
+  .active .label {
+    font-weight: 600;
   }
   .label:hover {
     color: var(--text-primary);
