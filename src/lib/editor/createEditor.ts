@@ -6,6 +6,7 @@ import { Annotation, Compartment, EditorState, Prec, type Extension } from '@cod
 import { drawSelection, EditorView, keymap, lineNumbers, type KeyBinding } from '@codemirror/view';
 import { suggestKeymap } from '../suggest/surfaces';
 import { aiCard } from './aiCard';
+import { frontMatter } from './frontMatter';
 import { ghostText, type GhostEnv } from './ghostText';
 import { codeSelection, codeSelectionTheme } from './codeSelection';
 import { completions } from './completions';
@@ -184,7 +185,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     drawSelection(),
     // Over everything else that marks the text, so the fill is the innermost.
     Prec.highest([codeSelection, codeSelectionTheme]),
-    markdown({ base: markdownLanguage, addKeymap: false }),
+    markdown({ base: markdownLanguage, addKeymap: false, extensions: [frontMatter] }),
     editorTheme,
     EditorView.contentAttributes.of({
       'aria-label': opts.label ?? '',

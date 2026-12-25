@@ -103,6 +103,8 @@ export function measureBlocks(scroller: HTMLElement, article: HTMLElement): Bloc
     if (r.height === 0) continue;
     out.push({ ...pos, top: r.top - origin, bottom: r.bottom - origin });
   }
+  // The margin above the first block belongs to it: line 1 is the top of the page, not the top of its first letter.
+  if (out[0]) out[0].top = 0;
   return out;
 }
 

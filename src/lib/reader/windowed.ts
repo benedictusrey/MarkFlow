@@ -152,11 +152,11 @@ export function chunkWithId(chunks: readonly Chunk[], id: string): number {
 /** The placeholder for a chunk that is not in the page. */
 export function placeholder(c: Chunk, height: number): string {
   const pos = c.start ? ` data-sourcepos="${c.start}:1-${Math.max(c.start, c.end)}:1"` : '';
-  return `<div class="mf-hold" data-mf-chunk="${c.index}"${pos} style="block-size:${Math.max(1, Math.round(height))}px" aria-hidden="true"></div>`;
+  return `<div class="mf-hold" data-mf-chunk="${c.index}"${pos} style="block-size:${Math.max(1, Math.round(height * 100) / 100)}px" aria-hidden="true"></div>`;
 }
 
 /** `html` with `data-mf-chunk` on its first tag, so the page knows where each chunk starts. */
-function marked(c: Chunk): string {
+export function marked(c: Chunk): string {
   const m = /<[a-zA-Z][a-zA-Z0-9-]*/.exec(c.html);
   if (!m) return c.html;
   const at = m.index + m[0].length;

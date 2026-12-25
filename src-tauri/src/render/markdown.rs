@@ -13,7 +13,7 @@ pub struct RenderOpts {
     pub sourcepos: bool,
     /// `[[page]]` links (non-portable, off by default).
     pub wiki_links: bool,
-    /// `==highlight==` (non-portable, off by default).
+    /// `==highlight==` (not CommonMark, but the ribbon writes it, so it is drawn).
     pub highlight: bool,
     /// `^sup^` (non-portable, off by default).
     pub superscript: bool,
@@ -25,7 +25,7 @@ pub struct RenderOpts {
 
 impl Default for RenderOpts {
     fn default() -> Self {
-        Self { sourcepos: true, wiki_links: false, highlight: false, superscript: false, subscript: false, front_matter: true }
+        Self { sourcepos: true, wiki_links: false, highlight: true, superscript: false, subscript: false, front_matter: true }
     }
 }
 
@@ -512,10 +512,11 @@ mod tests {
 
     #[test]
     fn non_portable_extensions_are_opt_in() {
-        let on = RenderOpts { highlight: true, superscript: true, subscript: true, wiki_links: true, ..RenderOpts::default() };
+        let on = RenderOpts { superscript: true, subscript: true, wiki_links: true, ..RenderOpts::default() };
         let text = "==hi== x^2^ H~2~O [[Page]]";
         let off = render(text, &RenderOpts::default()).html;
-        assert!(!off.contains("<mark>") && !off.contains("<sup>") && !off.contains("<sub>") && !off.contains("wikilink"), "{off}");
+        assert!(off.contains(">hi</mark>"), "the ribbon's Highlight writes this: {off}");
+        assert!(!off.contains("<sup>") && !off.contains("<sub>") && !off.contains("wikilink"), "{off}");
         let h = render(text, &on).html;
         assert!(h.contains(">hi</mark>") && h.contains(">2</sup>") && h.contains(">2</sub>"), "{h}");
         assert!(h.contains("href=\"Page\""), "{h}");

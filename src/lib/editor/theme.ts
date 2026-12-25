@@ -62,6 +62,7 @@ export const editorTheme = EditorView.theme({
     color: 'var(--text-muted)',
   },
   '.cm-md-codeblock': { ...code, backgroundColor: 'var(--md-code-bg)', paddingInline: 'var(--space-4)' },
+  '.cm-md-frontmatter': { ...code, color: 'var(--text-muted)' },
   '.cm-md-hr': {
     backgroundImage: 'linear-gradient(var(--border-subtle), var(--border-subtle))',
     backgroundSize: '100% 1px',

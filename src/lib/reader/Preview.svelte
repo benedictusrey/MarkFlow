@@ -42,9 +42,10 @@
   import { themeState } from '../theme/sync.svelte';
   import { enhance, redrawDiagrams } from './enhance';
   import { routeLink } from './links';
-  import { patchPreview } from './patch';
+  import { patchBlocks, patchPreview } from './patch';
   import { loadedImage, prepareFragment, remoteImageFor } from './prepare';
-  import { carryLive, chunkAtLine, chunkWithId, compose, DEFAULT_PX_PER_CHAR, splitChunks, WINDOW_THRESHOLD, type Chunk } from './windowed';
+  import { forgetHeights, settleHeights } from './settle';
+  import { carryLive, chunkAtLine, chunkWithId, compose, DEFAULT_PX_PER_CHAR, marked, placeholder, splitChunks, WINDOW_THRESHOLD, type Chunk } from './windowed';
 
   /** A pause this long after the last change triggers a render (architecture A3). */
   const RENDER_DELAY_MS = 150;
@@ -97,8 +98,11 @@
     return chunkHeights.get(c.key) ?? c.html.length * (density.chars > 0 ? density.px / density.chars : DEFAULT_PX_PER_CHAR);
   }
 
-  /** The page's nodes for `out`: whole, or windowed when the document is long. */
-  function fragmentFor(out: RenderOut, docId: string, dir: string | null): DocumentFragment {
+  /** What the page holds now: only a page of the same document drawn the same way can be patched block by block. */
+  let page: { html: string; how: string } | null = null;
+
+  /** Put `out` in the page: whole, or windowed when the document is long. */
+  function place(out: RenderOut, docId: string, dir: string | null): void {
     // A windowed page holds its view itself (`keepView`); the browser's scroll anchoring would move it a second time.
     // Its blocks also lay out at their real size (no `content-visibility` skipping, see prose.css), so the height
     // keepView measures is the height the page settles at.
@@ -106,42 +110,57 @@
     const sc = body.closest<HTMLElement>('.mf-preview');
     if (sc) sc.style.overflowAnchor = windowed ? 'none' : '';
     body.classList.toggle('mf-windowed', windowed);
-    if (out.html.length <= WINDOW_THRESHOLD) {
-      win = null;
-      io?.disconnect();
-      return prepareFragment(out, dir, imageOpts());
-    }
-    if (!win || win.out !== out || win.docId !== docId) {
+    const before = win && page ? compose(win.chunks, win.live, heightOf) : page?.html;
+    if (!windowed) win = null;
+    else if (!win || win.out !== out || win.docId !== docId) {
       const chunks = splitChunks(out.html);
       const live = win && win.docId === docId ? carryLive(win.chunks, win.live, chunks) : new Set<number>();
       if (!live.size) for (const i of [0, 1]) if (i < chunks.length) live.add(i);
       win = { docId, out, dir, chunks, live };
     }
-    win.dir = dir;
-    return prepareFragment({ ...out, html: compose(win.chunks, win.live, heightOf) }, dir, imageOpts());
+    if (win) win.dir = dir;
+    const html = win ? compose(win.chunks, win.live, heightOf) : out.html;
+    const how = JSON.stringify([docId, dir, settings.preview.remoteImages, out.frontMatter, windowed]);
+    const piece = (h: string) => prepareFragment({ ...out, html: h, frontMatter: null }, dir, imageOpts());
+    const patched = before !== undefined && page?.how === how && patchBlocks(body, before, html, out.frontMatter ? 1 : 0, piece);
+    if (!patched) patchPreview(body, prepareFragment({ ...out, html }, dir, imageOpts()));
+    page = { html: win ? '' : html, how };
+    if (win) {
+      reopen(win.live);
+      if (density.chars === 0) learnDensity(win);
+    }
+    observe();
+  }
+
+  /** The first chunks seen tell how tall the unseen ones are likely to be, before the reader scrolls. */
+  function learnDensity(w: Win): void {
+    const starts = [...body.querySelectorAll<HTMLElement>(':scope > [data-mf-chunk]')];
+    starts.forEach((el, k) => {
+      const next = starts[k + 1];
+      if (el.classList.contains('mf-hold') || !next) return;
+      density.px += next.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      density.chars += w.chunks[Number(el.dataset.mfChunk)]!.html.length;
+    });
+    if (density.px <= 0) density.px = density.chars = 0;
+    else for (const el of starts) if (el.classList.contains('mf-hold')) el.style.blockSize = `${heightOf(w.chunks[Number(el.dataset.mfChunk)]!)}px`;
   }
 
   /** Watch the placeholders: one coming near the viewport is put in the page. */
   function observe(): void {
-    io?.disconnect();
-    io = null;
-    if (!win || typeof IntersectionObserver === 'undefined') return;
-    const root = body.closest('.mf-preview');
-    io = new IntersectionObserver(
+    if (!win || typeof IntersectionObserver === 'undefined') {
+      io?.disconnect();
+      io = null;
+      return;
+    }
+    io ??= new IntersectionObserver(
       (entries) => {
-        if (!win) return;
-        let grew = false;
-        for (const e of entries) {
-          const i = Number((e.target as HTMLElement).dataset.mfChunk);
-          if (e.isIntersecting && Number.isInteger(i) && !win.live.has(i)) {
-            win.live.add(i);
-            grew = true;
-          }
-        }
-        if (grew) schedule();
+        const near = entries.filter((e) => e.isIntersecting && e.target.isConnected).map((e) => Number((e.target as HTMLElement).dataset.mfChunk));
+        load(near);
       },
-      { root, rootMargin: '100% 0px 150% 0px' },
+      // Chunks are let go three screens above and four below (`far`): loading starts well inside that.
+      { root: body.closest('.mf-preview'), rootMargin: '150% 0px 250% 0px' },
     );
+    // Watching one that is watched already does nothing; one that has left the page is not kept alive by it.
     for (const el of body.querySelectorAll(':scope > .mf-hold')) io.observe(el);
   }
 
@@ -162,8 +181,7 @@
 
   /**
    * Run `patch` and keep the first block on screen where it was. Chunks coming in or going out above the viewport
-   * swap estimated heights for real ones; the browser's scroll anchoring cannot hold the view because the morph
-   * replaces the nodes it would anchor to. Used for chunk loads and releases, never for a new render (the shell
+   * swap estimated heights for real ones. Used for chunk loads and releases, never for a new render (the shell
    * places those itself).
    */
   function keepView(patch: () => void): void {
@@ -181,95 +199,90 @@
         break;
       }
     }
-    const key = anchor?.getAttribute('data-sourcepos');
     patch();
-    if (!anchor || !key) return;
-    // By its source position, not by the node: the morph reuses nodes, so the same node may now hold another block.
-    const now = body.querySelector(`:scope > [data-sourcepos="${CSS.escape(key)}"]`);
-    if (now) sc.scrollTop += now.getBoundingClientRect().top - top - offset;
+    if (!anchor?.isConnected) return;
+    const moved = anchor.getBoundingClientRect().top - top - offset;
+    // Setting the position ends a scroll the browser is animating: only when something really moved.
+    if (Math.abs(moved) >= 0.5) sc.scrollTop += moved;
   }
 
-  /** Put the page in line with the live chunks, then reopen the `<details>` the reader had open in them. */
-  function place(frag: DocumentFragment): void {
-    patchPreview(body, frag);
-    const w = win;
-    if (!w || openDetails.size === 0) return;
-    for (const i of w.live) {
-      const opened = openDetails.get(w.chunks[i]!.key);
+  /** Reopen the `<details>` the reader had open in chunks that came back. */
+  function reopen(chunks: Iterable<number>): void {
+    if (!win || openDetails.size === 0) return;
+    for (const i of chunks) {
+      const key = win.chunks[i]!.key;
+      const opened = openDetails.get(key);
       if (!opened) continue;
       const all = detailsIn(chunkElements(i));
       for (const n of opened) all[n]?.setAttribute('open', '');
-      openDetails.delete(w.chunks[i]!.key);
+      openDetails.delete(key);
     }
   }
 
-  /**
-   * Let go of live chunks far from the viewport (more than three screens above or four below), measuring each first
-   * so its placeholder keeps the page the same height. True when something was let go.
-   */
-  function trim(): boolean {
+  /** The live chunks far from the viewport (more than three screens above or four below), with the height each has. */
+  function far(): Array<{ i: number; height: number }> {
     const w = win;
     const sc = body.closest<HTMLElement>('.mf-preview');
-    if (!w || !sc) return false;
+    if (!w || !sc) return [];
     const view = sc.getBoundingClientRect();
     const h = Math.max(1, sc.clientHeight);
     const starts = [...body.querySelectorAll<HTMLElement>(':scope > [data-mf-chunk]')];
     const end = body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBlockEnd || '0');
-    let dropped = false;
-    starts.forEach((el, k) => {
+    return starts.flatMap((el, k) => {
       const i = Number(el.dataset.mfChunk);
-      if (!w.live.has(i) || el.classList.contains('mf-hold')) return;
+      if (!w.live.has(i) || el.classList.contains('mf-hold')) return [];
       const top = el.getBoundingClientRect().top;
       const bottom = starts[k + 1]?.getBoundingClientRect().top ?? end;
-      if (bottom >= view.top - 3 * h && top <= view.bottom + 4 * h) return;
-      const c = w.chunks[i]!;
-      const opened = detailsIn(chunkElements(i)).flatMap((d, n) => (d.open ? [n] : []));
-      if (opened.length) openDetails.set(c.key, opened);
-      else openDetails.delete(c.key);
-      const height = Math.max(1, bottom - top);
-      chunkHeights.set(c.key, height);
-      density.px += height;
-      density.chars += c.html.length;
-      w.live.delete(i);
-      dropped = true;
-    });
-    return dropped;
-  }
-
-  let frame = 0;
-  /** Bring the page in line with the live chunks in the next frame, then draw what the new chunks hold. */
-  function schedule(): void {
-    if (frame || typeof requestAnimationFrame !== 'function') return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      void recompose();
+      if (bottom >= view.top - 3 * h && top <= view.bottom + 4 * h) return [];
+      return [{ i, height: Math.max(1, bottom - top) }];
     });
   }
 
-  async function recompose(): Promise<void> {
-    const w = win;
-    if (!w || !alive) return;
+  /** Swap chunks in and out where they stand; every other node of the page is left alone. */
+  function swap(add: number[], drop: Array<{ i: number; height: number }>): void {
+    const w = win!;
     keepView(() => {
-      trim();
-      place(fragmentFor(w.out, w.docId, w.dir));
+      for (const i of add) {
+        const hold = body.querySelector(`:scope > .mf-hold[data-mf-chunk="${i}"]`);
+        if (!hold) continue;
+        const frag = prepareFragment({ ...w.out, html: marked(w.chunks[i]!), frontMatter: null }, w.dir, imageOpts());
+        io?.unobserve(hold);
+        hold.replaceWith(...frag.children);
+        w.live.add(i);
+      }
+      for (const { i, height } of drop) {
+        const c = w.chunks[i]!;
+        const els = chunkElements(i);
+        const opened = detailsIn(els).flatMap((d, n) => (d.open ? [n] : []));
+        if (opened.length) openDetails.set(c.key, opened);
+        else openDetails.delete(c.key);
+        chunkHeights.set(c.key, height);
+        density.px += height;
+        density.chars += c.html.length;
+        w.live.delete(i);
+        els[0]?.insertAdjacentHTML('beforebegin', placeholder(c, height));
+        els.forEach((e) => e.remove());
+      }
+      reopen(add);
     });
     observe();
+  }
+
+  /** Put these chunks in the page, then draw what they hold. */
+  function load(chunks: number[]): void {
+    const w = win;
+    const want = w ? chunks.filter((i) => i >= 0 && i < w.chunks.length && !w.live.has(i)) : [];
+    if (!w || !alive || !want.length) return;
+    swap(want, []);
     const still = () => alive && win === w;
-    await enhance(body, w.out, still);
-    if (still()) announce(true, true);
+    void afterPaint()
+      .then(() => (still() ? enhance(body, w.out, still) : undefined))
+      .then(() => (still() ? announce(true, true) : undefined));
   }
 
   /** Put the chunk holding source `line` (and its neighbours) in the page now: the caller measures right after. */
   function reveal(index: number): void {
-    const w = win;
-    if (!w || index < 0) return;
-    const want = [index - 1, index, index + 1].filter((i) => i >= 0 && i < w.chunks.length && !w.live.has(i));
-    if (!want.length) return;
-    for (const i of want) w.live.add(i);
-    keepView(() => place(fragmentFor(w.out, w.docId, w.dir)));
-    observe();
-    const still = () => alive && win === w;
-    void afterPaint().then(() => (still() ? enhance(body, w.out, still) : undefined)).then(() => (still() ? announce(true, true) : undefined));
+    if (index >= 0) load([index - 1, index, index + 1]);
   }
 
   function onRevealLine(e: Event): void {
@@ -282,13 +295,39 @@
     if (!win) return;
     clearTimeout(trimTimer);
     trimTimer = setTimeout(() => {
-      const w = win;
-      if (w && alive && trim()) {
-        keepView(() => place(fragmentFor(w.out, w.docId, w.dir)));
-        observe();
-      }
+      const drop = win && alive ? far() : [];
+      if (drop.length) swap([], drop);
     }, 250);
   }
+
+  /** Give the blocks off screen their real height, so the scroll bar holds still (windowed pages keep their own). */
+  let settling = 0;
+  function settle(): void {
+    if (win) return;
+    const mine = ++settling;
+    void settleHeights(body, () => alive && mine === settling);
+  }
+
+  // Another width or another type size changes every height: measured again once it has stopped changing.
+  onMount(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    let width = body.clientWidth;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ro = new ResizeObserver(() => {
+      if (body.clientWidth === width) return;
+      width = body.clientWidth;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        forgetHeights(body);
+        settle();
+      }, 200);
+    });
+    ro.observe(body);
+    return () => {
+      clearTimeout(timer);
+      ro.disconnect();
+    };
+  });
 
   async function run(markdown: string, docPath: string | null): Promise<void> {
     const mine = ++seq;
@@ -304,8 +343,7 @@
       // would hold back the switch's first frame.
       let painted: Promise<void> | null = null;
       if (own && !body.firstChild) {
-        place(fragmentFor(own.out, forDoc, dirOf(docPath)));
-        observe();
+        place(own.out, forDoc, dirOf(docPath));
         announce(false);
         painted = afterPaint();
       }
@@ -319,8 +357,7 @@
       if (mine !== seq || !alive || forDoc !== sourceId) return;
       last = { docId: forDoc, md: markdown, out };
     }
-    place(fragmentFor(out, forDoc, dirOf(docPath)));
-    observe();
+    place(out, forDoc, dirOf(docPath));
     announce(false);
     const current = () => mine === seq && alive && forDoc === sourceId;
     // The page is painted first; math, diagrams and highlighted code follow in the next frames. Drawn before the
@@ -328,7 +365,9 @@
     await afterPaint();
     if (!current()) return;
     await enhance(body, out, current);
-    if (current()) announce(true);
+    if (!current()) return;
+    announce(true);
+    settle();
   }
 
   /** Resolves once the frame after now has been painted (a frame callback, then a task); a task where nothing paints. */
@@ -399,7 +438,6 @@
     alive = false;
     seq++;
     io?.disconnect();
-    cancelAnimationFrame(frame);
     clearTimeout(trimTimer);
     win = null;
   });

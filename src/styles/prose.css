@@ -41,6 +41,10 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 3em;
 }
+/* Being laid out once so the browser knows its height (reader/settle.ts). */
+.mf-prose > .mf-measure {
+  content-visibility: visible;
+}
 
 .mf-prose > * + * {
   margin-block-start: var(--prose-gap);
@@ -146,17 +150,14 @@
 .mf-prose li > p + p {
   margin-block-start: 0.6em;
 }
-.mf-prose .contains-task-list {
+/* The box takes the bullet's place; the other items of a mixed list keep theirs. */
+.mf-prose .task-list-item {
   list-style: none;
-  padding-inline-start: 0.2em;
-}
-.mf-prose .contains-task-list .contains-task-list {
-  padding-inline-start: 1.5em;
 }
 .mf-prose .task-list-item-checkbox {
   inline-size: 1em;
   block-size: 1em;
-  margin: 0 0.5em 0 0;
+  margin: 0 0.5em 0 -1.5em;
   vertical-align: -0.12em;
   accent-color: var(--accent);
 }
