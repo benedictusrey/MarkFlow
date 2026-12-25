@@ -117,7 +117,8 @@
     void setWindowTitle(title);
   });
 
-  $effect(() => {
+  // Before the ribbon measures its groups at the new size.
+  $effect.pre(() => {
     document.documentElement.dataset.density = settings.appearance.density;
   });
   // Ctrl and the wheel zoom the text. The listener that may cancel scrolling is there only while Ctrl is held.

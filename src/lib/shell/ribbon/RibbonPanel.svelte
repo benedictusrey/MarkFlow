@@ -16,6 +16,7 @@
   import { fitLevels, LEVELS, type Level } from './adapt';
   import RibbonItem from './RibbonItem.svelte';
   import { signature, type ResolvedTab } from './resolve';
+  import { settings } from '../../state/settings.svelte';
   import { ribbon } from './state.svelte';
 
   interface Props {
@@ -28,6 +29,8 @@
   const flyoutAnchors: Record<string, HTMLButtonElement | undefined> = $state({});
 
   let width = 0;
+  /** What the widths depend on: the groups, the mode and the size of the controls. */
+  const layout = $derived(`${signature(tab)}|${simplified ? 's' : 'c'}|${settings.appearance.density}`);
 
   const groupEls = () => [...row.querySelectorAll<HTMLElement>(':scope > .group')];
 
@@ -43,7 +46,7 @@
   }
 
   function fit(): void {
-    const fits = measured.get(signature(tab) + (simplified ? '|s' : '|c'));
+    const fits = measured.get(layout);
     const els = groupEls();
     if (!fits || fits.length !== els.length || width <= 0) return;
     const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
@@ -58,7 +61,7 @@
 
   // Lay out again when what is in the row changes (a command appeared, the mode changed); not before.
   $effect(() => {
-    const key = signature(tab) + (simplified ? '|s' : '|c');
+    const key = layout;
     untrack(() => {
       if (!row) return;
       if (!measured.has(key)) measured.set(key, measure());
