@@ -31,3 +31,18 @@ it('stays closed when it is closed again while it loads', async () => {
   await new Promise((r) => setTimeout(r, 50));
   expect(document.querySelector('.host')).toBeNull();
 });
+
+// The panel takes the keys as it mounts (Ctrl+Shift+E); an inert column refuses them, and they stayed in the editor.
+it('a column that is opening can take the focus from its first moment', async () => {
+  render(SidebarHost);
+  const inert: boolean[] = [];
+  const watch = new MutationObserver(() => {
+    const host = document.querySelector<HTMLElement>('.host');
+    if (host) inert.push(host.hasAttribute('inert') || host.inert === true);
+  });
+  watch.observe(document.body, { childList: true, subtree: true });
+  settings.ui.sidebar = { ...settings.ui.sidebar, open: true, panel: 'explorer' };
+  await vi.waitFor(() => expect(inert.length).toBeGreaterThan(0), { timeout: 15_000 });
+  watch.disconnect();
+  expect(inert[0]).toBe(false);
+}, 20_000);

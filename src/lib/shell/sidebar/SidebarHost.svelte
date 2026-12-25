@@ -80,7 +80,7 @@
 </script>
 
 {#if mounted && Frame}
-  <aside class="host" class:right bind:this={host} style:inline-size="{width}px" aria-label={t('sidebar.label')} inert={!shown}>
+  <aside class="host" class:right bind:this={host} style:inline-size="{width}px" aria-label={t('sidebar.label')} inert={!settings.ui.sidebar.open}>
     <div class="slide" class:shown>
       <Frame />
     </div>

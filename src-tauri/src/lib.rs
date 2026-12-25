@@ -373,14 +373,14 @@ mod tests {
         assert!(super::window_state_flags().contains(tauri_plugin_window_state::StateFlags::SIZE | tauri_plugin_window_state::StateFlags::MAXIMIZED));
     }
 
-    /// F7: the release is 1.0.0 everywhere About, the installer name and the updater read it.
+    /// F7: the release is 1.1.0 everywhere About, the installer name and the updater read it.
     #[test]
-    fn the_version_is_one_point_oh_everywhere() {
+    fn the_version_is_the_same_everywhere() {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let pkg: serde_json::Value = serde_json::from_str(include_str!("../../package.json")).unwrap();
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.0");
-        assert_eq!(conf["version"], "1.0.0");
-        assert_eq!(pkg["version"], "1.0.0");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.1.0");
+        assert_eq!(conf["version"], "1.1.0");
+        assert_eq!(pkg["version"], "1.1.0");
     }
 
     /// F1 / T24b M2: a Jump List task is handed out once; a page reload must not run it again.

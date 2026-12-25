@@ -57,7 +57,7 @@ describe('New page', () => {
     // The bundled templates are fetched when the page opens.
     await screen.findByRole('button', { name: 'Slide outline' });
     await settle();
-    const names = screen.getAllByRole('button').map((b) => b.textContent?.trim());
+    const names = screen.getAllByRole('button').map((b) => (b.querySelector('span') ?? b).textContent?.trim());
     expect(names).toEqual(expect.arrayContaining(['Note', 'Meeting notes', 'README', 'Blog post', 'Changelog', 'Journal entry', 'Slide outline', 'Weekly review', 'Open templates folder']));
     expect(names.indexOf('Slide outline')).toBeLessThan(names.indexOf('Weekly review'));
 

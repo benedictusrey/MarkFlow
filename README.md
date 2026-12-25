@@ -6,7 +6,7 @@
 Write with live styling and a ribbon you already know, then read the same file as a finished page.<br>
 Your notes stay plain `.md` files, saved exactly as you wrote them.
 
-[![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-6D8BFF?style=flat-square)](../../releases)
+[![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-6D8BFF?style=flat-square)](../../releases)
 [![Windows, macOS and Linux](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-0E1320?style=flat-square)](#install)
 [![Licence: GPL-3.0 or later](https://img.shields.io/badge/licence-GPL--3.0--or--later-6D8BFF?style=flat-square)](LICENSE)
 [![Offline first, no telemetry](https://img.shields.io/badge/privacy-offline%20first%2C%20no%20telemetry-4FC8B8?style=flat-square)](#privacy-and-security)
@@ -54,7 +54,10 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
   are saved next to your document.
 - **Find your way.** Outline (drag a heading to move its whole section), Explorer, folder search and quick open
   (**Ctrl+P**).
-- **Export** to HTML, PDF (on Windows) and Word, or print.
+- **Your files in order.** Pin tabs, reopen what you closed, and move, duplicate, filter and sort files in the
+  Explorer, with favourites at the top.
+- **Quick Parts.** Keep text you use often under a name and insert it, with the date, time or title filled in.
+- **Word in, Word out.** Open a `.docx` as Markdown, and export to Word, HTML or PDF (on Windows), or print.
 
 ### Familiar tools. Your colours. Plain files.
 
@@ -65,6 +68,7 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
   and Dawn can follow Windows light and dark mode.
 - **Theme Studio** builds a theme from one accent colour, checks the contrast of every colour pair, and imports VS
   Code themes.
+- **Your page:** page view, page width, text size, line spacing, fonts, and compact or comfortable controls.
 - **Focus** mode, typewriter scrolling, full screen and a readable line width.
 - **Your shortcuts:** change any of them in *Preferences*.
 
@@ -82,7 +86,9 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 
 - **Safe saving:** MarkFlow writes a temporary file and swaps it in, so a failed save can't damage your file.
 - **Crash recovery:** unsaved documents, even untitled ones, come back after a crash or a restart.
-- **Version history:** a local snapshot on every save, to compare with and restore.
+- **AutoSave,** if you want it: a second after you stop typing, or when you leave the document.
+- **Where you left off:** MarkFlow opens with the files you had open, or empty if you prefer.
+- **Version history:** local snapshots of your saves, to compare with and restore.
 - **Changed on disk:** edits made by other apps reload automatically, or MarkFlow asks first if you have unsaved
   changes.
 
@@ -108,13 +114,13 @@ Every release has one installer per system on the **[latest release](../../relea
 
 | System | Download | Runs on |
 |---|---|---|
-| Windows | `MarkFlow_1.0.0_x64-setup.exe` | Windows 10 (1809 or later) and 11, 64-bit; ARM PCs through emulation |
-| macOS | `MarkFlow_1.0.0_universal.dmg` | macOS 11 Big Sur or later, Apple silicon and Intel |
-| Linux | `MarkFlow_1.0.0_amd64.AppImage` | Most 64-bit distributions from 2022 on (Ubuntu 22.04, Fedora 36, Debian 12 and newer) |
+| Windows | `MarkFlow_1.1.0_x64-setup.exe` | Windows 10 (1809 or later) and 11, 64-bit; ARM PCs through emulation |
+| macOS | `MarkFlow_1.1.0_universal.dmg` | macOS 11 Big Sur or later, Apple silicon and Intel |
+| Linux | `MarkFlow_1.1.0_amd64.AppImage` | Most 64-bit distributions from 2022 on (Ubuntu 22.04, Fedora 36, Debian 12 and newer) |
 
 ### Windows
 
-1. Run `MarkFlow_1.0.0_x64-setup.exe`. It installs for your user only, with no administrator rights, and fetches
+1. Run `MarkFlow_1.1.0_x64-setup.exe`. It installs for your user only, with no administrator rights, and fetches
    Microsoft WebView2 if your PC doesn't have it (Windows 11 already does).
 2. Open any Markdown file. MarkFlow registers `.md`, `.markdown`, `.mdown` and `.mkd`, and appears in *Open with* for
    `.txt` without taking it over.
@@ -124,7 +130,7 @@ The installer isn't code-signed yet, so Windows SmartScreen may say *"Windows pr
 
 ### macOS
 
-1. Open `MarkFlow_1.0.0_universal.dmg` and drag **MarkFlow** into **Applications**.
+1. Open `MarkFlow_1.1.0_universal.dmg` and drag **MarkFlow** into **Applications**.
 2. Open it once. The app isn't notarised by Apple yet, so macOS refuses the first launch. Go to **System Settings →
    Privacy & Security**, scroll down and choose **Open Anyway** next to MarkFlow. If macOS says the app "is damaged"
    instead, run this once in Terminal:
@@ -138,8 +144,8 @@ The installer isn't code-signed yet, so Windows SmartScreen may say *"Windows pr
 1. Make the AppImage executable and run it:
 
    ```bash
-   chmod +x MarkFlow_1.0.0_amd64.AppImage
-   ./MarkFlow_1.0.0_amd64.AppImage
+   chmod +x MarkFlow_1.1.0_amd64.AppImage
+   ./MarkFlow_1.1.0_amd64.AppImage
    ```
 
 2. On Ubuntu 22.04 and later, AppImages need FUSE 2 once: `sudo apt install libfuse2` (`libfuse2t64` on 24.04).
@@ -150,12 +156,12 @@ The installer isn't code-signed yet, so Windows SmartScreen may say *"Windows pr
 > Each release lists the SHA-256 of every file in `SHA256SUMS.txt`. Compare yours before you install:
 >
 > ```powershell
-> Get-FileHash .\MarkFlow_1.0.0_x64-setup.exe -Algorithm SHA256   # Windows
+> Get-FileHash .\MarkFlow_1.1.0_x64-setup.exe -Algorithm SHA256   # Windows
 > ```
 >
 > ```bash
-> shasum -a 256 MarkFlow_1.0.0_universal.dmg                      # macOS
-> sha256sum MarkFlow_1.0.0_amd64.AppImage                         # Linux
+> shasum -a 256 MarkFlow_1.1.0_universal.dmg                      # macOS
+> sha256sum MarkFlow_1.1.0_amd64.AppImage                         # Linux
 > ```
 
 ## Keyboard shortcuts

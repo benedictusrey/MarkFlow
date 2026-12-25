@@ -1,19 +1,30 @@
-# What's new in MarkFlow
+# What's new in MarkFlow 1.1
 
-## The ribbon is complete
+## Faster and calmer
 
-Home, Insert, Review, View, Assist and Help now hold every command, and the Table, Code, Image and Link tabs appear when the caret is in one.
+- The window opens once, finished, with your file already in it.
+- The preview updates only what changed and holds its place while you scroll and type.
+
+## Pick up where you left off
+
+- MarkFlow opens with the files from last time. Preferences > General can turn this off.
+- Ctrl+Shift+T reopens the file you closed last.
+- Right-click a tab to pin it, close the others or show the file in its folder.
+- AutoSave is in Preferences > Files and saving. It is off until you turn it on.
+
+## Your files in order
+
+- Drag files between folders in the Explorer, or use Ctrl+X and Ctrl+V.
+- Filter by name, show the newest first, duplicate a file and keep favourites at the top.
+- Open a Word document: it becomes a new Markdown document, and the Word file stays as it is.
+
+## Your page
+
+- Page view, page width, text size, line spacing and fonts for the editor and the preview.
+- Compact, normal or comfortable controls, and a sidebar you can resize or move to the right.
+- Hold Ctrl and turn the wheel to zoom.
 
 ## Writing
 
-- Find and replace, with the shortcuts you know.
-- Insert tables from a grid, from CSV, or from the clipboard.
-- A table of contents that stays current when you save.
-- Footnotes, callouts, math, Mermaid diagrams, emoji and special characters.
-
-## Focus
-
-- Focus mode dims everything except the paragraph you are in.
-- Typewriter scrolling keeps the line you are writing in the middle.
-- Zen hides everything but the page. Press Escape to leave.
-- Zoom with Ctrl+= and Ctrl+-.
+- Insert > Quick Parts keeps text you use often.
+- Click the word count to set a goal and see how easy the text is to read.

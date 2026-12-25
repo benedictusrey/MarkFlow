@@ -201,6 +201,11 @@
     const ok = folder !== null && key(folder) !== key(parentOf(row.path)) && !(key(folder) + '/').startsWith(key(row.path) + '/');
     drag = { row, x: e.clientX, y: e.clientY, folder: ok ? folder : null };
   }
+  /** It lands where the button was let go, which is not always where the last move was seen. */
+  function drop(e: PointerEvent): void {
+    onpointermove(e);
+    endDrag(true);
+  }
   function endDrag(drop: boolean): void {
     const d = drag;
     pending = null;
@@ -360,7 +365,7 @@
   const tabbable = (row: Row) => (focusedPath ? key(row.path) === key(focusedPath) : row === rows[0]);
 </script>
 
-<svelte:window {onpointermove} onpointerup={() => endDrag(true)} onpointercancel={() => endDrag(false)} onblur={() => endDrag(false)} />
+<svelte:window {onpointermove} onpointerup={drop} onpointercancel={() => endDrag(false)} onblur={() => endDrag(false)} />
 
 <div class="explorer">
   {#if !workspace.root}
