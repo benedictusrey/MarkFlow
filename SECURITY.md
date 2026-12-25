@@ -21,4 +21,6 @@ I will reply in the report, keep you updated while it is fixed, and credit you i
 - It goes online only for AI assistance, update checks and web images, each of which the user controls.
 - AI API keys are kept in the operating system's credential store, never in settings files or the web view.
 - HTML in documents is sanitised before it is shown, and links are checked before they open.
+- On Linux, the page runs in Chromium's sandbox with no access to Node.js, and can call only a fixed list of commands.
+  (Where a system forbids that sandbox to AppImages, as Ubuntu 24.04 does, use the `.deb`.)
 - Updates, when enabled, are verified against the project's signing key before they are installed.

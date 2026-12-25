@@ -1,0 +1,56 @@
+# Builds the macOS installer, the only one that needs a Mac; Windows and Linux are built locally (README, "Release").
+# It runs only when someone starts it: gh workflow run macos.yml
+name: macOS installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos
+  cancel-in-progress: true
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+
+      - run: npm ci
+
+      - run: npx tauri build --target universal-apple-darwin --bundles dmg
+
+      - name: The app starts and stays up for 15 s
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/markflow src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          lipo -archs /tmp/markflow/MarkFlow.app/Contents/MacOS/markflow
+          open /tmp/markflow/MarkFlow.app
+          sleep 15
+          pgrep -ilx markflow
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          compression-level: 0

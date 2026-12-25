@@ -21,7 +21,7 @@ ammonia, KaTeX and Mermaid (lazy), Vitest, `cargo test`, WebdriverIO + tauri-dri
 
 | | |
 |---|---|
-| Who | Writers, students, developers and note-takers on Windows first (macOS and Linux from the same code later) who want Word's discoverability with Markdown's plain files. |
+| Who | Writers, students, developers and note-takers on Windows first, and on macOS and Linux, who want Word's discoverability with Markdown's plain files. |
 | Job | Open a `.md` file, write or read it without friction, save it byte-faithfully. |
 | Surface mode | **Operate** for the writer (precision, familiarity, density where needed). **Read** for the preview (measure, rhythm, typography). |
 | Tone | Calm, precise, a little nocturnal: the icon's deep navy with ribbon colours used as signals, never as decoration. |
@@ -37,6 +37,10 @@ You asked for the smallest RAM footprint while staying a full app. Three options
 | Native Rust UI (Slint, iced, GPUI) | 30 to 50 MB | We would have to build rich text layout, live Markdown styling, KaTeX, Mermaid, HTML/PDF export and IME support ourselves. Months of extra work, weaker compatibility. |
 | Electron | 200 to 300 MB, ~100 MB installer | Bundles its own Chromium. Fails the footprint goal. |
 | **Tauri 2 + system WebView2 (chosen)** | **≤ 120 MB budget** (measured, see below), ~6 to 8 MB installer | WebView2 is shared with Edge and already on Windows 11. Web tech gives us CodeMirror, KaTeX and Mermaid. |
+
+**Since 1.1.0, Linux is the exception.** Its system web view (WebKitGTK) differs per distribution, so the Linux app
+puts Electron's window around the same page and the same Rust core. The memory budgets below are for Windows; Linux
+takes about 190 MB with a small document. macOS uses Tauri with the system's WebKit.
 
 **How we keep WebView2 small (each item is measured in Task 24):**
 
@@ -90,6 +94,12 @@ You asked for the smallest RAM footprint while staying a full app. Three options
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
+**On Linux** the upper box is Electron and the lower one a child process, `markflow-core`: the same commands compiled
+with the feature `headless` (Tauri's mock runtime, no web view). They exchange one JSON object per line over the
+child's input and output (`src-tauri/src/headless.rs`, `electron/core.cjs`). `electron/preload.cjs` gives the page the
+bridge it already uses, so the front end is the same on every system. The shell itself answers only window, clipboard
+and drop calls from a fixed list; dialogs and PDF printing are asked for by the core.
+
 **Data flow while typing:** keystroke → CodeMirror transaction (sync, < 8 ms) → live-styling decorations update
 incrementally → after a 150 ms pause the doc text goes to Rust `render_markdown` (Preview or Split visible only)
 → HTML patched into the preview with idiomorph → after a 400 ms pause, changed blocks go to `suggest_check` →
@@ -131,6 +141,8 @@ MarkFlow/
     src/ai/         mod.rs, provider.rs, anthropic.rs, openai_compat.rs, presets.json, keystore.rs, prompts.rs
     src/workspace/  index.rs, search.rs
     src/platform/   webview_mem.rs, jumplist.rs
+    src/host.rs, src/headless.rs, src/bin/markflow-core.rs   the core without a window (Linux)
+  electron/         main.cjs, preload.cjs, core.cjs, shell.cjs, test/   the Linux window and packages
   tests/e2e/        wdio.conf.ts, specs/*.e2e.ts, fixtures/*.md
 ```
 

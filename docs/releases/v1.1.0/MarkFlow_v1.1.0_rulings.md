@@ -18,3 +18,9 @@ What was decided while building 1.1.0, why, and what it costs if it was the wron
 | Broken-link checks look at files and headings only | Checking the web would send addresses out | A dead web link is not found |
 | Word goals belong to a document | A report and a note need different ones | No single goal for everything |
 | Word files are read by MarkFlow's own small reader | The library in use stops the app on odd files | Pictures, text boxes, equations and comments are left out |
+| Linux uses Electron over the same Rust core; Windows and macOS stay on Tauri | WebKitGTK differs per distribution, draws slower and can't make PDFs | About 95 to 130 MB to download and 190 MB of memory, and Electron must be kept up to date |
+| The core talks to Electron by lines of JSON over its input and output | No open port, nothing for another program to reach | Large pictures cost an extra copy |
+| If the core stops, MarkFlow says so and closes | Going on would pretend to save | The last few seconds of typing can be lost |
+| The AppImage starts without Chromium's sandbox where the system forbids it | The other choice is an app that doesn't start on Ubuntu 24.04 | One layer less there; the page still has no Node, no scripts of its own and a strict policy. The `.deb` keeps the sandbox |
+| Linux packages are built on Ubuntu 20.04 | They then run on anything newer | That system must be kept for building |
+| Only macOS is built on GitHub Actions, started by hand | It needs a Mac; pushes and tags must not cost minutes | A release takes a few manual steps |

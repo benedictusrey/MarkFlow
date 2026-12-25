@@ -667,7 +667,7 @@
   "prefs.ribbonSimplified": "Simplified",
   "prefs.ribbonAutoHide": "Auto-hide",
   "prefs.followSystem": "Follow system light or dark",
-  "prefs.followSystemHint": "Switch between the light and dark theme with Windows.",
+  "prefs.followSystemHint": "Switch between the light and dark theme with your system.",
   "prefs.qat": "Quick Access Toolbar",
   "prefs.qatHint": "The commands next to the app mark, left to right.",
   "prefs.qatEmpty": "No commands yet. Add some below.",

@@ -33,7 +33,7 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 | | |
 |---|---|
 | **Plain files are sacred** | A file you open and don't change saves back byte for byte, in its own encoding and line endings. |
-| **Fast before fancy** | A native desktop app on Tauri and Rust, not a browser in a box. Every feature has a speed and memory budget, checked by the tests. |
+| **Fast before fancy** | A small native app on Windows and macOS, and one Rust core on every system. Every feature has a speed and memory budget, checked by the tests. |
 | **Help without nagging** | Suggestions wait until you pause, never interrupt, and switch off in one click. |
 | **Everything by keyboard** | Every command is in the ribbon, the command palette and a shortcut. |
 | **Offline by default** | Nothing leaves your PC unless you turn it on. |
@@ -57,7 +57,7 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 - **Your files in order.** Pin tabs, reopen what you closed, and move, duplicate, filter and sort files in the
   Explorer, with favourites at the top.
 - **Quick Parts.** Keep text you use often under a name and insert it, with the date, time or title filled in.
-- **Word in, Word out.** Open a `.docx` as Markdown, and export to Word, HTML or PDF (on Windows), or print.
+- **Word in, Word out.** Open a `.docx` as Markdown, and export to Word, HTML or PDF (Windows and Linux), or print.
 
 ### Familiar tools. Your colours. Plain files.
 
@@ -65,7 +65,7 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 
 - **A ribbon you already know,** with KeyTips (**Alt**) and a command palette (**Ctrl+Shift+P** or **Alt+Q**).
 - **Eight built-in themes:** Dusk, Dawn, Linen, Graphite, Tidewater, Fjord, and high-contrast dark and light. Dusk
-  and Dawn can follow Windows light and dark mode.
+  and Dawn can follow your system's light and dark mode.
 - **Theme Studio** builds a theme from one accent colour, checks the contrast of every colour pair, and imports VS
   Code themes.
 - **Your page:** page view, page width, text size, line spacing, fonts, and compact or comfortable controls.
@@ -110,13 +110,15 @@ KeyTips) on top of files that stay **plain Markdown**, which any other editor, G
 
 ## Install
 
-Every release has one installer per system on the **[latest release](../../releases/latest)** page.
+Every installer is on the **[latest release](../../releases/latest)** page.
 
 | System | Download | Runs on |
 |---|---|---|
 | Windows | `MarkFlow_1.1.0_x64-setup.exe` | Windows 10 (1809 or later) and 11, 64-bit; ARM PCs through emulation |
 | macOS | `MarkFlow_1.1.0_universal.dmg` | macOS 11 Big Sur or later, Apple silicon and Intel |
-| Linux | `MarkFlow_1.1.0_amd64.AppImage` | Most 64-bit distributions from 2022 on (Ubuntu 22.04, Fedora 36, Debian 12 and newer) |
+| Ubuntu, Debian, Mint | `MarkFlow_1.1.0_amd64.deb` | Ubuntu 20.04, Debian 11 and newer, 64-bit |
+| Fedora | `MarkFlow-1.1.0-1.x86_64.rpm` | Current releases, 64-bit |
+| Other Linux | `MarkFlow_1.1.0_amd64.AppImage` | 64-bit distributions from 2020 on |
 
 ### Windows
 
@@ -141,14 +143,25 @@ The installer isn't code-signed yet, so Windows SmartScreen may say *"Windows pr
 
 ### Linux
 
-1. Make the AppImage executable and run it:
+Use the package for your distribution. It adds MarkFlow to your menu and to *Open with* for Markdown files:
 
-   ```bash
-   chmod +x MarkFlow_1.1.0_amd64.AppImage
-   ./MarkFlow_1.1.0_amd64.AppImage
-   ```
+```bash
+sudo apt install ./MarkFlow_1.1.0_amd64.deb          # Ubuntu, Debian, Mint
+sudo dnf install ./MarkFlow-1.1.0-1.x86_64.rpm       # Fedora
+```
 
-2. On Ubuntu 22.04 and later, AppImages need FUSE 2 once: `sudo apt install libfuse2` (`libfuse2t64` on 24.04).
+Or run the AppImage, which installs nothing:
+
+```bash
+chmod +x MarkFlow_1.1.0_amd64.AppImage
+./MarkFlow_1.1.0_amd64.AppImage
+```
+
+- **"No suitable fusermount binary":** install `fuse3`, or start the AppImage with `--appimage-extract-and-run`.
+- **Ubuntu 24.04 and later:** prefer the `.deb`. Ubuntu doesn't let an AppImage use Chromium's sandbox, so there the
+  AppImage runs without that extra layer of protection.
+- **Spelling** needs the `hunspell-en-us` package (`hunspell-en-US` on Fedora), and **saving an AI key** needs GNOME
+  Keyring or KWallet. The `.deb` suggests both.
 
 ### Check your download
 
@@ -161,7 +174,7 @@ The installer isn't code-signed yet, so Windows SmartScreen may say *"Windows pr
 >
 > ```bash
 > shasum -a 256 MarkFlow_1.1.0_universal.dmg                      # macOS
-> sha256sum MarkFlow_1.1.0_amd64.AppImage                         # Linux
+> sha256sum MarkFlow_1.1.0_amd64.deb                              # Linux
 > ```
 
 ## Keyboard shortcuts
@@ -286,9 +299,6 @@ makes `src-tauri/target/release/markflow.exe` and
 (without taking the association), and fetches WebView2 through Microsoft's small bootstrapper if it is missing. The
 build runs `scripts/licences.mjs` first and fails without `cargo-about`.
 
-When you publish a release, list the installer's SHA-256 (`Get-FileHash <file> -Algorithm SHA256`) in the release
-notes, so people can check their download.
-
 ### Signed updates (opt-in)
 
 The updater is wired in (`tauri-plugin-updater`) but ships switched off: the repository holds **no update endpoint
@@ -342,23 +352,63 @@ before it is installed, and requests require TLS 1.2 or newer.
 
 </details>
 
-### Building on macOS and Linux
+### Building on macOS
 
-The release workflow ([.github/workflows/release.yml](.github/workflows/release.yml)) builds all three
-installers on every tag and starts the macOS and Linux builds as a smoke test. To build locally, follow Tauri's [prerequisites](https://tauri.app/start/prerequisites/)
-for your system, then:
+Follow Tauri's [prerequisites](https://tauri.app/start/prerequisites/), then:
 
-- **macOS:** `npx tauri build --target universal-apple-darwin --bundles dmg` (after
-  `rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
-- **Linux:** `npx tauri build --bundles appimage`, with WebKitGTK 4.1 and the **OpenSSL** development headers
-  (`libssl-dev` on Debian/Ubuntu, `openssl-devel` on Fedora): AI requests and the updater use the system TLS library
-  (`native-tls`).
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+npm install
+npx tauri build --target universal-apple-darwin --bundles dmg
+```
 
-On Linux, spelling reads a **Hunspell dictionary** (`en_US.aff` and `en_US.dic`) from `/usr/share/hunspell` or
-`/usr/share/myspell` (the `hunspell-en-us` package); without one, spelling suggestions are simply off. AI keys need a
-Secret Service provider (GNOME Keyring or KWallet).
+### Building on Linux
 
-PDF export, the Jump List, Mica and the WebView2 memory tuning are Windows features; the other systems skip them.
+On Linux the window is Electron's and the Rust core runs beside it, without a window of its own. You need Node.js 22+,
+Rust, `build-essential`, `pkg-config`, `libgtk-3-dev`, `rpm` and `fakeroot`:
+
+```bash
+npm install && npm run licences && npm run build   # the page, once; dist/ from another system works too
+scripts/linux-build.sh                             # AppImage, deb and rpm in electron/out/
+```
+
+Packages run on systems as old as the one they are built on; releases are built on Ubuntu 20.04. To try a change:
+
+```bash
+cargo build --manifest-path src-tauri/Cargo.toml --bin markflow-core --no-default-features --features headless,tauri/custom-protocol
+cd electron && npm ci
+MARKFLOW_CORE=../src-tauri/target/debug/markflow-core npx electron .
+```
+
+`npm test` in `electron/` runs the unit tests; `npm run test:app` drives the real app and needs `xdotool`, `xclip` and
+a window manager (`xvfb-run` will do as the display). Set `MARKFLOW_APP` to test an installed package.
+
+### Release
+
+Windows and Linux are built locally; only macOS uses GitHub Actions, and only when you start it.
+
+1. Raise the version in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `electron/package.json`.
+2. Build Windows (`npx tauri build`) and Linux (`scripts/linux-build.sh`).
+3. Push, then build macOS and fetch the DMG:
+
+   ```powershell
+   gh workflow run macos.yml
+   gh run download --name macos --dir releases/macos   # when the run has finished
+   ```
+
+4. `node scripts/release.mjs releases/macos` gathers all five installers in `releases/v<version>/` and writes
+   `SHA256SUMS.txt`. It stops if one is missing.
+5. Publish them with the notes in `docs/releases/v<version>/release-notes.md`.
+
+### What differs between systems
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Window | Tauri, WebView2 | Tauri, WebKit | Electron, Chromium |
+| PDF export | Yes | Not yet | Yes |
+| Spelling | Windows' own | Not yet | Hunspell |
+| Jump List, Snap Layouts, Mica | Yes | No | No |
+| Download | 6 MB | About 17 MB | About 95 to 130 MB |
 
 ## How it's built
 
@@ -366,12 +416,12 @@ PDF export, the Jump List, Mica and the WebView2 memory tuning are Windows featu
 
 | Layer | Technology |
 |---|---|
-| App shell | [Tauri 2](https://tauri.app) with the system WebView2, so the installer stays small |
+| Window | [Tauri 2](https://tauri.app) with the system's web view on Windows and macOS, so the installer stays small; [Electron](https://www.electronjs.org) on Linux, so every distribution gets the same modern engine |
 | Core | Rust: files, Markdown rendering ([comrak](https://github.com/kivikakk/comrak)), HTML cleaning, spelling, export, AI requests |
 | Interface | [Svelte 5](https://svelte.dev) and TypeScript, with no UI kit or CSS framework |
 | Editor | [CodeMirror 6](https://codemirror.net) |
 | Diagrams and maths | [Mermaid](https://mermaid.js.org) and [KaTeX](https://katex.org), loaded on demand |
-| Tests | Vitest, `cargo test`, and WebdriverIO end-to-end tests against the real app |
+| Tests | Vitest, `cargo test`, and end-to-end tests against the real app on Windows and Linux |
 
 ### Design documents
 
@@ -409,7 +459,8 @@ Copyright © 2026 Benedictus RH.
 ### Third-party software
 
 The third-party software MarkFlow is built from keeps its own licences, listed in the app under *File → About →
-Third-party licences*.
+Third-party licences*. On Linux, Electron's and Chromium's are beside the app (`LICENSE.electron.txt`,
+`LICENSES.chromium.html`).
 
 ## Author
 

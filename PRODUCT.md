@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Who | Writers, students, developers and note-takers on Windows first (macOS and Linux from the same code later) who want Word's discoverability with Markdown's plain files. |
+| Who | Writers, students, developers and note-takers on Windows first, and on macOS and Linux, who want Word's discoverability with Markdown's plain files. |
 | Job | Open a `.md` file, write or read it without friction, save it byte-faithfully. |
 | Surface mode | **Operate** for the writer (precision, familiarity, density where needed). **Read** for the preview (measure, rhythm, typography). |
 | Tone | Calm, precise, a little nocturnal: the icon's deep navy with ribbon colours used as signals, never as decoration. |
