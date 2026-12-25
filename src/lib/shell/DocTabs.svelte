@@ -20,6 +20,13 @@
   let suppressClick = false;
   let pending: { id: string; index: number; x: number; pointerId: number; rects: DOMRect[] } | null = null;
 
+  // The active tab is always on screen, also with more tabs than fit.
+  $effect(() => {
+    void documents.activeId;
+    void documents.list.length;
+    strip.querySelector<HTMLElement>('.tab.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  });
+
   function offsetFor(index: number): number {
     if (!drag) return 0;
     if (index === drag.from) return drag.dx;

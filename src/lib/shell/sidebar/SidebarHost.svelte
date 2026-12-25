@@ -4,12 +4,16 @@
   import { onMount, untrack } from 'svelte';
   import { t } from '../../i18n/t';
   import { settings } from '../../state/settings.svelte';
+  import { loadSidebar, panelOf } from './panels.svelte';
 
-  let mounted = $state(settings.ui.sidebar.open);
-  let shown = $state(settings.ui.sidebar.open);
+  const Frame = $derived(panelOf('frame'));
+  const here = settings.ui.sidebar.open && !!untrack(() => panelOf('frame'));
+  let mounted = $state(here);
+  let shown = $state(here);
   let host: HTMLElement | undefined = $state();
   let exitTimer: ReturnType<typeof setTimeout> | undefined;
   let frame = 0;
+  let gone = false;
 
   const slowMs = () => {
     const v = host ? Number.parseFloat(getComputedStyle(host).getPropertyValue('--motion-slow')) : 0;
@@ -22,11 +26,15 @@
       clearTimeout(exitTimer);
       cancelAnimationFrame(frame);
       if (open) {
-        const first = !mounted;
-        mounted = true;
-        // The first frame of a column that just appeared holds the panel off to the side; the next one lets it in.
-        if (first) frame = requestAnimationFrame(() => (shown = true));
-        else shown = true;
+        if (mounted) shown = true;
+        else {
+          void loadSidebar(settings.ui.sidebar.panel).then(() => {
+            if (gone || !settings.ui.sidebar.open || mounted) return;
+            mounted = true;
+            // The first frame of a column that just appeared holds the panel off to the side; the next one lets it in.
+            frame = requestAnimationFrame(() => (shown = true));
+          });
+        }
       } else {
         shown = false;
         const ms = Math.round(slowMs() * 0.75);
@@ -37,15 +45,16 @@
   });
 
   onMount(() => () => {
+    gone = true;
     clearTimeout(exitTimer);
     cancelAnimationFrame(frame);
   });
 </script>
 
-{#if mounted}
+{#if mounted && Frame}
   <aside class="host" bind:this={host} aria-label={t('sidebar.label')} inert={!shown}>
     <div class="slide" class:shown>
-      {#await import('./Sidebar.svelte') then m}<m.default />{/await}
+      <Frame />
     </div>
   </aside>
 {/if}

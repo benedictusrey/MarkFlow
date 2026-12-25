@@ -42,6 +42,10 @@
     return out;
   });
 
+  // Compared as text: typing changes a document on every key, but the rows only when a file starts or stops being unsaved.
+  const unsaved = $derived(documents.list.flatMap((d) => (d.path && documents.isDirty(d.id) ? [key(d.path)] : [])).join('\n'));
+  const unsavedFiles = $derived(new Set(unsaved.split('\n')));
+
   /** Where the inline editor row goes: right after its parent folder (first row for the root). */
   const editAt = $derived.by(() => {
     const e = edit;
@@ -306,7 +310,7 @@
             <span class="chev"><Icon name={row.dir ? (workspace.expanded[row.path] ? 'chevron-down' : 'chevron-right') : undefined} size={14} /></span>
             <Icon name={row.dir ? (workspace.expanded[row.path] ? 'folder-open' : 'folder') : 'file-text'} />
             <span class="label">{row.name}</span>
-            {#if !row.dir && documents.list.some((d) => d.path && key(d.path) === key(row.path) && documents.isDirty(d.id))}<span class="dirty" role="img" aria-label={t('explorer.unsaved')}></span>{/if}
+            {#if !row.dir && unsavedFiles.has(key(row.path))}<span class="dirty" role="img" aria-label={t('explorer.unsaved')}></span>{/if}
           </div>
         {/if}
         {#if edit && edit.mode !== 'rename' && editAt === i}{@render editRow(editDepth)}{/if}

@@ -41,7 +41,10 @@ pub fn run() {
         None => builder,
     };
     // The updater exists only in a build configured with the user's public key and endpoint (R136, README).
-    let context = tauri::generate_context!();
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(windows)]
+    platform::chrome::show_cloaked(context.config_mut());
     let updates = update::configured(&context.config().plugins);
     let builder = if updates { builder.plugin(tauri_plugin_updater::Builder::new().build()) } else { builder };
     builder

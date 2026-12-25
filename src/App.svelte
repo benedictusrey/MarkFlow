@@ -4,6 +4,7 @@
   import { registerAllBuiltins } from './lib/commands/builtin';
   import { execute, get, getContext } from './lib/commands/registry';
   import { picker } from './lib/state/picker.svelte';
+  import { loadSidebar } from './lib/shell/sidebar/panels.svelte';
   import SidebarHost from './lib/shell/sidebar/SidebarHost.svelte';
   import { activeEditor } from './lib/editor/active';
   import { headingsOf } from './lib/editor/headings';
@@ -60,7 +61,10 @@
     let unmounted = false;
     const opened = startLifecycle().then((s) => (unmounted ? s() : (stop = s)));
     // The window comes up once, with the user's settings and the file they asked for already on it.
-    void Promise.allSettled([settled, opened]).then(painted).then(windowReady);
+    void Promise.allSettled([settled.then(() => (settings.ui.sidebar.open ? loadSidebar(settings.ui.sidebar.panel) : undefined)), opened])
+      .then(painted)
+      .then(windowReady)
+      .then(() => setTimeout(fetchRest, 1500));
     return () => {
       unmounted = true;
       stop?.();
@@ -71,6 +75,13 @@
       offs.forEach((off) => off());
     };
   });
+
+  /** The parts behind the first click are fetched once the start is over, so they come up without a pause. */
+  function fetchRest(): void {
+    void loadSidebar(settings.ui.sidebar.panel);
+    void import('./lib/shell/backstage/Backstage.svelte');
+    void import('./lib/shell/CommandPalette.svelte');
+  }
 
   // The table of contents is kept current on save: one transaction in the editor for the document on screen,
   // a plain text rewrite for any other document (Save all).
