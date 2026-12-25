@@ -36,7 +36,7 @@
   import { startLifecycle } from './lib/state/lifecycle';
   import { loadSettings, settings } from './lib/state/settings.svelte';
   import { initSettingsFile, reloadAfterSave, validateSettingsWrite } from './lib/state/settingsFile';
-  import { setSplitPct, ui } from './lib/state/ui.svelte';
+  import { setMode, setSplitPct, ui } from './lib/state/ui.svelte';
   import { checkForUpdates, loadUpdateStatus } from './lib/state/updates.svelte';
   import { startThemeSync } from './lib/theme/sync.svelte';
 
@@ -49,6 +49,9 @@
       goalFollows(doc);
     };
     documents.validateWrite = validateSettingsWrite;
+    documents.afterOpen = () => {
+      if (settings.general.openIn === 'preview') setMode('preview');
+    };
     void initSettingsFile();
     // The themes the user made: the theme in force waits for this list before it can say a user theme is gone.
     // The saved settings replace the defaults the first frame was drawn with.
@@ -66,6 +69,10 @@
     let unmounted = false;
     const opened = startLifecycle().then((s) => (unmounted ? s() : (stop = s)));
     // The window comes up once, with the user's settings and the file they asked for already on it.
+    // The first files can be there before the settings are.
+    void Promise.all([settled, opened]).then(() => {
+      if (documents.active.path !== null) documents.afterOpen?.();
+    });
     void Promise.allSettled([settled.then(() => (settings.ui.sidebar.open ? loadSidebar(settings.ui.sidebar.panel) : undefined)), opened])
       .then(painted)
       .then(windowReady)
@@ -75,6 +82,7 @@
       stop?.();
       documents.beforeSave = null;
       documents.afterSave = null;
+      documents.afterOpen = null;
       documents.afterSaveAs = null;
       documents.validateWrite = null;
       offs.forEach((off) => off());

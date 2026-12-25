@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   startupTask: null as 'new' | 'open' | null,
   asked: [] as string[],
   startup: null as null | Promise<string[]>,
+  session: null as unknown,
 }));
 
 vi.mock('../ipc/api', () => ({
@@ -26,8 +27,10 @@ vi.mock('../ipc/api', () => ({
   recoveryPush: async () => {},
   recoveryFlush: async () => {},
   sessionEnding: async () => false,
+  sessionGet: async () => (h.asked.push('sessionGet'), h.session),
 }));
 vi.mock('../editor/paste', () => ({ insertImageFiles: h.insertImageFiles, isImagePath: (p: string) => /\.png$/i.test(p) }));
+vi.mock('./autosave.svelte', () => ({ startAutosave: () => () => {} }));
 vi.mock('./persist.svelte', () => ({ startPersistence: () => () => {} }));
 
 import { setActiveEditor } from '../editor/active';
@@ -119,6 +122,19 @@ describe('the start', () => {
     expect(h.asked).toEqual(expect.arrayContaining(['onOpenPaths', 'onCloseRequested', 'recoverSession', 'startupPaths']));
     release();
     stop = await started;
+  });
+
+  it('brings back the last session between the recovered work and the named files', async () => {
+    stop();
+    const order: string[] = [];
+    h.startup = Promise.resolve(['C:/a.md']);
+    h.session = { files: [{ path: 'C:/s.md', pinned: false }], active: null, folder: null };
+    vi.spyOn(documents, 'recoverSession').mockImplementation(async () => (order.push('recovered'), 0));
+    vi.spyOn(documents, 'restore').mockImplementation(async (s) => void order.push(...s.files.map((f) => f.path)));
+    vi.spyOn(documents, 'openMany').mockImplementation(async (paths) => (order.push(...paths), null));
+    stop = await startLifecycle();
+    h.startup = h.session = null;
+    expect(order).toEqual(['recovered', 'C:/s.md', 'C:/a.md']);
   });
 
   it('opens the named files after the recovered ones, in the order given', async () => {

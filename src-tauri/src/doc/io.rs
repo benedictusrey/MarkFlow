@@ -285,6 +285,7 @@ pub async fn doc_save(
     bom: bool,
     eol: Eol,
     expected_mtime: Option<u64>,
+    auto: Option<bool>,
     watch: tauri::State<'_, Watcher>,
     history: tauri::State<'_, History>,
     grants: tauri::State<'_, Grants>,
@@ -293,6 +294,9 @@ pub async fn doc_save(
     grants.check(&path)?;
     check_unchanged(&path, expected_mtime)?;
     let info = save_granted(&grants, &path, &text, &encoding, bom, eol, &watch, &history)?;
+    if auto == Some(true) {
+        history.thin(&path);
+    }
     crate::doc::image::note_doc(&app, &path);
     crate::commands::grant_asset_dir(&app, &path);
     Ok(info)

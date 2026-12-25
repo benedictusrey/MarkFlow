@@ -121,6 +121,16 @@ impl History {
         }
     }
 
+    /// After an automatic save: the snapshot it made goes again when there is one from the last five minutes, so a minute
+    /// of AutoSave does not push out the versions of last week.
+    pub fn thin(&self, path: &Path) {
+        if let [(new, file), (old, _), ..] = Self::files(&self.folder(path)).as_slice() {
+            if new.saturating_sub(*old) < 5 * 60 * 1000 {
+                let _ = std::fs::remove_file(file);
+            }
+        }
+    }
+
     /// Record a snapshot after a successful save. A failure is logged and never fails the save.
     pub fn record(&self, path: &Path, text: &str, enc: &Enc, bom: bool, eol: Eol) {
         if let Err(e) = self.record_at(path, text, enc, bom, eol, now_ms()) {
@@ -210,6 +220,19 @@ mod tests {
 
     fn rec(h: &History, path: &str, text: &str, at: u64) -> String {
         h.record_at(Path::new(path), text, &Enc::Utf8, false, Eol::Lf, at).unwrap()
+    }
+
+    #[test]
+    fn automatic_saves_keep_one_version_in_five_minutes() {
+        let d = tempfile::tempdir().unwrap();
+        let h = History::new(d.path().to_path_buf());
+        let p = Path::new("C:/a.md");
+        let start = now_ms();
+        for (after, kept) in [(0, 1), (1_000, 1), (299_000, 1), (300_000, 2), (301_000, 2)] {
+            h.record_at(p, "x", &Enc::Utf8, false, Eol::Lf, start + after).unwrap();
+            h.thin(p);
+            assert_eq!(h.list(p).len(), kept, "{after}");
+        }
     }
 
     #[test]

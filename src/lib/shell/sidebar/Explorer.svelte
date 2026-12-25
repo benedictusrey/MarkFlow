@@ -7,9 +7,15 @@
   import type { TreeEntry } from '../../ipc/workspace';
   import { documents } from '../../state/documents.svelte';
   import { sidebar } from '../../state/sidebar.svelte';
-  import { closeFolder, createEntry, deleteEntry, refresh, renameEntry, toggleFolder, workspace } from '../../state/workspace.svelte';
+  import { settings, update } from '../../state/settings.svelte';
+  import { closeFolder, createEntry, deleteEntry, duplicateEntry, ensureIndex, expandTo, isFavourite, moveEntry, refresh, renameEntry, sortEntries, toggleFavourite, toggleFolder, workspace } from '../../state/workspace.svelte';
   import Icon from '../Icon.svelte';
-  import Popover from '../Popover.svelte';
+  import Menu, { type MenuItem } from '../Menu.svelte';
+  import { pathItems, relativePath } from '../pathActions';
+
+  /** The filter shows no more files than this. */
+  const FILTER_MAX = 200;
+  const DRAG_THRESHOLD = 5;
 
   interface Row {
     path: string;
@@ -19,6 +25,8 @@
   }
   type Edit = { mode: 'file' | 'folder'; parent: string; value: string } | { mode: 'rename'; path: string; value: string };
 
+  /** A folder can be called `a.md`; opening it as a file then says so. */
+  const DOC = /\.(md|markdown|mdown|mkd|txt)$/i;
   const key = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const parentOf = (p: string) => p.slice(0, Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/')));
 
@@ -30,10 +38,28 @@
   let inputEl: HTMLInputElement | undefined = $state();
   let confirmBtn: HTMLButtonElement | undefined = $state();
 
+  // The filter looks in every folder, so it lists files from the index and not from the open branches.
+  let filter = $state('');
+  const wanted = $derived(filter.trim().toLowerCase());
+  $effect(() => {
+    if (wanted && !workspace.index) void ensureIndex();
+  });
+
+  const name = (p: string) => p.slice(Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/')) + 1);
+  const favourites = $derived(settings.explorer.favourites.filter((p) => relativePath(p) !== null));
+
   const rows = $derived.by(() => {
     const out: Row[] = [];
+    if (wanted) {
+      for (const path of workspace.index?.files ?? []) {
+        if (name(path).toLowerCase().includes(wanted) && out.push({ path, name: name(path), dir: false, depth: 1 }) >= FILTER_MAX) break;
+      }
+      return out;
+    }
+    const newest = settings.explorer.sort === 'newest';
     const walk = (dir: string, depth: number) => {
-      for (const e of (workspace.nodes[dir] ?? []) as TreeEntry[]) {
+      const entries: TreeEntry[] = workspace.nodes[dir] ?? [];
+      for (const e of newest ? sortEntries(entries, 'newest') : entries) {
         out.push({ path: e.path, name: e.name, dir: e.dir, depth });
         if (e.dir && workspace.expanded[e.path]) walk(e.path, depth + 1);
       }
@@ -141,7 +167,81 @@
     await focusRow(c?.path ?? null);
   }
 
+  // Cut and paste, and dragging, both move. Dragging uses pointer events: the window takes the system's drag and drop.
+  let cut = $state<string | null>(null);
+  let drag = $state<{ row: Row; x: number; y: number; folder: string | null } | null>(null);
+  let pending: { row: Row; x: number; y: number } | null = null;
+  let suppressClick = false;
+
+  const folderOf = (row: Row) => (row.dir ? row.path : parentOf(row.path));
+
+  async function move(path: string, folder: string): Promise<void> {
+    cut = null;
+    if (await moveEntry(path, folder)) await focusRow(workspace.selected);
+  }
+
+  /** The folder under the pointer: a folder row, the folder of a file row, or the root below the rows. */
+  function folderAt(x: number, y: number): string | null {
+    const at = document.elementFromPoint(x, y);
+    if (!at || !tree?.contains(at)) return null;
+    const path = at.closest<HTMLElement>('[data-path]')?.dataset.path;
+    const row = rows.find((r) => r.path === path);
+    return row ? folderOf(row) : workspace.root;
+  }
+
+  function onpointerdown(e: PointerEvent, row: Row): void {
+    suppressClick = false;
+    if (e.button === 0 && e.pointerType !== 'touch' && !wanted) pending = { row, x: e.clientX, y: e.clientY };
+  }
+  function onpointermove(e: PointerEvent): void {
+    if (!pending || (!drag && Math.hypot(e.clientX - pending.x, e.clientY - pending.y) < DRAG_THRESHOLD)) return;
+    const { row } = pending;
+    const folder = folderAt(e.clientX, e.clientY);
+    // Not into itself, and not where it already is.
+    const ok = folder !== null && key(folder) !== key(parentOf(row.path)) && !(key(folder) + '/').startsWith(key(row.path) + '/');
+    drag = { row, x: e.clientX, y: e.clientY, folder: ok ? folder : null };
+  }
+  function endDrag(drop: boolean): void {
+    const d = drag;
+    pending = null;
+    drag = null;
+    if (!d) return;
+    suppressClick = true;
+    if (drop && d.folder) void move(d.row.path, d.folder);
+  }
+
+  function menuItems(row: Row): Array<MenuItem | null> {
+    return [
+      { label: t('explorer.newFile'), run: () => void startNew('file') },
+      { label: t('explorer.newFolder'), run: () => void startNew('folder') },
+      null,
+      { label: t('edit.cut'), keys: 'Ctrl+X', run: () => (cut = row.path) },
+      { label: t('edit.paste'), keys: 'Ctrl+V', disabled: cut === null, run: () => cut && void move(cut, folderOf(row)) },
+      { label: t('explorer.duplicate'), disabled: row.dir, run: () => void duplicate(row) },
+      { label: t('explorer.rename'), keys: 'F2', run: () => void startRename(row) },
+      { label: t('explorer.delete'), keys: 'Del', run: () => askDelete(row) },
+      null,
+      { label: t(isFavourite(row.path) ? 'explorer.unfavourite' : 'explorer.favourite'), run: () => toggleFavourite(row.path) },
+      ...pathItems(row.path),
+    ];
+  }
+  async function duplicate(row: Row): Promise<void> {
+    if (await duplicateEntry(row.path)) await focusRow(workspace.selected);
+  }
+
+  async function openFavourite(path: string): Promise<void> {
+    if (DOC.test(path)) return void (await documents.open(path));
+    filter = '';
+    await expandTo(path);
+    workspace.selected = path;
+    await focusRow(path);
+  }
+
   async function activate(row: Row): Promise<void> {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
     workspace.selected = row.path;
     focusedPath = row.path;
     if (row.dir) await toggleFolder(row.path);
@@ -153,7 +253,20 @@
     const i = rows.findIndex((r) => key(r.path) === key(focusedPath ?? ''));
     const row = rows[i];
     let handled = true;
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && row) {
+      if (e.key === 'x') cut = row.path;
+      else if (e.key === 'v' && cut) void move(cut, folderOf(row));
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     switch (e.key) {
+      case 'Escape':
+        handled = cut !== null || drag !== null;
+        cut = null;
+        endDrag(false);
+        break;
       case 'ArrowDown':
         if (rows[i + 1]) void focusRow(rows[i + 1]!.path);
         else if (i < 0 && rows[0]) void focusRow(rows[0].path);
@@ -247,6 +360,8 @@
   const tabbable = (row: Row) => (focusedPath ? key(row.path) === key(focusedPath) : row === rows[0]);
 </script>
 
+<svelte:window {onpointermove} onpointerup={() => endDrag(true)} onpointercancel={() => endDrag(false)} onblur={() => endDrag(false)} />
+
 <div class="explorer">
   {#if !workspace.root}
     <div class="empty">
@@ -258,11 +373,23 @@
       <span class="title" title={workspace.root}>{workspace.name}</span>
       <button type="button" class="icon" aria-label={t('explorer.newFile')} title={t('explorer.newFile')} onclick={() => void startNew('file')}><Icon name="file-plus" /></button>
       <button type="button" class="icon" aria-label={t('explorer.newFolder')} title={t('explorer.newFolder')} onclick={() => void startNew('folder')}><Icon name="folder-plus" /></button>
+      <button type="button" class="icon" aria-pressed={settings.explorer.sort === 'newest'} aria-label={t('explorer.newestFirst')} title={t('explorer.newestFirst')} onclick={() => void update({ explorer: { sort: settings.explorer.sort === 'newest' ? 'name' : 'newest' } })}><Icon name="clock" /></button>
       <button type="button" class="icon" aria-label={t('explorer.refresh')} title={t('explorer.refresh')} onclick={() => void refresh()}><Icon name="refresh-cw" /></button>
       <button type="button" class="icon" aria-label={t('explorer.closeFolder')} title={t('explorer.closeFolder')} onclick={() => void closeFolder()}><Icon name="x" /></button>
     </div>
+    <input type="search" class="filter" aria-label={t('explorer.filter')} placeholder={t('explorer.filter')} spellcheck="false" bind:value={filter} />
+    {#if favourites.length > 0 && !wanted}
+      <ul class="favourites" aria-label={t('explorer.favourites')}>
+        {#each favourites as path (path)}
+          <li>
+            <button type="button" class="favourite" title={path} onclick={() => void openFavourite(path)}><Icon name="star" /><span class="label">{name(path)}</span></button>
+            <button type="button" class="icon" aria-label={t('explorer.unfavouriteName', { name: name(path) })} title={t('explorer.unfavourite')} onclick={() => toggleFavourite(path)}><Icon name="x" size={14} /></button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_interactive_supports_focus -->
-    <div class="tree" role="tree" aria-label={t('explorer.tree', { name: workspace.name })} bind:this={tree} {onkeydown}>
+    <div class="tree" class:target={drag?.folder && key(drag.folder) === key(workspace.root)} role="tree" aria-label={t('explorer.tree', { name: workspace.name })} bind:this={tree} {onkeydown}>
       {#snippet editRow(depth: number)}
         <div class="row editing" role="none" style:--depth={depth}>
           <span class="chev"></span>
@@ -287,6 +414,8 @@
         {:else}
           <div
             class="row"
+            class:cut={cut === row.path}
+            class:target={drag?.folder === row.path}
             class:selected={workspace.selected && key(workspace.selected) === key(row.path)}
             role="treeitem"
             aria-level={row.depth}
@@ -296,6 +425,7 @@
             style:--depth={row.depth}
             data-path={row.path}
             onclick={() => void activate(row)}
+            onpointerdown={(e) => onpointerdown(e, row)}
             oncontextmenu={(e) => openMenu(e, row)}
             onfocus={() => {
               focusedPath = row.path;
@@ -310,12 +440,13 @@
             <span class="chev"><Icon name={row.dir ? (workspace.expanded[row.path] ? 'chevron-down' : 'chevron-right') : undefined} size={14} /></span>
             <Icon name={row.dir ? (workspace.expanded[row.path] ? 'folder-open' : 'folder') : 'file-text'} />
             <span class="label">{row.name}</span>
+            {#if wanted}<span class="where">{parentOf(relativePath(row.path) ?? '')}</span>{/if}
             {#if !row.dir && unsavedFiles.has(key(row.path))}<span class="dirty" role="img" aria-label={t('explorer.unsaved')}></span>{/if}
           </div>
         {/if}
         {#if edit && edit.mode !== 'rename' && editAt === i}{@render editRow(editDepth)}{/if}
       {/each}
-      {#if rows.length === 0 && !edit}<p class="note">{t('explorer.emptyFolder')}</p>{/if}
+      {#if rows.length === 0 && !edit && !(wanted && !workspace.index)}<p class="note">{t(wanted ? 'explorer.filterNone' : 'explorer.emptyFolder')}</p>{/if}
     </div>
     {#if workspace.error}<p class="error" role="alert">{workspace.error}</p>{/if}
     {#if confirm}
@@ -333,14 +464,10 @@
 
 {#if menu}
   {@const m = menu}
-  <Popover anchor={m.anchor} role="menu" label={t('explorer.menu')} placement="below" onclose={() => (menu = null)}>
-    {#snippet children(close)}
-      <button type="button" role="menuitem" class="menuitem" onclick={() => { close(false); void startNew('file'); }}>{t('explorer.newFile')}</button>
-      <button type="button" role="menuitem" class="menuitem" onclick={() => { close(false); void startNew('folder'); }}>{t('explorer.newFolder')}</button>
-      <button type="button" role="menuitem" class="menuitem" onclick={() => { close(false); void startRename(m.row); }}>{t('explorer.rename')}</button>
-      <button type="button" role="menuitem" class="menuitem" onclick={() => { close(false); askDelete(m.row); }}>{t('explorer.delete')}</button>
-    {/snippet}
-  </Popover>
+  <Menu anchor={m.anchor} label={t('explorer.menu')} items={menuItems(m.row)} onclose={() => (menu = null)} />
+{/if}
+{#if drag}
+  <div class="ghost" class:no={!drag.folder} aria-hidden="true" style:transform="translate({drag.x + 12}px, {drag.y + 12}px)">{drag.row.name}</div>
 {/if}
 
 <style>
@@ -381,6 +508,94 @@
   }
   .icon:active {
     background: var(--border-subtle);
+  }
+  .icon[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+  }
+  .filter {
+    margin: 0 var(--space-4) var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-control);
+    background: var(--bg-editor);
+    color: var(--text-primary);
+    font: inherit;
+  }
+  .filter:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+  }
+  .favourites {
+    flex: none;
+    max-block-size: 40%;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    overflow-y: auto;
+    border-block-end: 1px solid var(--border-subtle);
+    list-style: none;
+  }
+  .favourites li {
+    display: flex;
+    align-items: center;
+  }
+  .favourites .icon {
+    opacity: 0;
+  }
+  .favourites li:hover .icon,
+  .favourites .icon:focus-visible {
+    opacity: 1;
+  }
+  .favourite {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-inline-size: 0;
+    min-block-size: var(--list-row);
+    padding: 0 var(--space-2);
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+  .favourite:hover {
+    background: var(--bg-elevated);
+  }
+  .where {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+  .row.cut {
+    opacity: 0.5;
+  }
+  .row.target,
+  .tree.target {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .ghost {
+    position: fixed;
+    inset: 0 auto auto 0;
+    z-index: 60;
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-popover);
+    color: var(--text-primary);
+    pointer-events: none;
+  }
+  .ghost.no {
+    color: var(--text-muted);
   }
   .tree {
     flex: 1;
@@ -490,26 +705,6 @@
     background: var(--accent);
     border-color: var(--accent);
     color: var(--text-on-accent);
-  }
-  .menuitem {
-    display: block;
-    inline-size: 100%;
-    padding: var(--space-3) var(--space-5);
-    border: 0;
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--text-primary);
-    font: inherit;
-    text-align: start;
-    cursor: default;
-  }
-  .menuitem:hover,
-  .menuitem:focus-visible {
-    background: var(--bg-panel);
-  }
-  .menuitem:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
   }
   button:focus-visible {
     outline: 2px solid var(--accent);

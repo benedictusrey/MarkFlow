@@ -76,6 +76,9 @@ import Italic from '@lucide/svelte/icons/italic';
 import Link from '@lucide/svelte/icons/link';
 import List from '@lucide/svelte/icons/list';
 import Minus from '@lucide/svelte/icons/minus';
+import Blocks from '@lucide/svelte/icons/blocks';
+import Pin from '@lucide/svelte/icons/pin';
+import Star from '@lucide/svelte/icons/star';
 import Pilcrow from '@lucide/svelte/icons/pilcrow';
 import Quote from '@lucide/svelte/icons/quote';
 import Save from '@lucide/svelte/icons/save';
@@ -163,6 +166,9 @@ export const icons: Readonly<Record<string, IconComponent>> = {
   'list': List,
   'minus': Minus,
   'pilcrow': Pilcrow,
+  'blocks': Blocks,
+  'pin': Pin,
+  'star': Star,
   'quote': Quote,
   'save': Save,
   'search': Search,

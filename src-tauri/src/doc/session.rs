@@ -62,7 +62,7 @@ pub fn session_get(state: tauri::State<'_, SettingsState>, grants: tauri::State<
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn session_set(state: tauri::State<'_, SettingsState>, grants: tauri::State<'_, Grants>, session: Session) -> Result<(), SettingsError> {
     save(&state.dir, &grants, session)
 }

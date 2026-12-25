@@ -1,7 +1,7 @@
 // Window-level view state. Lives in memory only: the app always opens in Markdown.
 
 export type Mode = 'markdown' | 'preview';
-export type PopupKind = 'table' | 'codeLanguage' | 'headings' | 'symbols' | 'emoji' | 'themes';
+export type PopupKind = 'table' | 'codeLanguage' | 'headings' | 'symbols' | 'emoji' | 'themes' | 'quickParts';
 /** A small panel opened by a command and drawn by the shell next to the button that opened it. */
 export interface Popup {
   kind: PopupKind;

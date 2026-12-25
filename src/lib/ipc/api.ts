@@ -73,8 +73,22 @@ export const docOpen = (path: string) => invoke<LoadedDoc>('doc_open', { path })
 /** Read a file again as the chosen encoding, whatever its bytes look like. Nothing is written. */
 export const docReopen = (path: string, encoding: string) => invoke<LoadedDoc>('doc_reopen', { path, encoding });
 /** With `expectedMtime` (ms) the save is refused with `ChangedOnDisk` when the file's timestamp differs (F10). */
-export const docSave = (path: string, text: string, encoding: string, bom: boolean, eol: Eol, expectedMtime: number | null = null) =>
-  invoke<SaveInfo>('doc_save', { path, text, encoding, bom, eol, expectedMtime });
+export const docSave = (path: string, text: string, encoding: string, bom: boolean, eol: Eol, expectedMtime: number | null = null, auto = false) =>
+  invoke<SaveInfo>('doc_save', { path, text, encoding, bom, eol, expectedMtime, ...(auto && { auto }) });
+
+/** The text of a Word document as Markdown; the file is only read. */
+export const docxOpen = (path: string) => invoke<{ text: string; pictures: number }>('docx_open', { path });
+
+/** What was open last time (paths only). */
+export interface Session {
+  files: Array<{ path: string; pinned: boolean }>;
+  active: string | null;
+  folder: string | null;
+}
+export const sessionGet = () => invoke<Session>('session_get');
+export const sessionSet = (session: Session) => invoke<void>('session_set', { session });
+/** Show a file or folder in the system's file manager. */
+export const pathReveal = (path: string) => invoke<void>('path_reveal', { path });
 
 export const recentList = () => invoke<Recent>('recent_list');
 export const recentAdd = (path: string, kind: 'file' | 'folder') => invoke<void>('recent_add', { path, kind });

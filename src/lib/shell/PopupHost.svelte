@@ -9,6 +9,7 @@
   import EmojiPopup from './popups/EmojiPopup.svelte';
   import HeadingsPopup from './popups/HeadingsPopup.svelte';
   import LanguagePopup from './popups/LanguagePopup.svelte';
+  import QuickPartsPopup from './popups/QuickPartsPopup.svelte';
   import SymbolsPopup from './popups/SymbolsPopup.svelte';
   import ThemesPopup from './popups/ThemesPopup.svelte';
   import TableGridPicker from './ribbon/TableGridPicker.svelte';
@@ -20,6 +21,7 @@
     symbols: () => 'insert.symbol',
     emoji: () => 'insert.emoji',
     themes: () => 'view.themes',
+    quickParts: () => 'insert.quickParts',
   };
   const LABEL: Record<Popup['kind'], string> = {
     table: 'insert.table',
@@ -28,6 +30,7 @@
     symbols: 'insert.symbol',
     emoji: 'insert.emoji',
     themes: 'view.themes',
+    quickParts: 'insert.quickParts',
   };
 
   const popup = $derived(ui.popup);
@@ -75,6 +78,8 @@
           <EmojiPopup done={() => close(false)} />
         {:else if popup?.kind === 'themes'}
           <ThemesPopup done={() => close(false)} />
+        {:else if popup?.kind === 'quickParts'}
+          <QuickPartsPopup done={() => close(false)} />
         {:else if popup?.kind === 'headings'}
           <HeadingsPopup done={() => close(false)} />
         {:else}

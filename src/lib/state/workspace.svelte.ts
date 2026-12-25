@@ -8,14 +8,17 @@ import {
   workspaceClose,
   workspaceCreate,
   workspaceDelete,
+  workspaceDuplicate,
   workspaceIndex,
   workspaceList,
+  workspaceMove,
   workspaceOpen,
   workspaceRename,
   type FileIndex,
   type TreeEntry,
 } from '../ipc/workspace';
 import { documents } from './documents.svelte';
+import { settings, update } from './settings.svelte';
 import { showPanel } from './sidebar.svelte';
 
 /** Quick open never indexes more files than this (the backend caps at the same number). */
@@ -58,8 +61,8 @@ let stale = new Set<string>();
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 /** Folders first, then names in natural order: `note 2` before `note 10`, upper and lower case alike. */
-export const sortEntries = (entries: TreeEntry[]): TreeEntry[] =>
-  [...entries].sort((a, b) => Number(b.dir) - Number(a.dir) || collator.compare(a.name, b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+export const sortEntries = (entries: TreeEntry[], by: 'name' | 'newest' = 'name'): TreeEntry[] =>
+  [...entries].sort((a, b) => Number(b.dir) - Number(a.dir) || (by === 'newest' ? (b.modified ?? 0) - (a.modified ?? 0) : 0) || collator.compare(a.name, b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
 /** What else has to start from nothing when another folder is opened or this one is closed (the search, for one). */
 export const folderChanged: Array<() => void> = [];
@@ -113,8 +116,8 @@ export async function pickFolder(): Promise<boolean> {
   return dir ? openFolderAt(dir) : false;
 }
 
-/** Open `dir` as the folder: the tree, the sidebar on Explorer, a recent-folder entry. Reports a failure and returns false. */
-export async function openFolderAt(dir: string): Promise<boolean> {
+/** Open `dir` as the folder: the tree, the sidebar on Explorer, a recent-folder entry. Reports a failure and returns false. `again`: the folder of the last session, which moves nothing and fails without a word. */
+export async function openFolderAt(dir: string, again = false): Promise<boolean> {
   try {
     const tree = await workspaceOpen(dir);
     workspace.root = tree.root;
@@ -127,12 +130,13 @@ export async function openFolderAt(dir: string): Promise<boolean> {
     workspace.error = null;
     workspace.index = null;
     documents.folder = tree.root;
-    void recentAdd(tree.root, 'folder').catch(() => {});
     watchRoot();
+    if (again) return true;
+    void recentAdd(tree.root, 'folder').catch(() => {});
     showPanel('explorer', false);
     return true;
   } catch (e) {
-    documents.bar = { tone: 'error', message: describeError(e, dir.split(/[\\/]/).pop() || dir) };
+    if (!again) documents.bar = { tone: 'error', message: describeError(e, dir.split(/[\\/]/).pop() || dir) };
     return false;
   }
 }
@@ -194,21 +198,75 @@ export async function createEntry(parent: string, name: string, kind: 'file' | '
 
 /** Rename; open documents under the path follow (tab title, watcher, recovery and history keys). */
 export async function renameEntry(path: string, newName: string): Promise<boolean> {
+  return relocate(path, newName, () => workspaceRename(path, newName));
+}
+
+/** Move into another folder of the tree, with everything that belongs to it, as for a rename. */
+export async function moveEntry(path: string, folder: string): Promise<boolean> {
+  if (key(parentOf(path)) === key(folder)) return true;
+  return relocate(path, documentName(path), () => workspaceMove(path, folder));
+}
+
+const documentName = (path: string) => path.split(/[\\/]/).pop() || path;
+
+async function relocate(path: string, name: string, act: () => Promise<string>): Promise<boolean> {
   try {
-    const to = await workspaceRename(path, newName);
+    const to = await act();
     documents.renamePath(path, to);
+    followSettings(path, to);
     // The folder's own listing is stale, and so is anything cached below the old name.
     for (const k of Object.keys(workspace.nodes)) if (under(k, path)) delete workspace.nodes[k];
     for (const k of Object.keys(workspace.expanded)) if (under(k, path)) delete workspace.expanded[k];
     await listInto(parentOf(path));
+    if (key(parentOf(to)) !== key(parentOf(path))) {
+      await listInto(parentOf(to));
+      await expandTo(parentOf(to));
+    }
     workspace.selected = to;
     workspace.index = null;
     workspace.error = null;
     return true;
   } catch (e) {
-    workspace.error = describeError(e, newName);
+    workspace.error = describeError(e, name);
     return false;
   }
+}
+
+/** Favourites and word goals are kept by path: they follow a file that moved, and a deleted one loses its favourite. */
+function followSettings(from: string, to: string | null): void {
+  const moved = (p: string) => (under(p, from) ? (to === null ? null : to + p.slice(from.length)) : p);
+  const favourites = settings.explorer.favourites.flatMap((p) => moved(p) ?? []);
+  const goals: Record<string, number | null> = {};
+  if (to !== null) {
+    for (const [p, n] of Object.entries(settings.writing.goals)) {
+      if (!under(p, from)) continue;
+      goals[p] = null;
+      goals[moved(p)!] = n;
+    }
+  }
+  if (favourites.join('\n') === settings.explorer.favourites.join('\n') && Object.keys(goals).length === 0) return;
+  void update({ explorer: { favourites }, writing: { goals } }).catch(() => {});
+}
+
+/** Copy a file beside itself and select the copy. */
+export async function duplicateEntry(path: string): Promise<boolean> {
+  try {
+    const copy = await workspaceDuplicate(path);
+    await listInto(parentOf(path));
+    workspace.selected = copy;
+    workspace.index = null;
+    workspace.error = null;
+    return true;
+  } catch (e) {
+    workspace.error = describeError(e, documentName(path));
+    return false;
+  }
+}
+
+export const isFavourite = (path: string): boolean => settings.explorer.favourites.some((p) => key(p) === key(path));
+export function toggleFavourite(path: string): void {
+  const rest = settings.explorer.favourites.filter((p) => key(p) !== key(path));
+  void update({ explorer: { favourites: rest.length < settings.explorer.favourites.length ? rest : [...rest, path] } }).catch(() => {});
 }
 
 /** Move to the Recycle Bin (the caller has asked). Open documents stay as unsaved tabs. */
@@ -216,6 +274,7 @@ export async function deleteEntry(path: string): Promise<boolean> {
   try {
     await workspaceDelete(path);
     documents.pathRemoved(path);
+    followSettings(path, null);
     for (const k of Object.keys(workspace.nodes)) if (under(k, path)) delete workspace.nodes[k];
     for (const k of Object.keys(workspace.expanded)) if (under(k, path)) delete workspace.expanded[k];
     await listInto(parentOf(path));

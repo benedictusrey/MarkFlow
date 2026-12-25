@@ -8,6 +8,24 @@
 </script>
 
 <ChoiceRow
+  label={t('prefs.onStart')}
+  value={settings.general.onStart}
+  options={[
+    { value: 'session', label: t('prefs.onStartSession') },
+    { value: 'empty', label: t('prefs.onStartEmpty') },
+  ] satisfies Array<{ value: 'session' | 'empty'; label: string }>}
+  onchange={(onStart) => void update({ general: { onStart } })}
+/>
+<ChoiceRow
+  label={t('prefs.openIn')}
+  value={settings.general.openIn}
+  options={[
+    { value: 'markdown', label: t('prefs.openInMarkdown') },
+    { value: 'preview', label: t('prefs.openInPreview') },
+  ] satisfies Array<{ value: 'markdown' | 'preview'; label: string }>}
+  onchange={(openIn) => void update({ general: { openIn } })}
+/>
+<ChoiceRow
   label={t('prefs.ribbonMode')}
   value={settings.ui.ribbonMode}
   options={[

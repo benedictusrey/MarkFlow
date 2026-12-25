@@ -1,8 +1,8 @@
 <script lang="ts">
-  // How saving works today, and the one thing here that can be changed: how pasted and dropped images are named (A10).
-
+  // How saving works, AutoSave, and how pasted and dropped images are named (A10).
   import { t } from '../../../i18n/t';
-  import { settings, update } from '../../../state/settings.svelte';
+  import { settings, update, type Autosave } from '../../../state/settings.svelte';
+  import ChoiceRow from './ChoiceRow.svelte';
 
   /** An empty box puts the default pattern back (null resets the key). */
   function setPattern(input: HTMLInputElement) {
@@ -12,6 +12,17 @@
   }
 </script>
 
+<ChoiceRow
+  label={t('prefs.autosave')}
+  value={settings.files.autosave}
+  options={[
+    { value: 'off', label: t('prefs.autosaveOff') },
+    { value: 'afterDelay', label: t('prefs.autosaveDelay') },
+    { value: 'onFocusChange', label: t('prefs.autosaveFocus') },
+  ] satisfies Array<{ value: Autosave; label: string }>}
+  onchange={(autosave) => void update({ files: { autosave } })}
+/>
+<p class="hint">{t('prefs.autosaveHint')}</p>
 <ul class="facts">
   <li><strong>{t('prefs.filesHotExit')}</strong> {t('prefs.filesHotExitText')}</li>
   <li><strong>{t('prefs.filesHistory')}</strong> {t('prefs.filesHistoryText')}</li>
@@ -27,6 +38,11 @@
 </ul>
 
 <style>
+  .hint {
+    margin: 0 0 var(--space-5);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
   .facts {
     display: grid;
     gap: var(--space-4);

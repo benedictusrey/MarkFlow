@@ -7,6 +7,8 @@ export interface TreeEntry {
   name: string;
   path: string;
   dir: boolean;
+  /** Last change, ms since the epoch. */
+  modified?: number;
 }
 export interface Tree {
   root: string;
@@ -57,6 +59,8 @@ export const workspaceHeadings = (path: string) => invoke<Heading[]>('workspace_
 export const workspaceSearch = (query: string, opts: SearchOpts) => invoke<SearchOut>('workspace_search', { query, opts });
 export const workspaceCreate = (parent: string, name: string, kind: 'file' | 'folder') => invoke<string>('workspace_create', { parent, name, kind });
 export const workspaceRename = (path: string, newName: string) => invoke<string>('workspace_rename', { path, newName });
+export const workspaceMove = (path: string, folder: string) => invoke<string>('workspace_move', { path, folder });
+export const workspaceDuplicate = (path: string) => invoke<string>('workspace_duplicate', { path });
 export const workspaceDelete = (path: string) => invoke<void>('workspace_delete', { path });
 
 export const WORKSPACE_CHANGED = 'workspace://changed';

@@ -181,6 +181,7 @@ export function insertCommands(): Command[] {
     },
     panel('insert.symbol', t('insert.symbol'), 'omega', 'symbols'),
     panel('insert.emoji', t('insert.emoji'), 'smile', 'emoji'),
+    panel('insert.quickParts', t('insert.quickParts'), 'blocks', 'quickParts'),
   ];
 }
 

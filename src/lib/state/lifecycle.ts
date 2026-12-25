@@ -9,6 +9,7 @@ import {
   recoveryFlush,
   recoveryPush,
   sessionEnding,
+  sessionGet,
   startupPaths,
   startupTask,
   type JumpTask,
@@ -16,7 +17,9 @@ import {
 import { activeEditor, editorEditable } from '../editor/active';
 import { insertImageFiles, isImagePath } from '../editor/paste';
 import { documents } from './documents.svelte';
+import { startAutosave } from './autosave.svelte';
 import { startPersistence } from './persist.svelte';
+import { openFolderAt } from './workspace.svelte';
 
 async function openAll(paths: string[]): Promise<void> {
   if (paths.length > 0) await documents.openMany(paths);
@@ -79,9 +82,13 @@ export async function startLifecycle(): Promise<() => void> {
   ]);
   const named = startupPaths().catch((): string[] => []);
   const task = startupTask().catch(() => null);
+  const last = sessionGet().catch(() => null);
   // Unsaved work from the last session comes back before any file named on the command line opens.
   await documents.recoverSession();
-  stops.push(startPersistence());
+  const session = await last;
+  if (session?.files?.length) await documents.restore(session);
+  if (session?.folder) void openFolderAt(session.folder, true);
+  stops.push(startPersistence(), startAutosave());
   await openAll(await named);
   runTask(await task);
   await listening;
