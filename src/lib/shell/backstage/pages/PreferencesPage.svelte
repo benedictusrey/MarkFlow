@@ -83,4 +83,10 @@
     margin: var(--space-3) 0 var(--space-5);
     font-size: var(--text-lg);
   }
+  @media (max-width: 959.98px) {
+    .prefs {
+      grid-template-columns: 136px minmax(0, 1fr);
+      gap: var(--space-6);
+    }
+  }
 </style>

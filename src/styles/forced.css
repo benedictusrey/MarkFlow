@@ -163,6 +163,14 @@
     forced-color-adjust: none;
   }
 
+  /* The current File page and the chosen segment of a setting are tints otherwise. */
+  .backstage [aria-current='page'],
+  .backstage [aria-current='page'] svg,
+  .options > label:has(input:checked) {
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+
   /* The state of a control must not depend on a fill we just removed. */
   [aria-pressed='true'],
   [aria-checked='true'],

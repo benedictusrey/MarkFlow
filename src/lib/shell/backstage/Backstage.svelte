@@ -354,4 +354,10 @@
       display: none;
     }
   }
+  /* A small window gives the pages the room, not the margins. */
+  @media (max-width: 959.98px) {
+    .content {
+      padding: var(--space-8);
+    }
+  }
 </style>
