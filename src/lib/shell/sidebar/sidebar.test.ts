@@ -362,12 +362,12 @@ describe('commands', () => {
   it('open and close the panels, and the settings keep the choice', async () => {
     mockBackend();
     await execute('view.outline');
-    expect(settings.ui.sidebar).toEqual({ open: true, panel: 'outline' });
+    expect(settings.ui.sidebar).toMatchObject({ open: true, panel: 'outline' });
     expect(sidebar.focusPanel).toBe('outline');
     await execute('view.outline');
     expect(settings.ui.sidebar.open).toBe(false);
     await execute('search.folder');
-    expect(settings.ui.sidebar).toEqual({ open: true, panel: 'search' });
+    expect(settings.ui.sidebar).toMatchObject({ open: true, panel: 'search' });
     expect(await execute('explorer.newFile')).toBe(false);
   });
 });

@@ -5,7 +5,7 @@ import SidebarHost from './SidebarHost.svelte';
 
 afterEach(() => {
   cleanup();
-  settings.ui.sidebar = { open: false, panel: 'explorer' };
+  settings.ui.sidebar = { ...settings.ui.sidebar, open: false, panel: 'explorer' };
 });
 
 // The column came first and its contents a moment later: an empty strip pushed the page aside, then filled.
@@ -17,7 +17,7 @@ it('the column appears together with its contents', async () => {
     if (host && !host.querySelector('.explorer')) empty++;
   });
   watch.observe(document.body, { childList: true, subtree: true });
-  settings.ui.sidebar = { open: true, panel: 'explorer' };
+  settings.ui.sidebar = { ...settings.ui.sidebar, open: true, panel: 'explorer' };
   await vi.waitFor(() => expect(document.querySelector('.host .explorer')).not.toBeNull());
   watch.disconnect();
   expect(empty).toBe(0);
@@ -25,9 +25,9 @@ it('the column appears together with its contents', async () => {
 
 it('stays closed when it is closed again while it loads', async () => {
   render(SidebarHost);
-  settings.ui.sidebar = { open: true, panel: 'outline' };
+  settings.ui.sidebar = { ...settings.ui.sidebar, open: true, panel: 'outline' };
   await Promise.resolve();
-  settings.ui.sidebar = { open: false, panel: 'outline' };
+  settings.ui.sidebar = { ...settings.ui.sidebar, open: false, panel: 'outline' };
   await new Promise((r) => setTimeout(r, 50));
   expect(document.querySelector('.host')).toBeNull();
 });

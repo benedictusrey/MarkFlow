@@ -23,7 +23,7 @@ function persist(): void {
 
 /** Show the sidebar on `panel`; with `focus` the keys go into the panel. */
 export function showPanel(panel: SidebarPanel, focus = true): void {
-  settings.ui.sidebar = { open: true, panel };
+  settings.ui.sidebar = { ...settings.ui.sidebar, open: true, panel };
   if (focus) {
     sidebar.focusPanel = panel;
     sidebar.pending = panel;
