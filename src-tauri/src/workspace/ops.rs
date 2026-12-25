@@ -67,6 +67,47 @@ fn move_without_replacing(from: &Path, to: &Path) -> Result<(), WsError> {
     std::fs::rename(from, to).map_err(Into::into)
 }
 
+/// Move `path` into the existing `folder`, keeping its name. A folder cannot go into itself, and nothing is replaced.
+pub fn move_to(root: &Path, path: &Path, folder: &Path) -> Result<(PathBuf, PathBuf), WsError> {
+    let from = existing_inside(root, path)?;
+    let dir = existing_inside(root, folder)?;
+    if from == *root || !dir.is_dir() || super::confine::inside(&from, &dir) {
+        return Err(WsError::Outside);
+    }
+    let to = dir.join(from.file_name().ok_or(WsError::Outside)?);
+    if to == from {
+        return Ok((from, to));
+    }
+    if to.exists() {
+        return Err(WsError::Exists);
+    }
+    move_without_replacing(&from, &to)?;
+    Ok((from, to))
+}
+
+/// Copy a file beside itself as `name copy.md`, `name copy 2.md`, … Never overwrites.
+pub fn duplicate(root: &Path, path: &Path) -> Result<PathBuf, WsError> {
+    let from = existing_inside(root, path)?;
+    if !from.is_file() {
+        return Err(WsError::NotFound);
+    }
+    let stem = from.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let ext = from.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let text = std::fs::read(&from)?;
+    for n in 1..1000 {
+        let to = from.with_file_name(if n == 1 { format!("{stem} copy{ext}") } else { format!("{stem} copy {n}{ext}") });
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&to) {
+            Ok(mut f) => {
+                std::io::Write::write_all(&mut f, &text)?;
+                return Ok(to);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(WsError::Exists)
+}
+
 /// Move `path` to the Recycle Bin through `trash` (a closure, so tests can see the call). The root itself cannot go.
 pub fn delete_with(root: &Path, path: &Path, trash: &dyn Fn(&Path) -> Result<(), String>) -> Result<PathBuf, WsError> {
     let target = existing_inside(root, path)?;
@@ -103,6 +144,35 @@ pub async fn workspace_rename(
     history_follows(&history, &from, &to);
     sidecars_follow(&ignores, &from, &to);
     Ok(shown(&to))
+}
+
+/// Move into another folder; history, ignores and the grant follow as for a rename. Resolves to the new path.
+#[tauri::command]
+pub async fn workspace_move(
+    path: PathBuf,
+    folder: PathBuf,
+    ws: tauri::State<'_, Workspace>,
+    history: tauri::State<'_, crate::doc::history::History>,
+    ignores: tauri::State<'_, crate::suggest::ignores::IgnoreStore>,
+    grants: tauri::State<'_, crate::grants::Grants>,
+) -> Result<String, WsError> {
+    let root = ws.granted_root(&grants)?;
+    let path = super::from_page(&grants, path)?;
+    let folder = super::from_page(&grants, folder)?;
+    let (from, to) = tauri::async_runtime::spawn_blocking(move || move_to(&root, &path, &folder)).await.map_err(|e| WsError::Io(e.to_string()))??;
+    if from != to {
+        grants.rename(&from, &to);
+        history_follows(&history, &from, &to);
+        sidecars_follow(&ignores, &from, &to);
+    }
+    Ok(shown(&to))
+}
+
+#[tauri::command]
+pub async fn workspace_duplicate(path: PathBuf, ws: tauri::State<'_, Workspace>, grants: tauri::State<'_, crate::grants::Grants>) -> Result<String, WsError> {
+    let root = ws.granted_root(&grants)?;
+    let path = super::from_page(&grants, path)?;
+    tauri::async_runtime::spawn_blocking(move || duplicate(&root, &path).map(|p| shown(&p))).await.map_err(|e| WsError::Io(e.to_string()))?
 }
 
 /// The local history of a renamed file, or of every file in a renamed folder, moves with it.
@@ -220,6 +290,34 @@ mod tests {
         assert!(r.join("mover.md").exists());
         // Case alone is a rename.
         assert!(rename(&r, &r.join("c.md"), "C.md").is_ok());
+    }
+
+    #[test]
+    fn moves_inside_the_root_only_and_never_replaces() {
+        let (_d, r) = root();
+        let (from, to) = move_to(&r, &r.join("a.md"), &r.join("sub")).unwrap();
+        assert!(to == r.join("sub").join("a.md") && to.is_file() && !from.exists());
+        // Dropped where it already is: nothing happens.
+        assert_eq!(move_to(&r, &to, &r.join("sub")).unwrap(), (to.clone(), to.clone()));
+        std::fs::write(r.join("a.md"), "other").unwrap();
+        assert_eq!(move_to(&r, &r.join("a.md"), &r.join("sub")), Err(WsError::Exists));
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "x");
+        std::fs::create_dir(r.join("sub").join("deep")).unwrap();
+        assert_eq!(move_to(&r, &r.join("sub"), &r.join("sub").join("deep")), Err(WsError::Outside));
+        assert_eq!(move_to(&r, &r.join("sub"), &r.join("sub")), Err(WsError::Outside));
+        assert_eq!(move_to(&r, &r, &r.join("sub")), Err(WsError::Outside));
+        assert_eq!(move_to(&r, &r.join("a.md"), r.parent().unwrap()), Err(WsError::Outside));
+        assert!(move_to(&r, &r.join("a.md"), &to).is_err(), "a file is not a folder");
+    }
+
+    #[test]
+    fn a_duplicate_gets_the_next_free_name() {
+        let (_d, r) = root();
+        assert_eq!(duplicate(&r, &r.join("a.md")).unwrap(), r.join("a copy.md"));
+        assert_eq!(duplicate(&r, &r.join("a.md")).unwrap(), r.join("a copy 2.md"));
+        assert_eq!(std::fs::read_to_string(r.join("a copy 2.md")).unwrap(), "x");
+        assert!(duplicate(&r, &r.join("sub")).is_err());
+        assert!(duplicate(&r, r.parent().unwrap()).is_err());
     }
 
     #[test]

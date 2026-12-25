@@ -18,6 +18,8 @@ pub const KEYS: &[&str] = &[
     "doc.untitled",
     "dialog.filter.markdown",
     "dialog.filter.text",
+    "dialog.filter.documents",
+    "dialog.filter.word",
     "dialog.filter.all",
     "dialog.filter.theme",
     "dialog.filter.images",

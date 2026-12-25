@@ -1211,5 +1211,7 @@
   "prefs.sidebarSide": "Sidebar",
   "prefs.sidebarSide.left": "Left",
   "prefs.sidebarSide.right": "Right",
-  "sidebar.resize": "Resize the sidebar"
+  "sidebar.resize": "Resize the sidebar",
+  "dialog.filter.documents": "Documents",
+  "dialog.filter.word": "Word documents"
 }

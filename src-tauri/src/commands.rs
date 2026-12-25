@@ -57,6 +57,12 @@ fn add_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) 
     b.add_filter(t("dialog.filter.markdown"), &["md", "markdown", "mdown", "mkd"]).add_filter(t("dialog.filter.text"), &["txt"]).add_filter(t("dialog.filter.all"), &["*"])
 }
 
+/// Opening also takes Word documents; saving must not (a .docx holding Markdown is no Word document).
+fn add_open_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+    use crate::i18n::t;
+    b.add_filter(t("dialog.filter.documents"), &["md", "markdown", "mdown", "mkd", "txt", "docx"]).add_filter(t("dialog.filter.word"), &["docx"]).add_filter(t("dialog.filter.all"), &["*"])
+}
+
 fn add_theme_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) -> tauri_plugin_dialog::FileDialogBuilder<R> {
     b.add_filter(crate::i18n::t("dialog.filter.theme"), &["json", "jsonc"])
 }
@@ -174,8 +180,8 @@ pub async fn dialog_open(app: tauri::AppHandle, kind: PickKind, multiple: bool) 
         let b = app.dialog().file();
         let picked = match (kind, multiple) {
             (PickKind::Folder, _) => b.blocking_pick_folder().map(|p| into_paths(vec![p])).unwrap_or_default(),
-            (PickKind::File, true) => add_filters(b).blocking_pick_files().map(into_paths).unwrap_or_default(),
-            (PickKind::File, false) => add_filters(b).blocking_pick_file().map(|p| into_paths(vec![p])).unwrap_or_default(),
+            (PickKind::File, true) => add_open_filters(b).blocking_pick_files().map(into_paths).unwrap_or_default(),
+            (PickKind::File, false) => add_open_filters(b).blocking_pick_file().map(|p| into_paths(vec![p])).unwrap_or_default(),
             (PickKind::Image, true) => add_image_filters(b).blocking_pick_files().map(into_paths).unwrap_or_default(),
             (PickKind::Image, false) => add_image_filters(b).blocking_pick_file().map(|p| into_paths(vec![p])).unwrap_or_default(),
         };
@@ -274,6 +280,14 @@ pub fn open_external(app: tauri::AppHandle, url: String) -> Result<(), String> {
     };
     use tauri_plugin_opener::OpenerExt;
     app.opener().open_url(checked, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Show a granted file or folder in the system's file manager, selected.
+#[tauri::command]
+pub fn path_reveal(app: tauri::AppHandle, path: PathBuf, grants: tauri::State<'_, crate::grants::Grants>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let real = grants.check(&path).map_err(|e| e.to_string())?;
+    app.opener().reveal_item_in_dir(real).map_err(|e| e.to_string())
 }
 
 /// Files named on the command line when the app was launched. They are granted (R131).

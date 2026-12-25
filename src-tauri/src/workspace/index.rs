@@ -19,6 +19,8 @@ pub struct Entry {
     pub name: String,
     pub path: String,
     pub dir: bool,
+    /// Last change, ms since the Unix epoch (0 when it is not known).
+    pub modified: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -51,12 +53,13 @@ pub fn list_dir(root: &Path, dir: &Path) -> Result<Vec<Entry>, WsError> {
         let Some(ft) = item.file_type() else { continue };
         let path = item.path();
         let name = item.file_name().to_string_lossy().into_owned();
+        let modified = item.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
         if ft.is_dir() {
             if path.canonicalize().is_ok_and(|c| inside(root, &c)) {
-                dirs.push(Entry { name, path: simplify(path).to_string_lossy().into_owned(), dir: true });
+                dirs.push(Entry { name, path: simplify(path).to_string_lossy().into_owned(), dir: true, modified });
             }
         } else if ft.is_file() && is_document(path) {
-            files.push(Entry { name, path: simplify(path).to_string_lossy().into_owned(), dir: false });
+            files.push(Entry { name, path: simplify(path).to_string_lossy().into_owned(), dir: false, modified });
         }
     }
     dirs.extend(files);
