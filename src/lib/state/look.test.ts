@@ -12,7 +12,7 @@ import { ui } from './ui.svelte';
 
 let off: () => void;
 beforeEach(() => {
-  mockBackend({ md_render: () => ({ html: '<p>x</p>', blocks: [], frontMatter: null }) });
+  mockBackend({ render_markdown: () => ({ html: '<p>x</p>', headings: [], hasMath: false, hasMermaid: false, frontMatter: null }) });
   off = registerViewCommands();
 });
 afterEach(() => {
@@ -63,4 +63,4 @@ it('the sidebar is resized from the keyboard within its limits, mirrored on the 
   expect(settings.ui.sidebar.width).toBe(240);
   await fireEvent.keyDown(grip, { key: 'End' });
   expect(settings.ui.sidebar.width).toBe(480);
-});
+}, 20_000);

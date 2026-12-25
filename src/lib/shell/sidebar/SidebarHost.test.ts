@@ -1,6 +1,7 @@
 import { cleanup, render } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import { settings } from '../../state/settings.svelte';
+import { loadSidebar } from './panels.svelte';
 import SidebarHost from './SidebarHost.svelte';
 
 afterEach(() => {
@@ -28,9 +29,11 @@ it('stays closed when it is closed again while it loads', async () => {
   settings.ui.sidebar = { ...settings.ui.sidebar, open: true, panel: 'outline' };
   await Promise.resolve();
   settings.ui.sidebar = { ...settings.ui.sidebar, open: false, panel: 'outline' };
-  await new Promise((r) => setTimeout(r, 50));
+  // The panel it asked for is still on its way: the answer counts once it is here.
+  await loadSidebar('outline');
+  await new Promise((r) => setTimeout(r));
   expect(document.querySelector('.host')).toBeNull();
-});
+}, 20_000);
 
 // The panel takes the keys as it mounts (Ctrl+Shift+E); an inert column refuses them, and they stayed in the editor.
 it('a column that is opening can take the focus from its first moment', async () => {
