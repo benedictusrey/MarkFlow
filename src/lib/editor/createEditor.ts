@@ -288,10 +288,11 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
       }
       const known = states.get(id);
       const state = known ? external(known, text) : makeState(text, id);
+      // A state just made already has the options in force; only one kept from before may be behind.
+      if (!known) configVersion.set(id, version);
       currentId = id;
       view.setState(state);
-      if ((configVersion.get(id) ?? -1) !== version) applyOptions();
-      else configVersion.set(id, version);
+      if (configVersion.get(id) !== version) applyOptions();
       view.scrollDOM.scrollTop = scrolls.get(id) ?? 0;
     },
     dropDocument(id) {
