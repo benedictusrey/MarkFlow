@@ -21,6 +21,9 @@ import { startAutosave } from './autosave.svelte';
 import { startPersistence } from './persist.svelte';
 import { openFolderAt } from './workspace.svelte';
 
+/** How long the start waits for the files of the last session. */
+const SESSION_WAIT_MS = 500;
+
 async function openAll(paths: string[]): Promise<void> {
   if (paths.length > 0) await documents.openMany(paths);
 }
@@ -85,9 +88,15 @@ export async function startLifecycle(): Promise<() => void> {
   const last = sessionGet().catch(() => null);
   // Unsaved work from the last session comes back before any file named on the command line opens.
   await documents.recoverSession();
-  const session = await last;
-  if (session?.files?.length) await documents.restore(session);
-  if (session?.folder) void openFolderAt(session.folder, true);
+  const restored = last
+    .then(async (session) => {
+      if (session?.files?.length) await documents.restore(session);
+      if (session?.folder) void openFolderAt(session.folder, true);
+    })
+    .finally(() => (documents.restoring = false));
+  // A share that is away takes many seconds to say so: past this the start goes on and the session joins later.
+  const slow = new Promise<true>((r) => setTimeout(() => r(true), SESSION_WAIT_MS));
+  if ((await Promise.race([restored, slow])) === true) documents.restoring = true;
   stops.push(startPersistence(), startAutosave());
   await openAll(await named);
   runTask(await task);

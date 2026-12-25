@@ -54,6 +54,21 @@ describe('the last session', () => {
     expect(documents.isDirty(documents.active.id)).toBe(true);
   });
 
+  it('that arrives late leaves the screen alone and is not overwritten meanwhile', async () => {
+    const calls = backend();
+    documents.restoring = true;
+    stop = startPersistence();
+    await documents.open('C:/new.md');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(calls.of('session_set')).toHaveLength(0);
+    await documents.restore({ files: [{ path: 'C:/a.md', pinned: false }], active: 'C:/a.md', folder: null });
+    documents.restoring = false;
+    expect(names()).toEqual(['a.md', 'new.md']);
+    expect(documents.active.name).toBe('new.md');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(calls.of('session_set')).toHaveLength(1);
+  });
+
   it('is written when the tabs change, and a quit keeps what was open before it closed a tab', async () => {
     const calls = backend();
     stop = startPersistence();

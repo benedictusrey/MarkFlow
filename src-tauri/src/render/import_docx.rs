@@ -133,7 +133,7 @@ fn read_styles(xml: &str, p: &mut Parts) {
         },
         Node::Close(b"style") => {
             let by_name = name.strip_prefix("heading ").and_then(|v| v.parse::<u8>().ok());
-            let level = if name == "title" { Some(1) } else { by_name.or(outline.map(|o| o + 1)) };
+            let level = if name == "title" { Some(1) } else { by_name.or(outline.map(|o| o.saturating_add(1))) };
             if let Some(l) = level.filter(|l| (1..=6).contains(l)) {
                 p.headings.insert(id.clone(), l);
             } else if name.contains("quote") {
@@ -246,7 +246,7 @@ impl Body<'_> {
     }
 
     fn paragraph(&mut self, p: Para) {
-        let heading = self.parts.headings.get(&p.style).copied().or(p.outline.map(|o| o + 1).filter(|l| *l <= 6));
+        let heading = self.parts.headings.get(&p.style).copied().or(p.outline.map(|o| o.saturating_add(1)).filter(|l| *l <= 6));
         let html = inline(&p.pieces, heading.is_some());
         if html.trim().is_empty() {
             return;

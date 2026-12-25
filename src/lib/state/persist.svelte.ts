@@ -31,7 +31,7 @@ export function startPersistence(): () => void {
     let first = true;
     const remember = () => {
       clearTimeout(sessionTimer);
-      if (documents.quitting) return;
+      if (documents.quitting || documents.restoring) return;
       const files = documents.list.flatMap((d) => (d.path === null || d.linkOnly ? [] : [{ path: d.path, pinned: d.pinned }]));
       sessionSet({ files, active: documents.active.path, folder: documents.folder }).catch(() => {});
     };
@@ -39,7 +39,7 @@ export function startPersistence(): () => void {
     $effect(() => {
       // Read here so the effect knows them all.
       void documents.list.map((d) => [d.path, d.pinned]);
-      void [documents.activeId, documents.folder];
+      void [documents.activeId, documents.folder, documents.restoring];
       clearTimeout(sessionTimer);
       // Nothing has changed yet at the start.
       if (!first) sessionTimer = setTimeout(remember, PUSH_DELAY_MS);

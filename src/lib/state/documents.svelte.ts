@@ -130,6 +130,8 @@ class Documents {
   quit: QuitPrompt | null = $state(null);
   bar: Bar | null = $state(null);
   compare: CompareState | null = $state(null);
+  /** The last session is still being read although the start went on: it is not written over, and takes no focus. */
+  restoring = $state(false);
   /** Files closed in this run, the last one last. */
   closed: string[] = $state([]);
   /** Set once a quit has completed: nothing more is snapshotted for the next launch. */
@@ -425,7 +427,7 @@ class Documents {
     const rank = (d: Doc) => (d.pinned ? 0 : 1e6) + (place(d) === -1 ? 1e5 : place(d));
     this.list = [...this.list].sort((a, b) => rank(a) - rank(b));
     const active = s.active === null ? undefined : this.#byPath(s.active);
-    this.activeId = active?.id ?? recovered ?? this.list[0]!.id;
+    this.activeId = (this.restoring ? (recovered ?? active?.id) : (active?.id ?? recovered)) ?? this.list[0]!.id;
   }
 
   /** Open the file closed last that is not open now. */

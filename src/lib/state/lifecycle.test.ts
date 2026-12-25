@@ -137,6 +137,24 @@ describe('the start', () => {
     expect(order).toEqual(['recovered', 'C:/s.md', 'C:/a.md']);
   });
 
+  // One file of the last session on a network share that is away took the start with it.
+  it('a last session that does not answer does not hold up the named file', async () => {
+    stop();
+    const order: string[] = [];
+    h.startup = Promise.resolve(['C:/a.md']);
+    let answer!: (s: unknown) => void;
+    h.session = new Promise((r) => (answer = r));
+    vi.spyOn(documents, 'restore').mockImplementation(async (s) => void order.push(`${s.files[0]!.path} late: ${documents.restoring}`));
+    vi.spyOn(documents, 'openMany').mockImplementation(async (paths) => (order.push(...paths), null));
+    stop = await startLifecycle();
+    expect(order).toEqual(['C:/a.md']);
+    expect(documents.restoring).toBe(true);
+    answer({ files: [{ path: 'C:/s.md', pinned: false }], active: null, folder: null });
+    await vi.waitFor(() => expect(documents.restoring).toBe(false));
+    h.startup = h.session = null;
+    expect(order).toEqual(['C:/a.md', 'C:/s.md late: true']);
+  });
+
   it('opens the named files after the recovered ones, in the order given', async () => {
     stop();
     const order: string[] = [];
