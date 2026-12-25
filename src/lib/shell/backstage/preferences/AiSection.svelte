@@ -92,6 +92,7 @@
 
 <fieldset aria-busy={loading}>
   <legend>{t('ai.assign.legend')}</legend>
+  <div class="bs-group bs-rows">
   {#each [['quickProfile', t('ai.assign.quick')], ['qualityProfile', t('ai.assign.quality')]] as [which, label] (which)}
     <label class="assign">
       <span>{label}</span>
@@ -105,6 +106,7 @@
       </select>
     </label>
   {/each}
+  </div>
 </fieldset>
 
 <fieldset>
@@ -112,7 +114,7 @@
   {#if !loading && profiles.length === 0}
     <p class="hint">{t('ai.profiles.empty')}</p>
   {:else}
-    <ul>
+    <ul class="bs-group">
       {#each profiles as p (p.id)}
         <li class:current={editing?.id === p.id} aria-current={editing?.id === p.id ? 'true' : undefined}>
           <div class="who">
@@ -158,13 +160,16 @@
 
 <style>
   fieldset {
-    margin: 0;
-    padding: var(--space-3) 0;
+    min-inline-size: 0;
+    margin: var(--space-8) 0 0;
+    padding: 0;
     border: 0;
   }
   legend {
     padding: 0;
-    margin-block-end: var(--space-3);
+    margin-block-end: var(--space-4);
+    font-size: var(--text-md);
+    font-weight: 600;
   }
   .hint {
     margin: 0 0 var(--space-3);
@@ -184,7 +189,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-5);
-    padding: var(--space-2) 0;
+    min-block-size: 48px;
   }
   .add {
     display: flex;
@@ -194,23 +199,15 @@
   .add label {
     justify-content: flex-start;
   }
-  ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
   li {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-5);
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid transparent;
-    border-radius: var(--radius-control);
+    padding: var(--space-4) var(--space-6);
   }
   li.current {
-    border-color: var(--border-control);
-    background: var(--bg-panel);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
   .who {
     display: grid;
@@ -232,7 +229,8 @@
     gap: var(--space-3);
   }
   select {
-    padding: var(--space-2) var(--space-3);
+    block-size: 32px;
+    padding: 0 var(--space-4);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);
@@ -244,7 +242,8 @@
     outline-offset: -1px;
   }
   button {
-    padding: var(--space-2) var(--space-4);
+    block-size: 32px;
+    padding: 0 var(--space-6);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-elevated);
@@ -253,7 +252,7 @@
     cursor: default;
   }
   button:hover:not(:disabled) {
-    background: var(--bg-panel);
+    border-color: var(--accent);
   }
   button:focus-visible {
     outline: 2px solid var(--accent);

@@ -8,6 +8,7 @@ import { suggestKeymap } from '../suggest/surfaces';
 import { aiCard } from './aiCard';
 import { frontMatter } from './frontMatter';
 import { ghostText, type GhostEnv } from './ghostText';
+import { caretGlide } from './caretGlide';
 import { codeSelection, codeSelectionTheme } from './codeSelection';
 import { completions } from './completions';
 import { diagnostics } from './diagnostics';
@@ -23,6 +24,8 @@ export interface EditorOpts {
   docId?: string;
   /** Accessible name of the text area. */
   label?: string;
+  /** Shown where the text goes while there is none. */
+  hint?: string;
   lineNumbers?: boolean;
   wordWrap?: boolean;
   /** The lock: no edits, no editing caret. */
@@ -183,6 +186,9 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     renumberOnDelete,
     smartPaste(),
     drawSelection(),
+    caretGlide(),
+    // The line being written keeps some room under it, as on a page.
+    EditorView.cursorScrollMargin.of({ x: 5, y: 72 }),
     // Over everything else that marks the text, so the fill is the innermost.
     Prec.highest([codeSelection, codeSelectionTheme]),
     markdown({ base: markdownLanguage, addKeymap: false, extensions: [frontMatter] }),
@@ -193,6 +199,8 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
       autocorrect: 'off',
       autocapitalize: 'off',
     }),
+    // An attribute drawn by the theme, so the hint is never part of the text.
+    EditorView.contentAttributes.of((v): Record<string, string> => (opts.hint && v.state.doc.length === 0 ? { 'data-hint': opts.hint, 'aria-placeholder': opts.hint } : {})),
     EditorView.domEventHandlers({
       compositionend: () => {
         if (queued !== null && retry === undefined) retry = setTimeout(applyQueued, 0);

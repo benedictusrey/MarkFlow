@@ -53,3 +53,17 @@ it('leaves the frames to the reader while they scroll', async () => {
   await done;
   expect(body.innerHTML).toBe('<p>x</p>'.repeat(40));
 });
+
+it('keeps the whole page laid out once every height is known, until the page changes size', async () => {
+  const body = page(60);
+  let on = true;
+  const cut = settleHeights(body, () => on);
+  on = false;
+  await cut;
+  expect(body.classList.contains('mf-settled')).toBe(false);
+
+  await settleHeights(body, () => true);
+  expect(body.classList.contains('mf-settled')).toBe(true);
+  forgetHeights(body);
+  expect(body.classList.contains('mf-settled')).toBe(false);
+});

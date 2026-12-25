@@ -5,6 +5,9 @@
   import { diffLines, historyList, historyRead, type DiffLine, type HistoryDoc, type HistoryEntry } from '../../../ipc/api';
   import { documents } from '../../../state/documents.svelte';
   import DiffView from '../../DiffView.svelte';
+  import Save from '@lucide/svelte/icons/save';
+  import Action from '../parts/Action.svelte';
+  import DocCard from '../parts/DocCard.svelte';
   import { closeBackstage } from '../backstageState.svelte';
   import { formatSize, formatTime } from '../format';
 
@@ -53,12 +56,21 @@
 
 <div class="page">
   {#if !path}
-    <p class="note">{t('history.unsaved')}</p>
+    <div class="bs-two">
+      <div class="bs-group">
+        <p class="bs-note blank">{t('history.unsaved')}</p>
+        <Action primary icon={Save} label={t('file.saveAs')} hint={t('save.saveAsHint')} onclick={() => void documents.saveAs(documents.active.id)} />
+      </div>
+      <DocCard />
+    </div>
   {:else if loaded && entries.length === 0 && !failed}
-    <p class="note">{t('history.empty')}</p>
+    <div class="bs-two">
+      <div class="bs-group"><p class="bs-note blank">{t('history.empty')}</p></div>
+      <DocCard />
+    </div>
   {:else}
     <div class="split">
-      <ul class="versions" aria-label={t('history.list')}>
+      <ul class="bs-group versions" aria-label={t('history.list')}>
         {#each entries as e (e.id)}
           <li>
             <button type="button" aria-pressed={chosen?.id === e.id} onclick={() => void choose(e)}>
@@ -70,13 +82,13 @@
       </ul>
       <div class="detail">
         {#if chosen}
-          <p class="note">{t('history.diffNote')}</p>
+          <p class="bs-note">{t('history.diffNote')}</p>
           <DiffView {lines} label={t('history.diffLabel')} />
           <div class="buttons">
             <button type="button" class="primary" onclick={restore}>{t('history.restore')}</button>
           </div>
         {:else}
-          <p class="note">{t('history.pick')}</p>
+          <p class="bs-note">{t('history.pick')}</p>
         {/if}
       </div>
     </div>
@@ -85,14 +97,8 @@
 </div>
 
 <style>
-  .page {
-    display: grid;
-    gap: var(--space-4);
-    max-inline-size: 960px;
-  }
-  .note {
-    margin: 0 0 var(--space-4);
-    color: var(--text-muted);
+  .blank {
+    padding: var(--space-6);
   }
   .problem {
     margin: 0;
@@ -100,37 +106,32 @@
   }
   .split {
     display: grid;
-    grid-template-columns: minmax(180px, 240px) 1fr;
-    gap: var(--space-8);
+    grid-template-columns: 232px minmax(0, 1fr);
+    gap: var(--space-9);
     align-items: start;
   }
   .versions {
-    display: grid;
-    gap: var(--space-1);
-    margin: 0;
-    padding: 0;
-    max-block-size: 60vh;
+    max-block-size: calc(100vh - 200px);
     overflow-y: auto;
-    list-style: none;
   }
   .versions button {
     display: grid;
     inline-size: 100%;
-    padding: var(--space-3) var(--space-5);
-    border: 1px solid transparent;
-    border-radius: var(--radius-control);
+    padding: var(--space-4) var(--space-6);
+    border: 0;
     background: transparent;
     color: var(--text-primary);
     font: inherit;
     text-align: start;
     cursor: default;
+    font-variant-numeric: tabular-nums;
   }
   .versions button:hover {
-    background: var(--bg-panel);
+    background: var(--bg-elevated);
   }
   .versions button[aria-pressed='true'] {
-    border-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    font-weight: 600;
   }
   .versions button:focus-visible,
   .buttons button:focus-visible {
@@ -140,21 +141,27 @@
   .size {
     color: var(--text-muted);
     font-size: var(--text-sm);
+    font-weight: 400;
   }
-  .buttons {
-    display: flex;
-    justify-content: flex-end;
+  .detail {
+    display: grid;
+    gap: var(--space-6);
   }
   .primary {
-    padding: var(--space-3) var(--space-6);
+    block-size: 36px;
+    padding: 0 var(--space-7);
     border: 1px solid var(--accent);
     border-radius: var(--radius-control);
     background: var(--accent);
     color: var(--text-on-accent);
     font: inherit;
+    font-weight: 600;
     cursor: default;
   }
   .primary:hover {
-    opacity: 0.9;
+    background: color-mix(in srgb, var(--accent) 88%, var(--text-primary));
+  }
+  .primary:active {
+    opacity: 0.85;
   }
 </style>

@@ -2,6 +2,7 @@
 
 .mf-preview {
   --preview-font: var(--font-preview-sans);
+  position: relative;
   block-size: 100%;
   overflow-y: auto;
   background: var(--bg-editor);
@@ -53,11 +54,16 @@
 
 /* Only the blocks near the viewport are laid out and painted; the browser remembers the real height once seen. */
 .mf-prose > * {
+  /* The same box whether a block is skipped, being measured or laid out for good, so the text never moves between them. */
+  contain: layout style;
+  /* A skipped block clips at its edge, which cut the tails off the letters of a heading. */
+  overflow-clip-margin: 0.5em;
   content-visibility: auto;
   contain-intrinsic-size: auto 3em;
 }
 /* Being laid out once so the browser knows its height (reader/settle.ts). */
-.mf-prose > .mf-measure {
+.mf-prose > .mf-measure,
+.mf-prose.mf-settled > * {
   content-visibility: visible;
 }
 

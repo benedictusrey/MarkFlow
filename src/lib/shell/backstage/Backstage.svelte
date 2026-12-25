@@ -3,9 +3,20 @@
   // pages in a column on the left and the page itself on the right, and is modal while it is up: the rest of the app
   // is inert, Tab stays inside, Esc or the back arrow leaves and the focus goes back where it was.
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import FileOutput from '@lucide/svelte/icons/file-output';
+  import FilePlus from '@lucide/svelte/icons/file-plus-corner';
+  import FileText from '@lucide/svelte/icons/file-text';
+  import FolderOpen from '@lucide/svelte/icons/folder-open';
+  import History from '@lucide/svelte/icons/history';
+  import Info from '@lucide/svelte/icons/info';
+  import Printer from '@lucide/svelte/icons/printer';
+  import Save from '@lucide/svelte/icons/save';
+  import Settings from '@lucide/svelte/icons/settings';
+  import X from '@lucide/svelte/icons/x';
   import { onMount, tick, untrack } from 'svelte';
   import { activeEditor } from '../../editor/active';
   import { t } from '../../i18n/t';
+  import { documents } from '../../state/documents.svelte';
   import { enterModal, modalDepth } from '../../state/modal';
   import { backstage, closeBackstage, PAGE_IDS, takeReturnTarget, type PageId } from './backstageState.svelte';
   import AboutPage from './pages/AboutPage.svelte';
@@ -34,6 +45,18 @@
     ['properties', 'history'],
     ['preferences', 'about', 'close'],
   ];
+  const icons: Record<PageId, typeof X> = {
+    new: FilePlus,
+    open: FolderOpen,
+    save: Save,
+    export: FileOutput,
+    print: Printer,
+    properties: FileText,
+    history: History,
+    preferences: Settings,
+    about: Info,
+    close: X,
+  };
   const title = $derived(t(`backstage.page.${backstage.page}`));
 
   /** How long the slide takes, read from the motion token (0 under reduced motion, and where nothing is styled). */
@@ -69,6 +92,8 @@
     if (backstage.open) {
       const leave = enterModal();
       untrack(() => {
+        // The sheets show the document as it is, with the last thing typed.
+        documents.beforeRead?.();
         clearTimeout(exitTimer);
         if (ready) {
           shown = true;
@@ -142,8 +167,10 @@
     {#each groups as group, g (g)}
       <ul class:last={g === groups.length - 1}>
         {#each group as id (id)}
+          {@const Glyph = icons[id]}
           <li>
             <button type="button" data-page={id} aria-current={backstage.page === id ? 'page' : undefined} onclick={() => (backstage.page = id)}>
+              <Glyph size={18} strokeWidth={1.5} aria-hidden="true" />
               {t(`backstage.page.${id}`)}
             </button>
           </li>
@@ -154,6 +181,7 @@
   <section class="content" aria-labelledby="backstage-title">
     <h2 id="backstage-title">{title}</h2>
     {#key backstage.page}
+      <div class="shell">
       {#if backstage.page === 'new'}<NewPage />
       {:else if backstage.page === 'open'}<OpenPage />
       {:else if backstage.page === 'save'}<SavePage />
@@ -165,6 +193,7 @@
       {:else if backstage.page === 'about'}<AboutPage />
       {:else if backstage.page === 'close'}<ClosePage />
       {/if}
+      </div>
     {/key}
   </section>
 </div>
@@ -176,8 +205,8 @@
     inset-block-end: 0;
     z-index: 50;
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr);
-    background: var(--bg-editor);
+    grid-template-columns: 232px minmax(0, 1fr);
+    background: var(--bg-chrome);
     color: var(--text-primary);
     /* Entering: from the left, over the document. Leaving: the same way back, at 75 % of the time. */
     transform: translateX(-32px);
@@ -196,29 +225,30 @@
   .nav {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    padding: var(--space-4);
+    gap: var(--space-5);
+    padding: var(--space-5);
     border-inline-end: 1px solid var(--border-subtle);
     background: var(--bg-panel);
     overflow-y: auto;
   }
-  .back {
-    display: grid;
-    place-items: center;
-    inline-size: 32px;
-    block-size: 32px;
-    padding: 0;
+  .nav button {
+    display: flex;
+    align-items: center;
+    gap: var(--space-5);
+    block-size: 36px;
+    padding: 0 var(--space-5);
     border: 0;
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-menu);
     background: transparent;
     color: var(--text-primary);
+    font: inherit;
+    text-align: start;
     cursor: default;
   }
-  .back:hover {
-    background: var(--bg-elevated);
-  }
-  .back:active {
-    background: var(--bg-editor);
+  .nav .back {
+    flex: none;
+    inline-size: 42px;
+    justify-content: center;
   }
   ul {
     display: grid;
@@ -227,42 +257,101 @@
     padding: 0;
     list-style: none;
   }
+  ul + ul {
+    padding-block-start: var(--space-5);
+    border-block-start: 1px solid var(--border-subtle);
+  }
   ul.last {
     margin-block-start: auto;
   }
   .nav li button {
     inline-size: 100%;
-    padding: var(--space-4) var(--space-5);
-    border: 0;
-    border-radius: var(--radius-control);
-    background: transparent;
-    color: var(--text-primary);
-    font: inherit;
-    text-align: start;
-    cursor: default;
   }
-  .nav li button:hover {
+  .nav li :global(svg) {
+    flex: none;
+    color: var(--text-muted);
+  }
+  .nav button:hover {
     background: var(--bg-elevated);
   }
+  .nav button:active {
+    background: var(--bg-editor);
+  }
   .nav li button[aria-current='page'] {
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
     font-weight: 600;
+  }
+  .nav li button[aria-current='page'] :global(svg) {
+    color: var(--accent);
   }
   .nav button:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
   .content {
+    container-type: inline-size;
     min-inline-size: 0;
-    padding: var(--space-8) var(--space-10);
+    padding: var(--space-9) var(--space-11) var(--space-11);
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
   h2 {
-    margin: 0 0 var(--space-7);
-    font-size: var(--text-lg);
+    margin: 0 0 var(--space-8);
+    font-size: var(--text-xl);
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .shell {
+    max-inline-size: 1040px;
+    animation: page-in var(--motion-fade) var(--ease-enter);
+  }
+  @keyframes page-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* ---- What the pages are built from ---- */
+
+  /* `:where` keeps these weak, so a page can set its own spacing. */
+  :where(.content) :global(h3) {
+    margin: var(--space-9) 0 var(--space-4);
+    font-size: var(--text-md);
     font-weight: 600;
   }
-  .content :global(h3) {
-    font-weight: 600;
+  /* One bordered block of rows with hairlines between them: actions, facts and settings alike. */
+  :where(.content) :global(.bs-group) {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-dialog);
+    background: var(--bg-panel);
+    list-style: none;
+    overflow: clip;
+  }
+  :where(.content) :global(.bs-group > * + *) {
+    border-block-start: 1px solid var(--border-subtle);
+  }
+  :where(.content) :global(.bs-rows > *) {
+    padding-inline: var(--space-6);
+  }
+  /* The actions of a page beside the document they act on. */
+  :where(.content) :global(.bs-two) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 232px;
+    gap: var(--space-11);
+    align-items: start;
+  }
+  :where(.content) :global(.bs-note) {
+    margin: 0;
+    color: var(--text-muted);
+  }
+  @container (max-width: 719.98px) {
+    .content :global(.bs-two) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .content :global(.bs-two > .doc) {
+      display: none;
+    }
   }
 </style>

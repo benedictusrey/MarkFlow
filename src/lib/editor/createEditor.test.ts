@@ -27,6 +27,17 @@ describe('createEditor', () => {
     expect(document.activeElement).toBe(content);
   });
 
+  it('shows a hint while there is no text, and never as part of the text', () => {
+    ed = createEditor(host, '', { hint: 'Start writing.' });
+    const content = host.querySelector('.cm-content')!;
+    expect(content.getAttribute('data-hint')).toBe('Start writing.');
+    expect(content.textContent).toBe('');
+    type('a');
+    expect(content.hasAttribute('data-hint')).toBe(false);
+    ed.setText('');
+    expect(content.getAttribute('data-hint')).toBe('Start writing.');
+  });
+
   it('reports each typed change and not its own external updates', () => {
     ed = createEditor(host, 'hello', {});
     const seen: string[] = [];

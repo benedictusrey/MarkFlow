@@ -6,6 +6,7 @@
   import { settingsIssues, settingsPath } from '../../../ipc/api';
   import { documents } from '../../../state/documents.svelte';
   import { noteSettingsFile } from '../../../state/settingsFile';
+  import FileCode from '@lucide/svelte/icons/file-code';
   import Action from '../parts/Action.svelte';
   import { closeBackstage } from '../backstageState.svelte';
   import { describeIssues } from '../settingsIssues';
@@ -28,17 +29,20 @@
   <p class="bar" role="alert">{describeIssues(issues)}</p>
 {/if}
 <p class="note">{t('prefs.advancedNote')}</p>
-<Action label={t('prefs.openSettingsFile')} hint={t('prefs.openSettingsFileHint')} onclick={() => void openFile()} />
+<div class="bs-group">
+  <Action icon={FileCode} label={t('prefs.openSettingsFile')} hint={t('prefs.openSettingsFileHint')} onclick={() => void openFile()} />
+</div>
 
 <style>
   .note {
-    margin: 0 0 var(--space-4);
+    margin: 0 0 var(--space-6);
     color: var(--text-muted);
   }
   .bar {
     margin: 0 0 var(--space-5);
     padding: var(--space-4) var(--space-5);
-    border-inline-start: 3px solid var(--signal-amber);
+    border: 1px solid var(--signal-amber);
+    border-radius: var(--radius-dialog);
     background: var(--bg-panel);
   }
 </style>

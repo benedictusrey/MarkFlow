@@ -1,6 +1,14 @@
 <script lang="ts">
   import { t } from '../../../i18n/t';
+  import ClipboardCopy from '@lucide/svelte/icons/clipboard-copy';
+  import FileCode from '@lucide/svelte/icons/file-code';
+  import FileText from '@lucide/svelte/icons/file-text';
+  import FileType from '@lucide/svelte/icons/file-type';
+  import Text from '@lucide/svelte/icons/text';
   import Action from '../parts/Action.svelte';
+  import DocCard from '../parts/DocCard.svelte';
+  import ChoiceRow from '../preferences/ChoiceRow.svelte';
+  import ToggleRow from '../preferences/ToggleRow.svelte';
   import { closeBackstage } from '../backstageState.svelte';
   import { exportPlainText } from '../exportText';
   import { execute } from '../../../commands/registry';
@@ -28,68 +36,39 @@
   }
 </script>
 
-<div class="page" aria-busy={busy}>
-  <Action label={t('export.textLabel')} hint={t('export.textHint')} onclick={() => void text()} />
-  <Action label={t('export.htmlLabel')} hint={t('export.htmlHint')} onclick={() => void file('html')} />
-  <Action label={t('export.pdfLabel')} hint={t('export.pdfHint')} onclick={() => void file('pdf')} />
-  <Action label={t('export.docxLabel')} hint={t('export.docxHint')} onclick={() => void file('docx')} />
-  <Action label={t('export.richText')} hint={t('export.richTextHint')} onclick={rich} />
+<div class="bs-two" aria-busy={busy}>
+  <div>
+    <div class="bs-group">
+      <Action primary icon={FileText} label={t('export.pdfLabel')} hint={t('export.pdfHint')} disabled={busy} onclick={() => void file('pdf')} />
+      <Action icon={FileType} label={t('export.docxLabel')} hint={t('export.docxHint')} disabled={busy} onclick={() => void file('docx')} />
+      <Action icon={FileCode} label={t('export.htmlLabel')} hint={t('export.htmlHint')} disabled={busy} onclick={() => void file('html')} />
+      <Action icon={Text} label={t('export.textLabel')} hint={t('export.textHint')} disabled={busy} onclick={() => void text()} />
+      <Action icon={ClipboardCopy} label={t('export.richText')} hint={t('export.richTextHint')} disabled={busy} onclick={rich} />
+    </div>
 
-  <section class="options" aria-label={t('export.options')}>
-    <fieldset>
-      <legend>{t('export.look')}</legend>
-      <label class="check"><input type="radio" name="export-theme" value="current" bind:group={exportPrefs.theme} /> {t('export.themeCurrent')}</label>
-      <label class="check"><input type="radio" name="export-theme" value="clean" bind:group={exportPrefs.theme} /> {t('export.themeClean')}</label>
-    </fieldset>
-    <label class="check">
-      <input type="checkbox" bind:checked={exportPrefs.keepRemote} aria-describedby="export-remote-hint" />
-      {t('export.keepRemote')}
-    </label>
-    <p class="note" id="export-remote-hint">{t('export.keepRemoteHint')}</p>
-    <p class="note">{t('export.pdfLook')}</p>
-  </section>
+    <section aria-label={t('export.options')}>
+      <h3>{t('export.options')}</h3>
+      <div class="bs-group bs-rows">
+        <ChoiceRow
+          label={t('export.look')}
+          value={exportPrefs.theme}
+          options={[
+            { value: 'current', label: t('export.themeCurrent') },
+            { value: 'clean', label: t('export.themeClean') },
+          ] satisfies Array<{ value: 'current' | 'clean'; label: string }>}
+          onchange={(theme) => (exportPrefs.theme = theme)}
+        />
+        <ToggleRow label={t('export.keepRemote')} hint={t('export.keepRemoteHint')} checked={exportPrefs.keepRemote} onchange={(on) => (exportPrefs.keepRemote = on)} />
+      </div>
+      <p class="bs-note after">{t('export.pdfLook')}</p>
+    </section>
+  </div>
+  <DocCard />
 </div>
 
 <style>
-  .page {
-    display: grid;
-    gap: var(--space-2);
-    max-inline-size: 640px;
-  }
-  .options {
-    display: grid;
-    gap: var(--space-4);
-    margin-block-start: var(--space-6);
-    padding-inline: var(--space-5);
-  }
-  fieldset {
-    display: grid;
-    gap: var(--space-3);
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-  legend {
-    margin-block-end: var(--space-3);
-    padding: 0;
-    color: var(--text-muted);
-  }
-  .check {
-    display: flex;
-    gap: var(--space-4);
-    align-items: center;
-  }
-  input {
-    margin: 0;
-    accent-color: var(--accent);
-  }
-  input:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  .note {
-    margin: 0;
-    color: var(--text-muted);
+  .after {
+    margin-block-start: var(--space-5);
     font-size: var(--text-sm);
   }
 </style>

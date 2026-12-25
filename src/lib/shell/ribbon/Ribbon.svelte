@@ -309,20 +309,20 @@
     padding-inline: var(--space-6);
     border: 0;
     border-radius: var(--radius-control);
-    background: var(--accent);
-    color: var(--text-on-accent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--text-primary);
     font: inherit;
     font-weight: 600;
     cursor: default;
   }
   .file:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--accent) 88%, var(--text-primary));
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .file:active:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 38%, transparent);
   }
   .file:disabled {
     opacity: 0.55;
-  }
-  .file:focus-visible {
-    outline-color: var(--text-primary);
   }
 
   .tabs {

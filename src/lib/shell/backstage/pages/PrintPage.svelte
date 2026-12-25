@@ -3,7 +3,8 @@
   // @page rule. print.css hides everything but the sheet when the page is printed.
   import { onDestroy, onMount } from 'svelte';
   import { t } from '../../../i18n/t';
-  import Action from '../parts/Action.svelte';
+  import Printer from '@lucide/svelte/icons/printer';
+  import ToggleRow from '../preferences/ToggleRow.svelte';
   import { buildExportBody } from '../../../export/build';
   import { exportPrefs, MARGIN_MM } from '../../../export/prefs.svelte';
   import { documents } from '../../../state/documents.svelte';
@@ -78,23 +79,29 @@
 </script>
 
 <div class="page">
-  <p class="note">{t('print.note')}</p>
-  <Action label={t('file.print')} hint={t('print.hint')} {keys} onclick={() => window.print()} />
-  <div class="options">
-    <label>{t('print.pageSize')}
-      <select bind:value={exportPrefs.pageSize}>
-        <option value="A4">{t('print.a4')}</option>
-        <option value="Letter">{t('print.letter')}</option>
-      </select>
-    </label>
-    <label>{t('print.margins')}
-      <select bind:value={exportPrefs.margins}>
-        <option value="narrow">{t('print.marginsNarrow')}</option>
-        <option value="normal">{t('print.marginsNormal')}</option>
-        <option value="wide">{t('print.marginsWide')}</option>
-      </select>
-    </label>
-    <label class="check"><input type="checkbox" bind:checked={exportPrefs.headerFooter} /> {t('print.headerFooter')}</label>
+  <div class="controls">
+    <button type="button" class="go" onclick={() => window.print()}>
+      <Printer size={18} strokeWidth={1.75} aria-hidden="true" />
+      {t('file.print')}
+    </button>
+    {#if keys}<p class="bs-note keys">{keys}</p>{/if}
+    <div class="bs-group bs-rows">
+      <label class="field"><span>{t('print.pageSize')}</span>
+        <select bind:value={exportPrefs.pageSize}>
+          <option value="A4">{t('print.a4')}</option>
+          <option value="Letter">{t('print.letter')}</option>
+        </select>
+      </label>
+      <label class="field"><span>{t('print.margins')}</span>
+        <select bind:value={exportPrefs.margins}>
+          <option value="narrow">{t('print.marginsNarrow')}</option>
+          <option value="normal">{t('print.marginsNormal')}</option>
+          <option value="wide">{t('print.marginsWide')}</option>
+        </select>
+      </label>
+      <ToggleRow label={t('print.headerFooter')} checked={exportPrefs.headerFooter} onchange={(on) => (exportPrefs.headerFooter = on)} />
+    </div>
+    <p class="bs-note small">{t('print.note')}</p>
   </div>
   <div class="preview" role="region" aria-label={t('print.preview')}>
     <div class="mf-print-sheet" style:--sheet-width="{sheetWidth}mm" style:--sheet-margin="{margin}mm">
@@ -109,59 +116,84 @@
 <style>
   .page {
     display: grid;
-    gap: var(--space-4);
-    max-inline-size: 640px;
+    grid-template-columns: 248px minmax(0, 1fr);
+    gap: var(--space-9);
+    align-items: start;
   }
-  .note {
-    margin: 0;
-    padding-inline: var(--space-5);
-    color: var(--text-muted);
-  }
-  .options {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-6);
-    align-items: end;
-    padding-inline: var(--space-5);
-  }
-  label {
+  .controls {
     display: grid;
-    gap: var(--space-2);
-    justify-items: start;
+    gap: var(--space-6);
   }
-  .check {
+  .go {
     display: flex;
-    gap: var(--space-4);
     align-items: center;
+    justify-content: center;
+    gap: var(--space-4);
+    block-size: 36px;
+    padding: 0 var(--space-7);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-control);
+    background: var(--accent);
+    color: var(--text-on-accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: default;
+  }
+  .go:hover {
+    background: color-mix(in srgb, var(--accent) 88%, var(--text-primary));
+  }
+  .go:active {
+    opacity: 0.85;
+  }
+  .keys {
+    margin-block-start: calc(-1 * var(--space-4));
+    text-align: center;
+  }
+  .keys,
+  .small {
+    font-size: var(--text-sm);
+  }
+  .field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-5);
+    min-block-size: 48px;
   }
   select {
-    min-inline-size: 140px;
-    padding: var(--space-2) var(--space-3);
+    inline-size: 112px;
+    min-inline-size: 0;
+    block-size: 32px;
+    padding: 0 var(--space-4);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
-    background: var(--bg-elevated);
+    background: var(--bg-editor);
     color: var(--text-primary);
     font: inherit;
   }
   select:focus-visible,
-  input:focus-visible {
+  .go:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
-  input {
-    margin: 0;
-    accent-color: var(--accent);
-  }
+  /* The desk the paper lies on; it takes the height the window has. */
   .preview {
-    max-block-size: 60vh;
+    block-size: calc(100vh - 200px);
+    min-block-size: 320px;
     overflow: auto;
-    padding: var(--space-6);
-    border-radius: var(--radius-menu);
+    padding: var(--space-8);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-dialog);
     background: var(--bg-panel);
   }
   .preview:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
+  }
+  @container (max-width: 639.98px) {
+    .page {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   .mf-print-sheet {
     --preview-font: var(--font-preview-sans);

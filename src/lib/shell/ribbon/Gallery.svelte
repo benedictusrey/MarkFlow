@@ -55,25 +55,32 @@
     display: flex;
     gap: var(--space-2);
     grid-row: 1 / span 3;
+    align-self: center;
     align-items: center;
+    padding: var(--space-1);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-menu);
+    background: var(--bg-editor);
   }
   .entry {
     display: grid;
     place-items: center;
-    block-size: 44px;
+    block-size: 40px;
     min-inline-size: 64px;
     padding: 0 var(--space-4);
-    border: 1px solid var(--border-control);
+    border: 0;
     border-radius: var(--radius-control);
-    background: var(--bg-editor);
+    background: transparent;
     color: var(--text-primary);
     font: inherit;
     cursor: default;
   }
   .entry:hover,
   .entry:focus-visible {
-    background: var(--bg-panel);
-    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  .entry:active {
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
   }
   .entry:focus-visible {
     outline-offset: -2px;

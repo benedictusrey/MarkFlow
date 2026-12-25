@@ -33,13 +33,16 @@
 <style>
   .prefs {
     display: grid;
-    grid-template-columns: 180px minmax(0, 1fr);
-    gap: var(--space-8);
-    max-inline-size: 900px;
+    grid-template-columns: 176px minmax(0, 1fr);
+    gap: var(--space-9);
+    max-inline-size: 920px;
   }
   .sections {
+    position: sticky;
+    inset-block-start: 0;
     display: grid;
     align-content: start;
+    align-self: start;
     gap: var(--space-1);
     margin: 0;
     padding: 0;
@@ -47,22 +50,27 @@
   }
   .sections button {
     inline-size: 100%;
-    padding: var(--space-3) var(--space-5);
+    block-size: 32px;
+    padding: 0 var(--space-5);
     border: 0;
-    border-inline-start: 2px solid transparent;
     border-radius: var(--radius-control);
     background: transparent;
-    color: var(--text-primary);
+    color: var(--text-muted);
     font: inherit;
     text-align: start;
     cursor: default;
   }
   .sections button:hover {
-    background: var(--bg-panel);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+  }
+  .sections button:active {
+    background: var(--bg-editor);
   }
   .sections button[aria-current='true'] {
-    border-inline-start-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--text-primary);
+    font-weight: 600;
   }
   .sections button:focus-visible {
     outline: 2px solid var(--accent);
@@ -71,8 +79,8 @@
   .body {
     min-inline-size: 0;
   }
-  h3 {
-    margin: 0 0 var(--space-5);
-    font-size: var(--text-md);
+  .body > h3 {
+    margin: var(--space-3) 0 var(--space-5);
+    font-size: var(--text-lg);
   }
 </style>

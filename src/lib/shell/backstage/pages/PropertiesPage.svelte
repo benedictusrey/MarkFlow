@@ -5,6 +5,8 @@
   import { documents } from '../../../state/documents.svelte';
   import { encodingLabel } from '../../encodings';
   import { docStats, readingTime } from '../../stats';
+  import X from '@lucide/svelte/icons/x';
+  import DocCard from '../parts/DocCard.svelte';
   import { formatSize, formatTime } from '../format';
   import { KEY_NAME, parseFrontMatter, writeFrontMatter, type FmRow } from '../frontMatter';
 
@@ -90,26 +92,27 @@
   }
 </script>
 
-<div class="page">
-  <dl class="facts">
-    <dt>{t('props.name')}</dt><dd>{doc.name}</dd>
-    <dt>{t('props.location')}</dt><dd>{doc.path ?? t('props.notSaved')}</dd>
-    <dt>{t('props.size')}</dt><dd>{formatSize(size)}</dd>
-    <dt>{t('props.created')}</dt><dd>{info?.created ? formatTime(info.created) : dash}</dd>
-    <dt>{t('props.modified')}</dt><dd>{info?.modified ? formatTime(info.modified) : dash}</dd>
-    <dt>{t('props.encoding')}</dt><dd>{encodingLabel(doc.encoding, doc.bom)}</dd>
-    <dt>{t('props.lineEndings')}</dt><dd>{t(`eol.${doc.eol}`)}</dd>
-    <dt>{t('stats.words')}</dt><dd>{stats.words}</dd>
-    <dt>{t('stats.characters')}</dt><dd>{stats.characters}</dd>
-    <dt>{t('stats.reading')}</dt><dd>{reading}</dd>
+<div class="bs-two">
+  <div>
+  <dl class="bs-group facts">
+    <div><dt>{t('props.name')}</dt><dd>{doc.name}</dd></div>
+    <div><dt>{t('props.location')}</dt><dd>{doc.path ?? t('props.notSaved')}</dd></div>
+    <div><dt>{t('props.size')}</dt><dd>{formatSize(size)}</dd></div>
+    <div><dt>{t('props.created')}</dt><dd>{info?.created ? formatTime(info.created) : dash}</dd></div>
+    <div><dt>{t('props.modified')}</dt><dd>{info?.modified ? formatTime(info.modified) : dash}</dd></div>
+    <div><dt>{t('props.encoding')}</dt><dd>{encodingLabel(doc.encoding, doc.bom)}</dd></div>
+    <div><dt>{t('props.lineEndings')}</dt><dd>{t(`eol.${doc.eol}`)}</dd></div>
+    <div><dt>{t('stats.words')}</dt><dd>{stats.words}</dd></div>
+    <div><dt>{t('stats.characters')}</dt><dd>{stats.characters}</dd></div>
+    <div><dt>{t('stats.reading')}</dt><dd>{reading}</dd></div>
   </dl>
 
   <h3>{t('props.frontMatter')}</h3>
   {#if model.kind === 'raw'}
-    <p class="note">{model.why === 'toml' ? t('props.rawToml') : t('props.rawNested')}</p>
+    <p class="bs-note gap">{model.why === 'toml' ? t('props.rawToml') : t('props.rawNested')}</p>
     <pre class="raw" aria-label={t('props.frontMatter')}>{model.raw}</pre>
   {:else}
-    {#if model.kind === 'none'}<p class="note">{t('props.noFrontMatter')}</p>{/if}
+    {#if model.kind === 'none'}<p class="bs-note gap">{t('props.noFrontMatter')}</p>{/if}
     {#if model.kind === 'rows' && model.rows.some((r) => !r.fixed)}
       <ul class="rows" aria-label={t('props.frontMatter')}>
         {#each model.rows as row, i (i)}
@@ -117,7 +120,7 @@
           <li>
             <span class="key">{row.key}</span>
             <input type="text" aria-label={t('props.valueOf', { key: row.key })} value={row.value} oninput={(e) => typing(row.key, e.currentTarget.value)} onchange={flush} onkeydown={(e) => e.key === 'Escape' && flush()} />
-            <button type="button" aria-label={t('props.remove', { key: row.key })} onclick={() => remove(i)}>{t('props.removeShort')}</button>
+            <button type="button" class="tool" aria-label={t('props.remove', { key: row.key })} title={t('props.removeShort')} onclick={() => remove(i)}><X size={16} strokeWidth={1.75} aria-hidden="true" /></button>
           </li>
           {/if}
         {/each}
@@ -130,19 +133,16 @@
     </form>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   {/if}
+  </div>
+  <DocCard />
 </div>
 
 <style>
-  .page {
+  .facts > div {
     display: grid;
-    gap: var(--space-4);
-    max-inline-size: 720px;
-  }
-  .facts {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: var(--space-2) var(--space-8);
-    margin: 0;
+    grid-template-columns: 140px minmax(0, 1fr);
+    gap: var(--space-6);
+    padding: var(--space-4) var(--space-6);
   }
   dt {
     color: var(--text-muted);
@@ -150,69 +150,62 @@
   dd {
     margin: 0;
     overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
   }
-  h3 {
-    margin: var(--space-6) 0 0;
-    font-size: var(--text-md);
-  }
-  .note,
-  .problem {
-    margin: 0;
-    color: var(--text-muted);
+  .gap {
+    margin-block-end: var(--space-5);
   }
   .problem {
+    margin: var(--space-4) 0 0;
     color: var(--signal-coral-ink);
   }
   .raw {
     margin: 0;
-    padding: var(--space-4) var(--space-5);
+    padding: var(--space-5) var(--space-6);
     overflow: auto;
-    border: 1px solid var(--border-control);
-    border-radius: var(--radius-control);
-    background: var(--bg-editor);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-dialog);
+    background: var(--bg-panel);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
   }
   .rows {
     display: grid;
-    gap: var(--space-3);
-    margin: 0;
+    gap: var(--space-4);
+    margin: 0 0 var(--space-4);
     padding: 0;
     list-style: none;
   }
-  .rows li {
+  .rows li,
+  .add {
     display: grid;
-    grid-template-columns: 140px 1fr auto;
+    grid-template-columns: 140px minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-4);
   }
   .key {
+    padding-inline-start: var(--space-6);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--text-muted);
   }
-  .add {
-    display: grid;
-    grid-template-columns: 140px 1fr auto;
-    gap: var(--space-4);
-  }
   input {
     min-inline-size: 0;
-    padding: var(--space-3) var(--space-4);
+    block-size: 32px;
+    padding: 0 var(--space-4);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-editor);
     color: var(--text-primary);
     font: inherit;
   }
-  input:focus-visible,
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: -1px;
+  input::placeholder {
+    color: var(--text-muted);
   }
   button {
-    padding: var(--space-3) var(--space-5);
+    block-size: 32px;
+    padding: 0 var(--space-6);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-control);
     background: var(--bg-elevated);
@@ -220,8 +213,26 @@
     font: inherit;
     cursor: default;
   }
+  .tool {
+    display: grid;
+    place-items: center;
+    inline-size: 32px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-muted);
+  }
+  input:focus-visible,
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+  }
   button:hover:not(:disabled) {
     border-color: var(--accent);
+    color: var(--text-primary);
+  }
+  button:active:not(:disabled) {
+    background: var(--bg-panel);
   }
   button:disabled {
     opacity: 0.5;
