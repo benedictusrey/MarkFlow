@@ -52,7 +52,7 @@ pub fn sweep_stale(cache: &Path, pid: u32) -> usize {
 
 /// Closes the window and deletes the temporary files when the job ends, however it ends.
 struct Cleanup {
-    app: tauri::AppHandle,
+    app: crate::host::AppHandle,
     files: Vec<PathBuf>,
 }
 
@@ -70,7 +70,7 @@ impl Drop for Cleanup {
 }
 
 /// Print `html` to PDF bytes in a hidden webview.
-pub async fn print_to_pdf(app: &tauri::AppHandle, html: &str, title: &str, opts: &ExportOpts) -> Result<Vec<u8>, String> {
+pub async fn print_to_pdf(app: &crate::host::AppHandle, html: &str, title: &str, opts: &ExportOpts) -> Result<Vec<u8>, String> {
     let _one = PDF_LOCK.lock().await;
     let cache = crate::cache_dir(app).map_err(|_| "io".to_string())?;
     std::fs::create_dir_all(&cache).map_err(|_| "io".to_string())?;
@@ -79,8 +79,13 @@ pub async fn print_to_pdf(app: &tauri::AppHandle, html: &str, title: &str, opts:
     let cleanup = Cleanup { app: app.clone(), files: vec![page.clone(), pdf.clone()] };
     std::fs::write(&page, html).map_err(|_| "io".to_string())?;
     let job = async {
-        let window = open_hidden(app, &page).await?;
-        print(&window, &pdf, title, opts).await?;
+        #[cfg(not(feature = "headless"))]
+        {
+            let window = open_hidden(app, &page).await?;
+            print(&window, &pdf, title, opts).await?;
+        }
+        #[cfg(feature = "headless")]
+        print_in_shell(&page, &pdf, title, opts).await?;
         std::fs::read(&pdf).map_err(|_| "pdf-failed".to_string())
     };
     let out = tokio::time::timeout(TIMEOUT, job).await.map_err(|_| "pdf-timeout".to_string())?;
@@ -88,8 +93,18 @@ pub async fn print_to_pdf(app: &tauri::AppHandle, html: &str, title: &str, opts:
     out
 }
 
+/// Electron loads `page` in a hidden window of its own and writes `pdf`.
+#[cfg(feature = "headless")]
+async fn print_in_shell(page: &Path, pdf: &Path, title: &str, opts: &ExportOpts) -> Result<(), String> {
+    let (width, height, margin) = print_inches(opts);
+    let args = serde_json::json!({ "page": page, "pdf": pdf, "title": title, "width": width, "height": height, "margin": margin, "headerFooter": opts.header_footer });
+    let done = tauri::async_runtime::spawn_blocking(move || crate::headless::ask("pdf", args)).await;
+    matches!(done, Ok(Some(serde_json::Value::Bool(true)))).then_some(()).ok_or_else(|| "pdf-failed".into())
+}
+
 /// The hidden window with `page` loaded in it.
-async fn open_hidden(app: &tauri::AppHandle, page: &Path) -> Result<tauri::WebviewWindow, String> {
+#[cfg(not(feature = "headless"))]
+async fn open_hidden(app: &crate::host::AppHandle, page: &Path) -> Result<crate::host::WebviewWindow, String> {
     use tauri::{webview::PageLoadEvent, Manager, WebviewUrl, WebviewWindowBuilder};
     // A window left over from a job that timed out is closed first.
     if let Some(old) = app.get_webview_window(PDF_WINDOW) {
@@ -125,7 +140,7 @@ async fn open_hidden(app: &tauri::AppHandle, page: &Path) -> Result<tauri::Webvi
 }
 
 #[cfg(windows)]
-async fn print(window: &tauri::WebviewWindow, pdf: &Path, title: &str, opts: &ExportOpts) -> Result<(), String> {
+async fn print(window: &crate::host::WebviewWindow, pdf: &Path, title: &str, opts: &ExportOpts) -> Result<(), String> {
     use std::sync::{Arc, Mutex};
     use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Environment6, ICoreWebView2_7, COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT};
     use webview2_com::PrintToPdfCompletedHandler;
@@ -181,13 +196,13 @@ async fn print(window: &tauri::WebviewWindow, pdf: &Path, title: &str, opts: &Ex
     rx.await.map_err(|_| "pdf-failed".to_string())?
 }
 
-#[cfg(not(windows))]
-async fn print(_window: &tauri::WebviewWindow, _pdf: &Path, _title: &str, _opts: &ExportOpts) -> Result<(), String> {
+#[cfg(all(not(windows), not(feature = "headless")))]
+async fn print(_window: &crate::host::WebviewWindow, _pdf: &Path, _title: &str, _opts: &ExportOpts) -> Result<(), String> {
     Err("pdf-unsupported".into())
 }
 
 #[tauri::command]
-pub async fn export_pdf(app: tauri::AppHandle, input: ExportInput, opts: Option<ExportOpts>) -> Result<ExportResult, String> {
+pub async fn export_pdf(app: crate::host::AppHandle, input: ExportInput, opts: Option<ExportOpts>) -> Result<ExportResult, String> {
     super::export_html::check_doc_path(&app, input.doc_path.as_deref())?;
     let opts = opts.unwrap_or_default();
     let html = build_document(&input, &opts, true)?;

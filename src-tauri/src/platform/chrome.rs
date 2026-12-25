@@ -68,7 +68,7 @@ pub fn snap_flyout_enabled() -> bool {
 /// Turn the Mica backdrop on or off. Returns whether it is showing: false when asked to turn it off,
 /// when the system is not Windows 11, or when the effect could not be applied (the page then stays solid).
 #[tauri::command]
-pub fn window_mica(window: tauri::WebviewWindow, enabled: bool) -> bool {
+pub fn window_mica(window: crate::host::WebviewWindow, enabled: bool) -> bool {
     use tauri::utils::config::WindowEffectsConfig;
     use tauri::window::{Effect, EffectsBuilder};
     if !enabled || !supports_mica() {
@@ -135,7 +135,7 @@ pub fn show_cloaked(config: &mut tauri::Config) {
 /// The window stays out of sight (hidden in tauri.conf.json; cloaked on Windows) until the page holds what the user
 /// asked for: shown earlier it is a white, then a see-through, then a grey rectangle while the webview starts. A page
 /// that never reports in (a broken webview) does not keep the window away: it is shown after `REVEAL_AT_LATEST`.
-pub fn prepare_reveal(window: &tauri::WebviewWindow) {
+pub fn prepare_reveal(window: &crate::host::WebviewWindow) {
     let window = window.clone();
     std::thread::spawn(move || {
         std::thread::sleep(REVEAL_AT_LATEST);
@@ -143,7 +143,7 @@ pub fn prepare_reveal(window: &tauri::WebviewWindow) {
     });
 }
 
-fn reveal(window: &tauri::WebviewWindow) {
+fn reveal(window: &crate::host::WebviewWindow) {
     if !first_reveal(&REVEALED) {
         return;
     }
@@ -158,7 +158,7 @@ fn reveal(window: &tauri::WebviewWindow) {
 
 /// The page is painted and holds the document: show the window. Later calls (a reloaded page) do nothing.
 #[tauri::command]
-pub fn window_ready(window: tauri::WebviewWindow) {
+pub fn window_ready(window: crate::host::WebviewWindow) {
     if window.label() == "main" {
         reveal(&window);
     }
@@ -203,7 +203,7 @@ pub fn reapply_backdrop(hwnd: *mut std::ffi::c_void) {
 
 /// The app theme is dark (true) or light: the window backdrop follows it. Returns whether it was applied.
 #[tauri::command]
-pub fn window_backdrop_dark(window: tauri::WebviewWindow, dark: bool) -> bool {
+pub fn window_backdrop_dark(window: crate::host::WebviewWindow, dark: bool) -> bool {
     remember_backdrop(dark);
     #[cfg(windows)]
     {

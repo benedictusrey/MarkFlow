@@ -409,7 +409,7 @@ pub fn checked_target(path: &Path, ext: &str, doc_path: Option<&Path>) -> Result
 }
 
 /// Ask where to save (`<stem>.<ext>` in the document's folder) and check the answer. `None` when cancelled.
-pub async fn pick_target(app: &tauri::AppHandle, doc_path: Option<&Path>, title: &str, ext: &'static str) -> Result<Option<PathBuf>, String> {
+pub async fn pick_target(app: &crate::host::AppHandle, doc_path: Option<&Path>, title: &str, ext: &'static str) -> Result<Option<PathBuf>, String> {
     let name = format!("{}.{ext}", default_stem(doc_path, title));
     let dir = doc_path.and_then(Path::parent).map(Path::to_path_buf);
     let Some(path) = crate::commands::save_export_file(app, name, ext, dir).await else { return Ok(None) };
@@ -418,7 +418,7 @@ pub async fn pick_target(app: &tauri::AppHandle, doc_path: Option<&Path>, title:
 }
 
 /// Write an export atomically and remember it for Show in folder.
-pub async fn write_target(app: &tauri::AppHandle, path: PathBuf, data: Vec<u8>) -> Result<ExportResult, String> {
+pub async fn write_target(app: &crate::host::AppHandle, path: PathBuf, data: Vec<u8>) -> Result<ExportResult, String> {
     use tauri::Manager;
     let target = path.clone();
     tauri::async_runtime::spawn_blocking(move || crate::doc::io::atomic_write(&target, &data).map_err(|_| "io".to_string()))
@@ -431,7 +431,7 @@ pub async fn write_target(app: &tauri::AppHandle, path: PathBuf, data: Vec<u8>) 
 }
 
 /// Ask where to save, make the file's bytes off the main thread with `bytes`, write them there.
-pub async fn save_export<F>(app: &tauri::AppHandle, doc_path: Option<PathBuf>, title: &str, ext: &'static str, bytes: F) -> Result<ExportResult, String>
+pub async fn save_export<F>(app: &crate::host::AppHandle, doc_path: Option<PathBuf>, title: &str, ext: &'static str, bytes: F) -> Result<ExportResult, String>
 where
     F: FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
 {
@@ -442,7 +442,7 @@ where
 
 /// The document's path names the folder its local images are read from and where the dialog starts: only a granted
 /// path may (R131). Refused with the short code `not-granted`; an untitled document has none.
-pub fn check_doc_path(app: &tauri::AppHandle, doc_path: Option<&Path>) -> Result<(), String> {
+pub fn check_doc_path(app: &crate::host::AppHandle, doc_path: Option<&Path>) -> Result<(), String> {
     use tauri::Manager;
     let Some(p) = doc_path else { return Ok(()) };
     let grants = app.try_state::<crate::grants::Grants>().ok_or_else(|| "not-granted".to_string())?;
@@ -450,7 +450,7 @@ pub fn check_doc_path(app: &tauri::AppHandle, doc_path: Option<&Path>) -> Result
 }
 
 #[tauri::command]
-pub async fn export_html(app: tauri::AppHandle, input: ExportInput, opts: Option<ExportOpts>) -> Result<ExportResult, String> {
+pub async fn export_html(app: crate::host::AppHandle, input: ExportInput, opts: Option<ExportOpts>) -> Result<ExportResult, String> {
     check_doc_path(&app, input.doc_path.as_deref())?;
     let opts = opts.unwrap_or_default();
     let doc_path = input.doc_path.clone();
@@ -460,7 +460,7 @@ pub async fn export_html(app: tauri::AppHandle, input: ExportInput, opts: Option
 
 /// Show the last exported file in Explorer.
 #[tauri::command]
-pub fn export_reveal(app: tauri::AppHandle, last: tauri::State<'_, LastExport>) -> Result<(), String> {
+pub fn export_reveal(app: crate::host::AppHandle, last: tauri::State<'_, LastExport>) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let path = last.0.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| "nothing".to_string())?;
     app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())

@@ -15,7 +15,6 @@
     "core:window:allow-is-fullscreen",
     "clipboard-manager:allow-read-text",
     "clipboard-manager:allow-write-text",
-    "clipboard-manager:allow-write-html",
-    "decorum:allow-show-snap-overlay"
+    "clipboard-manager:allow-write-html"
   ]
 }

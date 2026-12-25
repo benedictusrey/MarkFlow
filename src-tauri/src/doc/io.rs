@@ -253,7 +253,7 @@ pub fn save_granted(grants: &Grants, path: &Path, text: &str, encoding: &Enc, bo
 }
 
 #[tauri::command]
-pub async fn doc_open(app: tauri::AppHandle, path: PathBuf, watch: tauri::State<'_, Watcher>, grants: tauri::State<'_, Grants>) -> Result<LoadedDoc, DocError> {
+pub async fn doc_open(app: crate::host::AppHandle, path: PathBuf, watch: tauri::State<'_, Watcher>, grants: tauri::State<'_, Grants>) -> Result<LoadedDoc, DocError> {
     let doc = open_granted(&grants, &path)?;
     watch.record(&path);
     // A link-only document may not have images saved beside it, and its folder is already inside the asset scope
@@ -278,7 +278,7 @@ pub async fn doc_reopen(path: PathBuf, encoding: Enc, watch: tauri::State<'_, Wa
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn doc_save(
-    app: tauri::AppHandle,
+    app: crate::host::AppHandle,
     path: PathBuf,
     text: String,
     encoding: Enc,

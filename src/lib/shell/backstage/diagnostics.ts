@@ -11,13 +11,19 @@ export interface DiagnosticsInput {
   settings: Settings;
 }
 
+/** What draws the page: WebView2 on Windows, WebKit on macOS, Electron's Chromium on Linux. */
+export function engineName(userAgent: string = navigator.userAgent): string {
+  if (/Electron\//.test(userAgent)) return 'Chromium';
+  return /Edg\//.test(userAgent) ? 'WebView2' : 'WebKit';
+}
+
 const on = (v: boolean): string => (v ? 'on' : 'off');
 
 export function diagnosticsText(i: DiagnosticsInput): string {
   const s = i.settings;
   return [
     `MarkFlow ${i.version} (${i.channel}, build ${i.build})`,
-    `WebView2 ${i.webview}`,
+    `${engineName()} ${i.webview}`,
     i.os,
     '',
     'Settings',

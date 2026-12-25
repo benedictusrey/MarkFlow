@@ -51,6 +51,13 @@ impl OsKeyStore {
     }
 }
 
+/// A Linux system with no keyring at all holds no keys: a local provider, which needs none, must still work there.
+/// Saving a key says what is wrong instead.
+fn no_keyring(e: &keyring::Error) -> bool {
+    let text = e.to_string();
+    cfg!(target_os = "linux") && (text.contains("org.freedesktop.secrets was not provided") || text.contains("Unable to autolaunch a dbus-daemon"))
+}
+
 impl KeyStore for OsKeyStore {
     fn set(&self, key_ref: &str, secret: &str) -> Result<(), AiError> {
         Self::entry(key_ref)?.set_password(secret).map_err(keychain)
@@ -59,12 +66,14 @@ impl KeyStore for OsKeyStore {
         match Self::entry(key_ref)?.get_password() {
             Ok(p) => Ok(Some(Secret::new(p))),
             Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) if no_keyring(&e) => Ok(None),
             Err(e) => Err(keychain(e)),
         }
     }
     fn delete(&self, key_ref: &str) -> Result<(), AiError> {
         match Self::entry(key_ref)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) if no_keyring(&e) => Ok(()),
             Err(e) => Err(keychain(e)),
         }
     }

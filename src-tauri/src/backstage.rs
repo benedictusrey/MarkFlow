@@ -70,7 +70,7 @@ pub fn templates_list(state: tauri::State<'_, TemplatesState>, grants: tauri::St
 /// Open the templates folder (made first if it is missing) in Explorer. This is the only folder the front end can
 /// open this way.
 #[tauri::command]
-pub fn templates_open_folder(app: tauri::AppHandle, state: tauri::State<'_, TemplatesState>) -> Result<(), String> {
+pub fn templates_open_folder(app: crate::host::AppHandle, state: tauri::State<'_, TemplatesState>) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     std::fs::create_dir_all(&state.dir).map_err(|e| e.to_string())?;
     app.opener().open_path(state.dir.to_string_lossy().into_owned(), None::<&str>).map_err(|e| e.to_string())
@@ -136,7 +136,14 @@ pub fn describe_os(family: &str, version: Option<&str>, build: u32, revision: Op
 
 #[tauri::command]
 pub fn about_info() -> AboutInfo {
-    AboutInfo { webview: tauri::webview_version().unwrap_or_else(|_| "unknown".into()), os: os_version() }
+    AboutInfo { webview: webview_version().unwrap_or_else(|| "unknown".into()), os: os_version() }
+}
+
+fn webview_version() -> Option<String> {
+    #[cfg(feature = "headless")]
+    return std::env::var("MARKFLOW_CHROMIUM").ok(); // Set by the Electron shell.
+    #[cfg(not(feature = "headless"))]
+    tauri::webview_version().ok()
 }
 
 #[cfg(test)]

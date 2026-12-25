@@ -4,6 +4,9 @@ pub mod commands;
 pub mod doc;
 pub mod error;
 pub mod grants;
+#[cfg(feature = "headless")]
+pub mod headless;
+pub mod host;
 pub mod i18n;
 pub mod platform;
 pub mod render;
@@ -13,26 +16,62 @@ pub mod themes;
 pub mod update;
 pub mod workspace;
 
+/// Files a second launch asks the running app to open.
+pub const OPEN_PATHS_EVENT: &str = "app://open-paths";
+
+/// A second launch hands its arguments (after the program name) to the running app.
+pub(crate) fn second_launch(app: &host::AppHandle, args: Vec<String>, cwd: &std::path::Path) {
+    use tauri::{Emitter, Manager};
+    let paths = commands::paths_from_args(args.iter().cloned(), Some(cwd));
+    // A second launch is a Rust-side origin: what it names is granted before the page hears of it (R131).
+    grants::grant_paths(app, &paths);
+    // A Jump List task (New document, Open…) started a second launch.
+    if let Some(task) = platform::jumplist::task_from_args(args) {
+        let _ = app.emit(platform::jumplist::TASK_EVENT, task);
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    let _ = app.emit(OPEN_PATHS_EVENT, paths);
+}
+
+/// The files the user drops are the only ones `image_import` will copy, and they (a dropped folder with everything
+/// below it) are granted before the page is told about the drop (R131).
+pub(crate) fn note_dropped(app: &host::AppHandle, paths: &[std::path::PathBuf]) {
+    use tauri::Manager;
+    if let Some(k) = app.try_state::<doc::image::KnownPaths>() {
+        k.note_drop(paths);
+    }
+    grants::grant_paths(app, paths);
+}
+
+/// A page that is loading or reloading has lost its channels: nothing may keep running for it. F1: whatever made it
+/// load again, the set the old page pushed last reaches the disk now, before the new page lists what to recover (and
+/// pushes a set of its own).
+pub(crate) fn page_is_loading(app: &host::AppHandle) {
+    use tauri::Manager;
+    if let Some(a) = app.try_state::<ai::commands::AiState>() {
+        a.cancel_all();
+    }
+    flush_recovery(app);
+}
+
+pub(crate) fn flush_recovery(app: &host::AppHandle) {
+    use tauri::Manager;
+    if let Some(r) = app.try_state::<doc::recovery::Recovery>() {
+        r.flush();
+    }
+}
+
+#[cfg(feature = "window")]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     platform::claim_app_user_model_id();
     let builder = tauri::Builder::default()
         // Registered first: a second launch hands its file arguments to the running window and exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-            use tauri::{Emitter, Manager};
-            let argv_copy = argv.clone();
-            let paths = commands::paths_from_args(argv.into_iter().skip(1), Some(std::path::Path::new(&cwd)));
-            // A second launch is a Rust-side origin: what it names is granted before the page hears of it (R131).
-            grants::grant_paths(app, &paths);
-            // A Jump List task (New document, Open…) started a second launch.
-            if let Some(task) = platform::jumplist::task_from_args(argv_tasks(&argv_copy)) {
-                let _ = app.emit(platform::jumplist::TASK_EVENT, task);
-            }
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
-            let _ = app.emit("app://open-paths", paths);
+            second_launch(app, argv_tasks(&argv), std::path::Path::new(&cwd));
         }));
     // Remembers the window's size and place in the real config folder. Debug and test runs that isolate their data
     // skip it; the RAM measurement build keeps it, in its own data folder, so it measures the shipped start-up.
@@ -57,39 +96,7 @@ pub fn run() {
         .plugin(tauri_plugin_decorum::init())
         .setup(move |app| {
             use tauri::Manager;
-            use tauri::Emitter;
-            app.manage(update::UpdateState::new(updates));
-            let dir = config_dir(app.handle())?;
-            app.manage(doc::recent::RecentState { dir: dir.clone(), lock: std::sync::Mutex::new(()) });
-            app.manage(platform::webview_mem::MemState::default());
-            platform::jumplist::refresh(dir.clone());
-            app.manage(doc::image::KnownPaths::default());
-            app.manage(grants::Grants::default());
-            app.manage(workspace::Workspace::default());
-            app.manage(ai::commands::AiState::new(std::sync::Arc::new(ai::keystore::OsKeyStore)));
-            app.manage(render::export_html::LastExport::default());
-            app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()), generation: Default::default() });
-
-            // A PDF export cut short by a crash leaves its page (the document's text) in the cache: remove it.
-            if let Ok(cache) = cache_dir(app.handle()) {
-                render::export_pdf::sweep_stale(&cache, std::process::id());
-            }
-            let data = data_dir(app.handle())?;
-            app.manage(backstage::TemplatesState { dir: data.join("templates") });
-            app.manage(themes::ThemesState { dir: data.join("themes"), lock: std::sync::Mutex::new(()) });
-            let handle = app.handle().clone();
-            app.manage(doc::watch::Watcher::new(
-                std::time::Duration::from_millis(200),
-                std::sync::Arc::new(move |change| {
-                    let _ = handle.emit(doc::watch::CHANGED_EVENT, change);
-                }),
-            ));
-            app.manage(doc::history::History::new(data.join("history")));
-            app.manage(suggest::ignores::IgnoreStore::new(suggest::ignores::folder_in(&data)));
-            app.manage(suggest::Checker::new(suggest::spell::SpellService::new(suggest::spell::platform_backend(), Some(data.join("spelling").join("dictionary.txt")))));
-            let recovery = doc::recovery::Recovery::new(data.join("recovery"), doc::recovery::IDLE_WRITE);
-            app.manage(recovery.clone());
-            flush_recovery_on_panic(recovery.clone());
+            let recovery = manage_state(app, updates)?;
             if let Some(w) = app.get_webview_window("main") {
                 platform::chrome::prepare_reveal(&w);
             }
@@ -104,18 +111,10 @@ pub fn run() {
             Ok(())
         })
         .on_page_load(|webview, payload| {
-            // A page that is loading or reloading has lost its channels: nothing may keep running for it. Only the
-            // app's own window counts (the hidden PDF export window loads pages too).
+            // Only the app's own window counts (the hidden PDF export window loads pages too).
             if webview.label() == "main" && matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 use tauri::Manager;
-                if let Some(a) = webview.app_handle().try_state::<ai::commands::AiState>() {
-                    a.cancel_all();
-                }
-                // F1: whatever made the page load again, the set the old page pushed last reaches the disk now,
-                // before the new page lists what to recover (and pushes a set of its own).
-                if let Some(r) = webview.app_handle().try_state::<doc::recovery::Recovery>() {
-                    r.flush();
-                }
+                page_is_loading(webview.app_handle());
             }
         })
         .on_window_event(|window, event| {
@@ -126,114 +125,150 @@ pub fn run() {
                     a.cancel_all();
                 }
             }
-            // The files the user drops are the only ones `image_import` will copy, and they (a dropped folder with
-            // everything below it) are granted before the page is told about the drop (R131).
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 use tauri::Manager;
-                if let Some(k) = window.app_handle().try_state::<doc::image::KnownPaths>() {
-                    k.note_drop(paths);
-                }
-                grants::grant_paths(window.app_handle(), paths);
+                note_dropped(window.app_handle(), paths);
             }
         })
-        .invoke_handler(tauri::generate_handler![
-            settings::settings_get,
-            settings::settings_set,
-            settings::settings_path,
-            settings::settings_issues,
-            ai::commands::ai_presets,
-            ai::commands::ai_profiles_list,
-            ai::commands::ai_profile_save,
-            ai::commands::ai_profile_delete,
-            ai::commands::ai_key_clear,
-            ai::commands::ai_test,
-            ai::commands::ai_models,
-            ai::commands::ai_run,
-            ai::commands::ai_cancel,
-            suggest::ignores::suggest_ignores_get,
-            suggest::ignores::suggest_ignores_set,
-            suggest::suggest_check,
-            suggest::suggest_spell_languages,
-            suggest::suggest_spell_add,
-            suggest::suggest_cache_stats,
-            backstage::doc_info,
-            backstage::templates_list,
-            backstage::templates_open_folder,
-            backstage::about_info,
-            update::update_status,
-            update::update_check,
-            update::update_install,
-            themes::themes_list,
-            themes::themes_save,
-            themes::themes_delete,
-            themes::themes_import_pick,
-            themes::themes_export,
-            doc::io::doc_open,
-            doc::io::doc_reopen,
-            doc::io::doc_save,
-            doc::recent::recent_list,
-            doc::recent::recent_add,
-            doc::recent::recent_pin,
-            doc::recent::recent_remove,
-            commands::dialog_open,
-            commands::dialog_save,
-            commands::startup_paths,
-            platform::jumplist::startup_task,
-            doc::watch::watch_set,
-            workspace::index::workspace_open,
-            workspace::index::workspace_close,
-            workspace::index::workspace_list,
-            workspace::index::workspace_index,
-            workspace::index::workspace_headings,
-            workspace::complete::complete_paths,
-            workspace::complete::complete_front_matter_keys,
-            workspace::search::workspace_search,
-            workspace::ops::workspace_create,
-            workspace::ops::workspace_rename,
-            workspace::ops::workspace_delete,
-            workspace::ops::workspace_move,
-            workspace::ops::workspace_duplicate,
-            doc::session::session_get,
-            doc::session::session_set,
-            doc::recovery::recovery_push,
-            doc::recovery::recovery_flush,
-            doc::recovery::recovery_list,
-            doc::recovery::recovery_clear,
-            doc::history::history_list,
-            doc::history::history_read,
-            doc::history::diff_lines,
-            doc::image::image_save,
-            doc::image::image_import,
-            doc::image::clipboard_image_save,
-            doc::image::local_exists,
-            doc::image::local_open,
-            render::html_to_md::html_to_markdown,
-            render::markdown::render_markdown,
-            render::export_html::export_html,
-            render::export_html::export_reveal,
-            render::export_pdf::export_pdf,
-            render::export_docx::export_docx,
-            render::import_docx::docx_open,
-            commands::open_external,
-            commands::path_reveal,
-            platform::session::session_ending,
-            platform::chrome::windows_11_build,
-            platform::chrome::snap_flyout_enabled,
-            platform::chrome::window_mica,
-            platform::chrome::window_ready,
-            platform::chrome::window_backdrop_dark
-        ])
+        .invoke_handler(command_handler())
         .build(context)
         .expect("error while building MarkFlow")
         .run(|app, event| {
             // Exit with unsaved work still pending: write it before the process goes.
             if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
-                use tauri::Manager;
-                if let Some(r) = app.try_state::<doc::recovery::Recovery>() {
-                    r.flush();
-                }
+                flush_recovery(app);
             }
         });
+}
+
+/// What the commands work with. Both the windowed and the headless app start with it.
+fn manage_state(app: &mut tauri::App<host::Rt>, updates: bool) -> Result<doc::recovery::Recovery, Box<dyn std::error::Error>> {
+    use tauri::Manager;
+    use tauri::Emitter;
+    app.manage(update::UpdateState::new(updates));
+    let dir = config_dir(app.handle())?;
+    app.manage(doc::recent::RecentState { dir: dir.clone(), lock: std::sync::Mutex::new(()) });
+    app.manage(platform::webview_mem::MemState::default());
+    platform::jumplist::refresh(dir.clone());
+    app.manage(doc::image::KnownPaths::default());
+    app.manage(grants::Grants::default());
+    app.manage(workspace::Workspace::default());
+    app.manage(ai::commands::AiState::new(std::sync::Arc::new(ai::keystore::OsKeyStore)));
+    app.manage(render::export_html::LastExport::default());
+    app.manage(settings::SettingsState { dir, lock: std::sync::Mutex::new(()), generation: Default::default() });
+
+    // A PDF export cut short by a crash leaves its page (the document's text) in the cache: remove it.
+    if let Ok(cache) = cache_dir(app.handle()) {
+        render::export_pdf::sweep_stale(&cache, std::process::id());
+    }
+    let data = data_dir(app.handle())?;
+    app.manage(backstage::TemplatesState { dir: data.join("templates") });
+    app.manage(themes::ThemesState { dir: data.join("themes"), lock: std::sync::Mutex::new(()) });
+    let handle = app.handle().clone();
+    app.manage(doc::watch::Watcher::new(
+        std::time::Duration::from_millis(200),
+        std::sync::Arc::new(move |change| {
+            let _ = handle.emit(doc::watch::CHANGED_EVENT, change);
+        }),
+    ));
+    app.manage(doc::history::History::new(data.join("history")));
+    app.manage(suggest::ignores::IgnoreStore::new(suggest::ignores::folder_in(&data)));
+    app.manage(suggest::Checker::new(suggest::spell::SpellService::new(suggest::spell::platform_backend(), Some(data.join("spelling").join("dictionary.txt")))));
+    let recovery = doc::recovery::Recovery::new(data.join("recovery"), doc::recovery::IDLE_WRITE);
+    app.manage(recovery.clone());
+    flush_recovery_on_panic(recovery.clone());
+    Ok(recovery)
+}
+
+/// Every command the page may call.
+fn command_handler() -> impl Fn(tauri::ipc::Invoke<host::Rt>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        settings::settings_get,
+        settings::settings_set,
+        settings::settings_path,
+        settings::settings_issues,
+        ai::commands::ai_presets,
+        ai::commands::ai_profiles_list,
+        ai::commands::ai_profile_save,
+        ai::commands::ai_profile_delete,
+        ai::commands::ai_key_clear,
+        ai::commands::ai_test,
+        ai::commands::ai_models,
+        ai::commands::ai_run,
+        ai::commands::ai_cancel,
+        suggest::ignores::suggest_ignores_get,
+        suggest::ignores::suggest_ignores_set,
+        suggest::suggest_check,
+        suggest::suggest_spell_languages,
+        suggest::suggest_spell_add,
+        suggest::suggest_cache_stats,
+        backstage::doc_info,
+        backstage::templates_list,
+        backstage::templates_open_folder,
+        backstage::about_info,
+        update::update_status,
+        update::update_check,
+        update::update_install,
+        themes::themes_list,
+        themes::themes_save,
+        themes::themes_delete,
+        themes::themes_import_pick,
+        themes::themes_export,
+        doc::io::doc_open,
+        doc::io::doc_reopen,
+        doc::io::doc_save,
+        doc::recent::recent_list,
+        doc::recent::recent_add,
+        doc::recent::recent_pin,
+        doc::recent::recent_remove,
+        commands::dialog_open,
+        commands::dialog_save,
+        commands::startup_paths,
+        platform::jumplist::startup_task,
+        doc::watch::watch_set,
+        workspace::index::workspace_open,
+        workspace::index::workspace_close,
+        workspace::index::workspace_list,
+        workspace::index::workspace_index,
+        workspace::index::workspace_headings,
+        workspace::complete::complete_paths,
+        workspace::complete::complete_front_matter_keys,
+        workspace::search::workspace_search,
+        workspace::ops::workspace_create,
+        workspace::ops::workspace_rename,
+        workspace::ops::workspace_delete,
+        workspace::ops::workspace_move,
+        workspace::ops::workspace_duplicate,
+        doc::session::session_get,
+        doc::session::session_set,
+        doc::recovery::recovery_push,
+        doc::recovery::recovery_flush,
+        doc::recovery::recovery_list,
+        doc::recovery::recovery_clear,
+        doc::history::history_list,
+        doc::history::history_read,
+        doc::history::diff_lines,
+        doc::image::image_save,
+        doc::image::image_import,
+        doc::image::clipboard_image_save,
+        doc::image::local_exists,
+        doc::image::local_open,
+        render::html_to_md::html_to_markdown,
+        render::markdown::render_markdown,
+        render::export_html::export_html,
+        render::export_html::export_reveal,
+        render::export_pdf::export_pdf,
+        render::export_docx::export_docx,
+        render::import_docx::docx_open,
+        commands::open_external,
+        commands::path_reveal,
+        platform::session::session_ending,
+        platform::chrome::windows_11_build,
+        platform::chrome::snap_flyout_enabled,
+        platform::chrome::window_mica,
+        platform::chrome::window_ready,
+        platform::chrome::window_backdrop_dark
+    ]
 }
 
 /// R101: release builds keep `panic = "abort"` (size; see DESIGN.md). A panic still runs this hook before the
@@ -247,6 +282,7 @@ fn flush_recovery_on_panic(recovery: doc::recovery::Recovery) {
 }
 
 /// The arguments of a second launch after the program name.
+#[cfg(feature = "window")]
 fn argv_tasks(argv: &[String]) -> Vec<String> {
     argv.iter().skip(1).cloned().collect()
 }
@@ -268,6 +304,7 @@ pub(crate) fn test_base() -> Option<std::path::PathBuf> {
 /// Window state is remembered unless the run keeps its data somewhere else (tests).
 /// The file the window-state plugin keeps, relative to the config folder or (an isolated run that takes the full
 /// start-up) absolute inside its data folder; `None` when the plugin is left out.
+#[cfg_attr(feature = "headless", allow(dead_code))]
 fn window_state_file(isolated: Option<std::path::PathBuf>, full_start: bool) -> Option<String> {
     const FILE: &str = ".window-state.json";
     match isolated {
@@ -279,6 +316,7 @@ fn window_state_file(isolated: Option<std::path::PathBuf>, full_start: bool) -> 
 
 /// What the plugin remembers of the window: everything but whether it is visible, which is the page's to say
 /// (`platform::chrome::prepare_reveal`); restoring it would show the window before anything is painted.
+#[cfg(feature = "window")]
 fn window_state_flags() -> tauri_plugin_window_state::StateFlags {
     use tauri_plugin_window_state::StateFlags;
     StateFlags::all() & !StateFlags::VISIBLE
@@ -297,7 +335,7 @@ fn base_from(var: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
 }
 
 /// `<app local data>/MarkFlow`: history and recovery.
-fn data_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
+fn data_dir(app: &crate::host::AppHandle) -> tauri::Result<std::path::PathBuf> {
     use tauri::Manager;
     if let Some(base) = test_base() {
         return Ok(base);
@@ -306,7 +344,7 @@ fn data_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
 }
 
 /// `<app cache>/MarkFlow`: temporary files (the page a PDF export prints).
-pub fn cache_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
+pub fn cache_dir(app: &crate::host::AppHandle) -> tauri::Result<std::path::PathBuf> {
     use tauri::Manager;
     if let Some(base) = test_base() {
         return Ok(base.join("cache"));
@@ -315,7 +353,7 @@ pub fn cache_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
 }
 
 /// `<app config>/MarkFlow`: settings and recent files.
-fn config_dir(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
+fn config_dir(app: &crate::host::AppHandle) -> tauri::Result<std::path::PathBuf> {
     use tauri::Manager;
     if let Some(base) = test_base() {
         return Ok(base);
@@ -365,6 +403,7 @@ mod tests {
 
     /// The window is made out of sight and shown once its page is painted: visible from the start it was white, then
     /// see-through, then grey for half a second.
+    #[cfg(feature = "window")]
     #[test]
     fn the_main_window_starts_hidden_and_nothing_else_shows_it() {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
@@ -414,6 +453,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn window_state_is_skipped_for_isolated_runs_unless_they_take_the_full_start() {
         let base = std::path::PathBuf::from("C:\\scratch\\MarkFlow");
         assert_eq!(super::window_state_file(None, false).as_deref(), Some(".window-state.json"));

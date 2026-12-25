@@ -481,7 +481,7 @@ pub fn build_docx(text: &str, dir: Option<&Path>) -> Result<Vec<u8>, String> {
 
 /// Ask where to save `<stem>.docx`, then write the Word file of `text` there.
 #[tauri::command]
-pub async fn export_docx(app: tauri::AppHandle, text: String, title: String, doc_path: Option<PathBuf>) -> Result<ExportResult, String> {
+pub async fn export_docx(app: crate::host::AppHandle, text: String, title: String, doc_path: Option<PathBuf>) -> Result<ExportResult, String> {
     super::export_html::check_doc_path(&app, doc_path.as_deref())?;
     if text.len() > super::export_html::MAX_HTML {
         return Err("too-large".into());

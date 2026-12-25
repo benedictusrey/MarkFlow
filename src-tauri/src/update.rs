@@ -89,7 +89,7 @@ fn classify(e: tauri_plugin_updater::Error) -> UpdateError {
     }
 }
 
-fn updater(app: &tauri::AppHandle) -> Result<tauri_plugin_updater::Updater, UpdateError> {
+fn updater(app: &crate::host::AppHandle) -> Result<tauri_plugin_updater::Updater, UpdateError> {
     use tauri_plugin_updater::UpdaterExt;
     app.updater_builder()
         // The same TLS floor as the AI requests.
@@ -100,7 +100,7 @@ fn updater(app: &tauri::AppHandle) -> Result<tauri_plugin_updater::Updater, Upda
 
 /// Ask the configured endpoint for a newer version. `manual`: the user chose Check for updates.
 #[tauri::command]
-pub async fn update_check(app: tauri::AppHandle, state: tauri::State<'_, UpdateState>, settings: tauri::State<'_, crate::settings::SettingsState>, manual: bool) -> Result<Option<UpdateFound>, UpdateError> {
+pub async fn update_check(app: crate::host::AppHandle, state: tauri::State<'_, UpdateState>, settings: tauri::State<'_, crate::settings::SettingsState>, manual: bool) -> Result<Option<UpdateFound>, UpdateError> {
     let opted_in = crate::settings::load(&settings.dir).map(|s| s.updates.check_on_start).unwrap_or(false);
     may_check(state.configured, manual, opted_in)?;
     let update = updater(&app)?.check().await.map_err(classify)?;
@@ -111,7 +111,7 @@ pub async fn update_check(app: tauri::AppHandle, state: tauri::State<'_, UpdateS
 
 /// Download the update found by the last check, verify its signature, run its installer and restart.
 #[tauri::command]
-pub async fn update_install(app: tauri::AppHandle, state: tauri::State<'_, UpdateState>) -> Result<(), UpdateError> {
+pub async fn update_install(app: crate::host::AppHandle, state: tauri::State<'_, UpdateState>) -> Result<(), UpdateError> {
     if !state.configured {
         return Err(UpdateError::NotConfigured);
     }

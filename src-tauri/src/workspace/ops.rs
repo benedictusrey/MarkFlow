@@ -62,7 +62,18 @@ fn move_without_replacing(from: &Path, to: &Path) -> Result<(), WsError> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+/// `renameat2` with `RENAME_NOREPLACE`. A file system that does not know the flag (some network ones) gets a plain
+/// rename, after the check the callers have made.
+#[cfg(target_os = "linux")]
+fn move_without_replacing(from: &Path, to: &Path) -> Result<(), WsError> {
+    use rustix::{fs, io::Errno};
+    match fs::renameat_with(fs::CWD, from, fs::CWD, to, fs::RenameFlags::NOREPLACE) {
+        Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => std::fs::rename(from, to).map_err(Into::into),
+        done => done.map_err(|e| std::io::Error::from(e).into()),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn move_without_replacing(from: &Path, to: &Path) -> Result<(), WsError> {
     std::fs::rename(from, to).map_err(Into::into)
 }
@@ -285,6 +296,7 @@ mod tests {
         // An existing target is never replaced, not even by a race past the check.
         std::fs::write(r.join("keep.md"), "keep").unwrap();
         std::fs::write(r.join("mover.md"), "mover").unwrap();
+        #[cfg(any(windows, target_os = "linux"))]
         assert!(move_without_replacing(&r.join("mover.md"), &r.join("keep.md")).is_err());
         assert_eq!(std::fs::read_to_string(r.join("keep.md")).unwrap(), "keep");
         assert!(r.join("mover.md").exists());

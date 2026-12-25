@@ -9,3 +9,7 @@ src/generated/
 src-tauri/tauri.updater.conf.json
 # Built installers (each version's MarkFlow_<version>_x64-setup.exe), copied out of src-tauri/target before a clean.
 /releases/
+
+# The Linux app: the compiled core and the packages.
+/electron/bin/
+/electron/out/

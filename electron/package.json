@@ -1,0 +1,58 @@
+{
+  "name": "markflow",
+  "private": true,
+  "version": "1.1.0",
+  "description": "A calm, fast Markdown editor",
+  "license": "GPL-3.0-or-later",
+  "author": "Benedictus RH (https://github.com/benedictusrey)",
+  "homepage": "https://github.com/benedictusrey/MarkFlow",
+  "main": "main.cjs",
+  "desktopName": "app.markflow.desktop.desktop",
+  "scripts": {
+    "test": "node --test test/unit.test.cjs",
+    "test:app": "node --test test/app.test.cjs",
+    "dist": "electron-builder --linux --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.markflow.desktop",
+    "productName": "MarkFlow",
+    "executableName": "markflow",
+    "copyright": "Copyright © 2026 Benedictus RH",
+    "directories": { "output": "out" },
+    "files": ["main.cjs", "preload.cjs", "core.cjs", "shell.cjs", "package.json"],
+    "extraResources": [
+      { "from": "../dist", "to": "dist" },
+      { "from": "../src-tauri/tauri.conf.json", "to": "tauri.conf.json" },
+      { "from": "../src-tauri/icons/128x128@2x.png", "to": "icon.png" },
+      { "from": "../LICENSE", "to": "LICENSE" },
+      { "from": "bin/markflow-core", "to": "markflow-core" }
+    ],
+    "toolsets": { "appimage": "1.0.3" },
+    "electronLanguages": ["en-US"],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    },
+    "fileAssociations": [
+      { "ext": "mdown", "name": "Markdown document", "mimeType": "text/markdown", "role": "Editor" }
+    ],
+    "linux": {
+      "target": ["AppImage", "deb", "rpm"],
+      "icon": "../src-tauri/icons/icon.png",
+      "category": "Office",
+      "syncDesktopName": true,
+      "synopsis": "Markdown writer and reader",
+      "maintainer": "Benedictus RH <benedictusrey@users.noreply.github.com>",
+      "desktop": { "entry": { "Keywords": "markdown;editor;notes;writer;", "StartupWMClass": "markflow" } }
+    },
+    "appImage": { "artifactName": "MarkFlow_${version}_amd64.AppImage" },
+    "deb": { "artifactName": "MarkFlow_${version}_amd64.deb", "depends": ["libgtk-3-0", "libnss3", "libasound2t64 | libasound2", "libgbm1", "libxss1", "libxtst6", "libatspi2.0-0", "xdg-utils"], "recommends": ["hunspell-en-us", "gnome-keyring"] },
+    "rpm": { "artifactName": "MarkFlow-${version}-1.x86_64.rpm", "fpm": ["--rpm-rpmbuild-define=_buildhost localhost"] }
+  }
+}

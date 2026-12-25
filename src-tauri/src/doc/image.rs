@@ -160,7 +160,7 @@ impl KnownPaths {
 }
 
 /// Record a document the app opened or saved (called by `doc_open` and `doc_save`).
-pub fn note_doc(app: &tauri::AppHandle, path: &Path) {
+pub fn note_doc(app: &crate::host::AppHandle, path: &Path) {
     use tauri::Manager;
     if let Some(k) = app.try_state::<KnownPaths>() {
         k.note_doc(path);
@@ -324,7 +324,7 @@ pub fn local_exists(doc_path: PathBuf, target: String, known: tauri::State<'_, K
 /// Open an image beside the document in the default program, or show it in Explorer.
 #[tauri::command]
 pub fn local_open(
-    app: tauri::AppHandle,
+    app: crate::host::AppHandle,
     doc_path: PathBuf,
     target: String,
     reveal: bool,
@@ -418,7 +418,7 @@ pub fn png_from_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
 /// document, or `null` when the clipboard holds no picture.
 #[tauri::command]
 pub async fn clipboard_image_save(
-    app: tauri::AppHandle,
+    app: crate::host::AppHandle,
     doc_path: PathBuf,
     known: tauri::State<'_, KnownPaths>,
     grants: tauri::State<'_, Grants>,

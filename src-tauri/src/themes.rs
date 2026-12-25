@@ -367,7 +367,7 @@ pub fn themes_delete(state: tauri::State<'_, ThemesState>, id: String) -> Result
 
 /// Open the native dialog for a theme file and read what is picked. `None` when the dialog is cancelled.
 #[tauri::command]
-pub async fn themes_import_pick(app: tauri::AppHandle) -> Result<Option<PickedTheme>, String> {
+pub async fn themes_import_pick(app: crate::host::AppHandle) -> Result<Option<PickedTheme>, String> {
     let Some(path) = crate::commands::pick_theme_file(&app).await else { return Ok(None) };
     tauri::async_runtime::spawn_blocking(move || {
         let text = read_theme_file(&path)?;
@@ -380,7 +380,7 @@ pub async fn themes_import_pick(app: tauri::AppHandle) -> Result<Option<PickedTh
 /// Check `def`, ask where to write it in the native save dialog (named `<slug>.markflow-theme.json`), and write it there.
 /// Resolves to the file name written, or `None` when the dialog is cancelled.
 #[tauri::command]
-pub async fn themes_export(app: tauri::AppHandle, def: Value) -> Result<Option<String>, String> {
+pub async fn themes_export(app: crate::host::AppHandle, def: Value) -> Result<Option<String>, String> {
     if !theme_problems(&def).is_empty() {
         return Err("invalid".into());
     }

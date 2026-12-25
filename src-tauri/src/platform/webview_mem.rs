@@ -80,7 +80,7 @@ pub struct MemState(pub std::sync::Mutex<MemTarget>);
 /// Follow a window event of the main window: minimise and hide go to Low, restore and show back to Normal.
 /// Windows reports a minimise or a restore as a resize (to 0 × 0 and back), so that is the event that is watched;
 /// the window's own state is read rather than guessed from the size.
-pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+pub fn on_window_event(window: &crate::host::Window, event: &tauri::WindowEvent) {
     use tauri::Manager;
     if window.label() != "main" || !matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)) {
         return;
@@ -95,7 +95,7 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
 }
 
 #[cfg(windows)]
-fn apply(webview: &tauri::WebviewWindow, level: Level) {
+fn apply(webview: &crate::host::WebviewWindow, level: Level) {
     use tauri::Manager;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
@@ -123,7 +123,7 @@ fn apply(webview: &tauri::WebviewWindow, level: Level) {
 }
 
 #[cfg(not(windows))]
-fn apply(_webview: &tauri::WebviewWindow, _level: Level) {}
+fn apply(_webview: &crate::host::WebviewWindow, _level: Level) {}
 
 #[cfg(test)]
 mod tests {

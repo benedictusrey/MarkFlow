@@ -11,7 +11,7 @@
   import Scale from '@lucide/svelte/icons/scale';
   import Action from '../parts/Action.svelte';
   import Licences from '../parts/Licences.svelte';
-  import { buildHash, diagnosticsText } from '../diagnostics';
+  import { buildHash, diagnosticsText, engineName } from '../diagnostics';
 
   const CHANNEL = 'stable';
   const AUTHOR_URL = 'https://github.com/benedictusrey';
@@ -67,7 +67,7 @@
     <div><dt>{t('about.version')}</dt><dd data-about="version">{version}</dd></div>
     <div><dt>{t('about.build')}</dt><dd data-about="build">{buildHash()}</dd></div>
     <div><dt>{t('about.channel')}</dt><dd>{t('about.channelStable')}</dd></div>
-    <div><dt>{t('about.webview')}</dt><dd>{webview}</dd></div>
+    <div><dt>{t('about.webview', { engine: engineName() })}</dt><dd>{webview}</dd></div>
     <div><dt>{t('about.os')}</dt><dd>{os}</dd></div>
   </dl>
 

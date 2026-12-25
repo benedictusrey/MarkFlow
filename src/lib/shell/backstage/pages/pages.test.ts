@@ -17,6 +17,7 @@ import OpenPage from './OpenPage.svelte';
 import PrintPage from './PrintPage.svelte';
 import PropertiesPage from './PropertiesPage.svelte';
 import SavePage from './SavePage.svelte';
+import { engineName } from '../diagnostics';
 
 let offs: Array<() => void> = [];
 beforeEach(() => {
@@ -497,7 +498,7 @@ describe('About page', () => {
       'plugin:clipboard-manager|write_text': () => null,
     });
 
-  it('shows the version from the app, the build, the channel, WebView2 and Windows', async () => {
+  it('shows the version from the app, the build, the channel, the engine and the system', async () => {
     backend();
     render(AboutPage);
     await settle();
@@ -530,7 +531,9 @@ describe('About page', () => {
     await settle();
     const { text } = (calls.of('plugin:clipboard-manager|write_text') as Array<{ text: string }>)[0]!;
     expect(text).toContain('MarkFlow 0.1.0 (stable, build ');
-    expect(text).toContain('WebView2 126.0.2592.87');
+    expect(text).toContain('WebKit 126.0.2592.87');
+    expect(engineName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/150.0 Safari/537.36 Edg/150.0')).toBe('WebView2');
+    expect(engineName('Mozilla/5.0 (X11; Linux x86_64) markflow-linux/1.1.0 Chrome/150.0 Electron/45.8.2 Safari/537.36')).toBe('Chromium');
     expect(text).toContain('Windows 11 23H2 (build 22631.3593)');
     expect(text).toContain('Theme: dusk');
     expect(text).toContain('remote images on');

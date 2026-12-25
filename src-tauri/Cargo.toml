@@ -7,12 +7,29 @@ authors = ["Benedictus RH"]
 edition = "2021"
 rust-version = "1.77"
 publish = false
+default-run = "markflow"
 
 [lib]
 name = "markflow_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bin]]
+name = "markflow"
+path = "src/main.rs"
+required-features = ["window"]
+
+# The Linux app's core; Electron draws its window (see electron/).
+[[bin]]
+name = "markflow-core"
+path = "src/bin/markflow-core.rs"
+required-features = ["headless"]
+
 [features]
+default = ["window"]
+# Tauri with the system's webview: Windows (WebView2) and macOS (WebKit).
+window = ["tauri/wry", "tauri/compression", "tauri/common-controls-v6", "tauri/dynamic-acl", "tauri/x11", "tauri/dbus", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance", "dep:tauri-plugin-window-state", "dep:tauri-plugin-decorum"]
+# No webview at all. TLS and D-Bus are built in, so the result does not depend on a distribution's versions of them.
+headless = ["tauri/test", "tauri/dynamic-acl", "dep:base64", "reqwest/native-tls-vendored", "keyring/vendored"]
 # Release builds honour MARKFLOW_DATA_DIR too (debug builds always do). Only `npm run ram` builds with it.
 isolated-data = []
 
@@ -20,16 +37,16 @@ isolated-data = []
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset"] }
+tauri = { version = "2", default-features = false, features = ["protocol-asset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 encoding_rs = "0.8"
 chardetng = "0.1"
 tempfile = "3"
-tauri-plugin-dialog = "2"
-tauri-plugin-single-instance = "2"
-tauri-plugin-window-state = "2"
+tauri-plugin-dialog = { version = "2", optional = true }
+tauri-plugin-single-instance = { version = "2", optional = true }
+tauri-plugin-window-state = { version = "2", optional = true }
 notify = "8.2.0"
 notify-debouncer-full = "0.6.0"
 similar = "2.7.0"
@@ -39,7 +56,7 @@ comrak = "0.49.0"
 ammonia = "4.0.3"
 url = "2"
 tauri-plugin-opener = "2.5.5"
-tauri-plugin-decorum = "1.1.1"
+tauri-plugin-decorum = { version = "1.1.1", optional = true }
 tauri-plugin-clipboard-manager = "2"
 ignore = "0.4.30"
 regex = "1.13.2"
@@ -49,6 +66,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"
 tokio-util = "0.7"
 futures-util = "0.3"
 zeroize = "1"
+base64 = { version = "0.22", optional = true }
 # Word export. No `image` feature: pictures are embedded as they are, sized from their own headers (exe size).
 docx-rs = { version = "0.4.22", default-features = false }
 # Opening Word documents: the versions docx-rs and comrak already bring in.
@@ -73,6 +91,7 @@ objc2-app-kit = { version = "0.3", features = ["NSSpellChecker"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 spellbook = "0.3"
+rustix = { version = "1", features = ["fs"] }
 
 [profile.release]
 codegen-units = 1

@@ -100,7 +100,7 @@ pub fn headings_of(text: &str) -> Vec<crate::render::markdown::Heading> {
 #[tauri::command]
 pub async fn workspace_open(
     dir: std::path::PathBuf,
-    app: tauri::AppHandle,
+    app: crate::host::AppHandle,
     ws: tauri::State<'_, Workspace>,
     grants: tauri::State<'_, crate::grants::Grants>,
 ) -> Result<Tree, WsError> {

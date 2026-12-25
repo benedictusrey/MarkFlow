@@ -1,7 +1,7 @@
 //! App-level commands: native file pickers and launch arguments.
 use serde::Deserialize;
 use std::path::PathBuf;
-use tauri_plugin_dialog::{DialogExt, FilePath};
+use crate::host::dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -52,27 +52,27 @@ mod scripted {
     }
 }
 
-fn add_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+fn add_filters<R: tauri::Runtime>(b: FileDialogBuilder<R>) -> FileDialogBuilder<R> {
     use crate::i18n::t;
     b.add_filter(t("dialog.filter.markdown"), &["md", "markdown", "mdown", "mkd"]).add_filter(t("dialog.filter.text"), &["txt"]).add_filter(t("dialog.filter.all"), &["*"])
 }
 
 /// Opening also takes Word documents; saving must not (a .docx holding Markdown is no Word document).
-fn add_open_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+fn add_open_filters<R: tauri::Runtime>(b: FileDialogBuilder<R>) -> FileDialogBuilder<R> {
     use crate::i18n::t;
     b.add_filter(t("dialog.filter.documents"), &["md", "markdown", "mdown", "mkd", "txt", "docx"]).add_filter(t("dialog.filter.word"), &["docx"]).add_filter(t("dialog.filter.all"), &["*"])
 }
 
-fn add_theme_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+fn add_theme_filters<R: tauri::Runtime>(b: FileDialogBuilder<R>) -> FileDialogBuilder<R> {
     b.add_filter(crate::i18n::t("dialog.filter.theme"), &["json", "jsonc"])
 }
 
-fn add_image_filters<R: tauri::Runtime>(b: tauri_plugin_dialog::FileDialogBuilder<R>) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+fn add_image_filters<R: tauri::Runtime>(b: FileDialogBuilder<R>) -> FileDialogBuilder<R> {
     b.add_filter(crate::i18n::t("dialog.filter.images"), &["png", "jpg", "jpeg", "gif", "webp"])
 }
 
 /// The files the user picked in a native dialog may be copied by `image_import` (once each), as dropped ones are.
-fn note_picked(app: &tauri::AppHandle, paths: &[PathBuf]) {
+fn note_picked(app: &crate::host::AppHandle, paths: &[PathBuf]) {
     use tauri::Manager;
     if let Some(k) = app.try_state::<crate::doc::image::KnownPaths>() {
         k.note_drop(paths);
@@ -81,7 +81,7 @@ fn note_picked(app: &tauri::AppHandle, paths: &[PathBuf]) {
 
 /// What the user picked becomes usable: an image may be copied once (`image_import`); a file or folder is granted
 /// (R131), a folder with everything below it.
-fn note_dialog_pick(app: &tauri::AppHandle, kind: PickKind, picked: &[PathBuf]) {
+fn note_dialog_pick(app: &crate::host::AppHandle, kind: PickKind, picked: &[PathBuf]) {
     match kind {
         PickKind::Image => note_picked(app, picked),
         PickKind::File => {
@@ -104,7 +104,7 @@ fn note_dialog_pick(app: &tauri::AppHandle, kind: PickKind, picked: &[PathBuf]) 
 }
 
 /// The Save as target the user chose is granted (it may not exist yet).
-fn note_save_target(app: &tauri::AppHandle, path: Option<&PathBuf>) {
+fn note_save_target(app: &crate::host::AppHandle, path: Option<&PathBuf>) {
     use tauri::Manager;
     if let (Some(p), Some(g)) = (path, app.try_state::<crate::grants::Grants>()) {
         g.grant_file(p);
@@ -116,7 +116,7 @@ fn into_paths(v: Vec<FilePath>) -> Vec<PathBuf> {
 }
 
 /// The native open dialog for a theme file, opened by the backend itself: the page never names a path. `None` when cancelled.
-pub async fn pick_theme_file(app: &tauri::AppHandle) -> Option<PathBuf> {
+pub async fn pick_theme_file(app: &crate::host::AppHandle) -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     if let Some(scripted) = scripted::next() {
         return scripted.and_then(|v| v.into_iter().next());
@@ -129,7 +129,7 @@ pub async fn pick_theme_file(app: &tauri::AppHandle) -> Option<PathBuf> {
 }
 
 /// The native save dialog for an exported theme, with `name` suggested. `None` when cancelled.
-pub async fn save_theme_file(app: &tauri::AppHandle, name: String) -> Option<PathBuf> {
+pub async fn save_theme_file(app: &crate::host::AppHandle, name: String) -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     if let Some(scripted) = scripted::next() {
         return scripted.and_then(|v| v.into_iter().next());
@@ -144,7 +144,7 @@ pub async fn save_theme_file(app: &tauri::AppHandle, name: String) -> Option<Pat
 /// The native save dialog for an export (`ext` is `html`, `pdf` or `docx`), opened by the backend: the page never names
 /// the target. `name` is suggested, in `dir` when given. `None` when cancelled. The scripted answers of debug builds
 /// (`MARKFLOW_TEST_DIALOG`) stand in for it in end-to-end tests; release builds do not contain them.
-pub async fn save_export_file(app: &tauri::AppHandle, name: String, ext: &'static str, dir: Option<PathBuf>) -> Option<PathBuf> {
+pub async fn save_export_file(app: &crate::host::AppHandle, name: String, ext: &'static str, dir: Option<PathBuf>) -> Option<PathBuf> {
     #[cfg(debug_assertions)]
     if let Some(scripted) = scripted::next() {
         return scripted.and_then(|v| v.into_iter().next());
@@ -168,7 +168,7 @@ pub async fn save_export_file(app: &tauri::AppHandle, name: String, ext: &'stati
 }
 
 #[tauri::command]
-pub async fn dialog_open(app: tauri::AppHandle, kind: PickKind, multiple: bool) -> Result<Vec<PathBuf>, String> {
+pub async fn dialog_open(app: crate::host::AppHandle, kind: PickKind, multiple: bool) -> Result<Vec<PathBuf>, String> {
     #[cfg(debug_assertions)]
     if let Some(scripted) = scripted::next() {
         let picked = scripted.unwrap_or_default();
@@ -193,7 +193,7 @@ pub async fn dialog_open(app: tauri::AppHandle, kind: PickKind, multiple: bool) 
 }
 
 #[tauri::command]
-pub async fn dialog_save(app: tauri::AppHandle, default_name: String, default_dir: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
+pub async fn dialog_save(app: crate::host::AppHandle, default_name: String, default_dir: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
     #[cfg(debug_assertions)]
     if let Some(scripted) = scripted::next() {
         let picked = scripted.and_then(|v| v.into_iter().next());
@@ -248,7 +248,7 @@ pub fn asset_dir_for(file: &std::path::Path, profile: Option<&std::path::Path>) 
 
 /// Open the asset protocol to the folder of a document the user opened or saved. The static scope in
 /// tauri.conf.json is empty; the backend adds folders itself, so the webview cannot ask for arbitrary ones.
-pub fn grant_asset_dir(app: &tauri::AppHandle, file: &std::path::Path) {
+pub fn grant_asset_dir(app: &crate::host::AppHandle, file: &std::path::Path) {
     use tauri::Manager;
     let profile = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     if let Some(dir) = asset_dir_for(file, profile.as_deref()) {
@@ -274,7 +274,7 @@ pub fn external_url(url: &str) -> Option<String> {
 
 /// Open a link from the preview in the default browser or mail client, after re-checking its scheme.
 #[tauri::command]
-pub fn open_external(app: tauri::AppHandle, url: String) -> Result<(), String> {
+pub fn open_external(app: crate::host::AppHandle, url: String) -> Result<(), String> {
     let Some(checked) = external_url(&url) else {
         return Err("This kind of link cannot be opened.".into());
     };
@@ -284,7 +284,7 @@ pub fn open_external(app: tauri::AppHandle, url: String) -> Result<(), String> {
 
 /// Show a granted file or folder in the system's file manager, selected.
 #[tauri::command]
-pub fn path_reveal(app: tauri::AppHandle, path: PathBuf, grants: tauri::State<'_, crate::grants::Grants>) -> Result<(), String> {
+pub fn path_reveal(app: crate::host::AppHandle, path: PathBuf, grants: tauri::State<'_, crate::grants::Grants>) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let real = grants.check(&path).map_err(|e| e.to_string())?;
     app.opener().reveal_item_in_dir(real).map_err(|e| e.to_string())
@@ -292,8 +292,8 @@ pub fn path_reveal(app: tauri::AppHandle, path: PathBuf, grants: tauri::State<'_
 
 /// Files named on the command line when the app was launched. They are granted (R131).
 #[tauri::command]
-pub fn startup_paths(app: tauri::AppHandle) -> Vec<String> {
-    let paths = paths_from_args(std::env::args().skip(1), None);
+pub fn startup_paths(app: crate::host::AppHandle) -> Vec<String> {
+    let paths = paths_from_args(std::env::args().skip(1), std::env::current_dir().ok().as_deref());
     crate::grants::grant_paths(&app, &paths);
     paths
 }
@@ -332,10 +332,11 @@ mod tests {
 
     #[test]
     fn args_skip_flags_and_resolve_relative_paths() {
-        let args = ["--flag", "notes.md", "C:/abs/x.md", ""].map(String::from);
-        let out = paths_from_args(args, Some(std::path::Path::new("C:/work")));
+        let (abs, cwd) = if cfg!(windows) { ("C:/abs/x.md", "C:/work") } else { ("/abs/x.md", "/work") };
+        let args = ["--flag", "notes.md", abs, ""].map(String::from);
+        let out = paths_from_args(args, Some(std::path::Path::new(cwd)));
         assert_eq!(out.len(), 2);
         assert!(out[0].ends_with("notes.md") && out[0].contains("work"));
-        assert_eq!(out[1], "C:/abs/x.md");
+        assert_eq!(out[1], abs);
     }
 }
