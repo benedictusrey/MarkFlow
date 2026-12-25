@@ -17,12 +17,14 @@ export const caretGlide = (): Extension =>
       from = { x: 0, y: 0, t: -Infinity };
 
       constructor(view: EditorView) {
-        this.observer = new MutationObserver(() => this.moved(view));
-        this.observer.observe(view.scrollDOM, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+        // Only the layer the carets are drawn in (drawSelection made it): watching the text too would cost every keystroke.
+        const layer = view.scrollDOM.querySelector('.cm-cursorLayer') ?? view.scrollDOM;
+        this.observer = new MutationObserver(() => this.moved(layer));
+        this.observer.observe(layer, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
       }
 
-      moved(view: EditorView) {
-        const caret = view.scrollDOM.querySelector<HTMLElement>('.cm-cursorLayer > .cm-cursor-primary');
+      moved(layer: Element) {
+        const caret = layer.querySelector<HTMLElement>('.cm-cursor-primary');
         if (!caret) {
           this.at = null;
           return;

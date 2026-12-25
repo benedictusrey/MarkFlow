@@ -85,7 +85,7 @@
   }
   @media (max-width: 959.98px) {
     .prefs {
-      grid-template-columns: 136px minmax(0, 1fr);
+      grid-template-columns: 152px minmax(0, 1fr);
       gap: var(--space-6);
     }
   }
