@@ -5,7 +5,9 @@
   import { t } from '../../i18n/t';
   import { settings, type SidebarPanel } from '../../state/settings.svelte';
   import { showPanel } from '../../state/sidebar.svelte';
+  import { untrack } from 'svelte';
   import Icon from '../Icon.svelte';
+  import { loadPanel, panelOf } from './panels.svelte';
 
   const panels: Array<{ id: SidebarPanel; label: string; icon: string }> = [
     { id: 'explorer', label: 'view.explorer', icon: 'folder-tree' },
@@ -15,6 +17,14 @@
     { id: 'assist', label: 'assist.panel', icon: 'message-circle-question' },
   ];
   const panel = $derived(settings.ui.sidebar.panel);
+  // The panel that is up stays until the next one is here.
+  let Panel = $state.raw(panelOf(untrack(() => panel)));
+  $effect(() => {
+    const id = panel;
+    const next = panelOf(id);
+    if (next) Panel = next;
+    else void loadPanel(id);
+  });
 
   function onswitchkey(e: KeyboardEvent, i: number): void {
     const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? panels.length - 1 : -1;
@@ -53,17 +63,7 @@
     {/each}
   </div>
   <div class="panel" id="sb-panel" role="tabpanel" aria-labelledby="sb-tab-{panel}">
-    {#if panel === 'explorer'}
-      {#await import('./Explorer.svelte') then m}<m.default />{/await}
-    {:else if panel === 'outline'}
-      {#await import('./Outline.svelte') then m}<m.default />{/await}
-    {:else if panel === 'review'}
-      {#await import('./ReviewPanel.svelte') then m}<m.default />{/await}
-    {:else if panel === 'assist'}
-      {#await import('./AskPanel.svelte') then m}<m.default />{/await}
-    {:else}
-      {#await import('./SearchPanel.svelte') then m}<m.default />{/await}
-    {/if}
+    {#if Panel}<Panel />{/if}
   </div>
 </div>
 

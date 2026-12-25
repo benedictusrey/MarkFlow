@@ -16,6 +16,7 @@
   import { fitLevels, LEVELS, type Level } from './adapt';
   import RibbonItem from './RibbonItem.svelte';
   import { signature, type ResolvedTab } from './resolve';
+  import { settings } from '../../state/settings.svelte';
   import { ribbon } from './state.svelte';
 
   interface Props {
@@ -28,6 +29,8 @@
   const flyoutAnchors: Record<string, HTMLButtonElement | undefined> = $state({});
 
   let width = 0;
+  /** What the widths depend on: the groups, the mode and the size of the controls. */
+  const layout = $derived(`${signature(tab)}|${simplified ? 's' : 'c'}|${settings.appearance.density}`);
 
   const groupEls = () => [...row.querySelectorAll<HTMLElement>(':scope > .group')];
 
@@ -43,7 +46,7 @@
   }
 
   function fit(): void {
-    const fits = measured.get(signature(tab) + (simplified ? '|s' : '|c'));
+    const fits = measured.get(layout);
     const els = groupEls();
     if (!fits || fits.length !== els.length || width <= 0) return;
     const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
@@ -58,7 +61,7 @@
 
   // Lay out again when what is in the row changes (a command appeared, the mode changed); not before.
   $effect(() => {
-    const key = signature(tab) + (simplified ? '|s' : '|c');
+    const key = layout;
     untrack(() => {
       if (!row) return;
       if (!measured.has(key)) measured.set(key, measure());
@@ -193,17 +196,17 @@
   .items {
     display: grid;
     grid-auto-flow: column;
-    grid-template-rows: repeat(3, 16px);
+    grid-template-rows: repeat(3, var(--ribbon-row));
     align-content: start;
     justify-content: start;
     column-gap: var(--space-2);
-    block-size: 48px;
+    block-size: calc(3 * var(--ribbon-row));
   }
   .glabel {
-    block-size: 12px;
+    block-size: 14px;
     color: var(--text-muted);
     font-size: var(--text-xs);
-    line-height: 12px;
+    line-height: 14px;
     text-align: center;
     white-space: nowrap;
   }
@@ -223,7 +226,7 @@
     align-items: center;
     justify-content: flex-start;
     gap: 0;
-    block-size: 60px;
+    block-size: calc(3 * var(--ribbon-row) + 14px);
     min-inline-size: 52px;
     margin: 0;
     padding: 0 var(--space-4);
@@ -247,7 +250,7 @@
   .flyout-btn .glyph {
     display: grid;
     place-items: center;
-    block-size: 32px;
+    block-size: calc(3 * var(--ribbon-row) - 20px);
   }
   .flyout-btn .name {
     line-height: 16px;

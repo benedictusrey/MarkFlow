@@ -21,6 +21,67 @@ pub struct Settings {
     pub keys: KeySettings,
     pub ai: AiSettings,
     pub updates: UpdateSettings,
+    pub general: GeneralSettings,
+    pub explorer: ExplorerSettings,
+    pub writing: WritingSettings,
+}
+
+/// What MarkFlow does when it starts and when a file opens.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GeneralSettings {
+    pub on_start: OnStart,
+    /// The view a file opened from the disk is shown in.
+    pub open_in: OpenIn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OnStart {
+    /// The documents that were open last time.
+    #[default]
+    Session,
+    Empty,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenIn {
+    #[default]
+    Markdown,
+    Preview,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ExplorerSettings {
+    pub sort: ExplorerSort,
+    /// Files and folders kept at the top of the Explorer: absolute paths, in the order they were added.
+    pub favourites: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExplorerSort {
+    #[default]
+    Name,
+    Newest,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WritingSettings {
+    /// Word goal by document path.
+    pub goals: std::collections::BTreeMap<String, u32>,
+    /// Quick Parts: named pieces of Markdown to insert.
+    pub quick_parts: Vec<QuickPart>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickPart {
+    pub name: String,
+    pub text: String,
 }
 
 /// Update checks (R136): off until the user turns them on.
@@ -61,6 +122,16 @@ pub struct AppearanceSettings {
     pub mica: bool,
     /// Show the Snap Layouts flyout when the pointer rests on the maximise button (Windows 11).
     pub snap_hover: bool,
+    /// Size of everything around the page: title bar, ribbon, tabs, sidebar and status bar.
+    pub density: Density,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Density {
+    Compact,
+    Normal,
+    Comfortable,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -77,6 +148,7 @@ pub struct ThemeSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct EditorSettings {
+    pub font: EditorFont,
     pub font_size: f64,
     pub line_height: f64,
     pub readable_width: bool,
@@ -88,6 +160,17 @@ pub struct EditorSettings {
     pub focus_mode: bool,
     /// Keep the caret line in the middle of the window.
     pub typewriter: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EditorFont {
+    /// The bundled monospaced face.
+    Mono,
+    /// The system's own monospaced face.
+    System,
+    Sans,
+    Serif,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,6 +185,8 @@ pub struct UiSettings {
     pub sidebar: SidebarSettings,
     /// The commands run from the palette most recently, newest first (at most 20).
     pub recent_commands: Vec<String>,
+    /// Width of the editor in split view, percent.
+    pub split_pct: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -109,6 +194,16 @@ pub struct UiSettings {
 pub struct SidebarSettings {
     pub open: bool,
     pub panel: SidebarPanel,
+    /// Width in pixels.
+    pub width: f64,
+    pub side: Side,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Side {
+    Left,
+    Right,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,7 +218,7 @@ pub enum SidebarPanel {
 
 impl Default for SidebarSettings {
     fn default() -> Self {
-        Self { open: false, panel: SidebarPanel::Explorer }
+        Self { open: false, panel: SidebarPanel::Explorer, width: 240.0, side: Side::Left }
     }
 }
 
@@ -205,6 +300,22 @@ pub struct PreviewSettings {
     pub font: PreviewFont,
     /// Load http and https images in the preview and the editor. Off: a placeholder with a Load image button.
     pub remote_images: bool,
+    pub font_size: f64,
+    pub line_height: f64,
+    pub width: PageWidth,
+    /// Both edges of the text straight.
+    pub justify: bool,
+    /// Page view: the text on a sheet of paper.
+    pub page: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PageWidth {
+    Narrow,
+    Normal,
+    Wide,
+    Full,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,12 +363,15 @@ impl Default for Settings {
             keys: KeySettings::default(),
             ai: AiSettings::default(),
             updates: UpdateSettings::default(),
+            general: GeneralSettings::default(),
+            explorer: ExplorerSettings::default(),
+            writing: WritingSettings::default(),
         }
     }
 }
 impl Default for AppearanceSettings {
     fn default() -> Self {
-        Self { mica: true, snap_hover: true }
+        Self { mica: true, snap_hover: true, density: Density::Normal }
     }
 }
 impl Default for ThemeSettings {
@@ -267,12 +381,12 @@ impl Default for ThemeSettings {
 }
 impl Default for EditorSettings {
     fn default() -> Self {
-        Self { font_size: 16.0, line_height: 1.65, readable_width: true, word_wrap: true, line_numbers: false, syntax_marks: false, focus_mode: false, typewriter: false }
+        Self { font: EditorFont::Mono, font_size: 16.0, line_height: 1.65, readable_width: true, word_wrap: true, line_numbers: false, syntax_marks: false, focus_mode: false, typewriter: false }
     }
 }
 impl Default for UiSettings {
     fn default() -> Self {
-        Self { ribbon_mode: RibbonMode::Classic, qat: vec!["file.save".into(), "edit.undo".into(), "edit.redo".into()], hints_seen: Vec::new(), sidebar: SidebarSettings::default(), recent_commands: Vec::new() }
+        Self { ribbon_mode: RibbonMode::Classic, qat: vec!["file.save".into(), "edit.undo".into(), "edit.redo".into()], hints_seen: Vec::new(), sidebar: SidebarSettings::default(), recent_commands: Vec::new(), split_pct: 50.0 }
     }
 }
 impl Default for FileSettings {
@@ -282,7 +396,7 @@ impl Default for FileSettings {
 }
 impl Default for PreviewSettings {
     fn default() -> Self {
-        Self { font: PreviewFont::Sans, remote_images: true }
+        Self { font: PreviewFont::Sans, remote_images: true, font_size: 17.0, line_height: 1.7, width: PageWidth::Normal, justify: false, page: false }
     }
 }
 impl Default for SuggestionSettings {
@@ -359,6 +473,9 @@ pub fn typed(raw: &Value) -> Settings {
         keys: section(&m, "keys"),
         ai: section(&m, "ai"),
         updates: section(&m, "updates"),
+        general: section(&m, "general"),
+        explorer: section(&m, "explorer"),
+        writing: section(&m, "writing"),
     }
 }
 
@@ -395,6 +512,9 @@ pub fn issues(dir: &Path) -> Vec<String> {
     bad::<KeySettings>(&m, "keys", &mut out);
     bad::<AiSettings>(&m, "ai", &mut out);
     bad::<UpdateSettings>(&m, "updates", &mut out);
+    bad::<GeneralSettings>(&m, "general", &mut out);
+    bad::<ExplorerSettings>(&m, "explorer", &mut out);
+    bad::<WritingSettings>(&m, "writing", &mut out);
     if !out.contains(&"ai".to_string()) && (crate::ai::profiles::has_invalid(m.pointer("/ai/profiles")) || crate::ai::profiles::has_invalid_origins(m.pointer("/ai/acknowledged"))) {
         out.push("ai".into());
     }
@@ -689,6 +809,23 @@ mod tests {
             assert!(set(d.path(), p).is_err());
         }
         assert_eq!(std::fs::read_to_string(d.path().join("settings.json")).unwrap(), before);
+    }
+
+    /// 1.1.0 only adds: a file 1.0.0 wrote loads with what it had and the new settings at their defaults.
+    #[test]
+    fn a_one_oh_file_loads_unchanged_and_the_new_settings_validate() {
+        let old = json!({ "version": 1, "editor": { "fontSize": 18.0 }, "preview": { "font": "serif", "remoteImages": false }, "ui": { "sidebar": { "open": true, "panel": "outline" } }, "files": { "autosave": "afterDelay" } });
+        let s = typed(&old);
+        assert_eq!((s.editor.font_size, s.editor.font), (18.0, EditorFont::Mono));
+        assert_eq!((s.preview.font, s.preview.remote_images, s.preview.font_size, s.preview.width), (PreviewFont::Serif, false, 17.0, PageWidth::Normal));
+        assert_eq!((s.ui.sidebar.open, s.ui.sidebar.width, s.ui.sidebar.side), (true, 240.0, Side::Left));
+        assert_eq!((s.files.autosave, s.general.on_start, s.general.open_in), (Autosave::AfterDelay, OnStart::Session, OpenIn::Markdown));
+        let dir = tempfile::tempdir().unwrap();
+        for bad in [json!({ "preview": { "width": "huge" } }), json!({ "editor": { "font": "comic" } }), json!({ "general": { "onStart": 1 } }), json!({ "appearance": { "density": "tiny" } }), json!({ "writing": { "quickParts": [{ "name": "x" }] } })] {
+            assert!(set(dir.path(), bad.clone()).is_err(), "{bad}");
+        }
+        let s = set(dir.path(), json!({ "writing": { "goals": { "C:/a.md": 500 }, "quickParts": [{ "name": "Sign-off", "text": "Kind regards" }] }, "explorer": { "sort": "newest", "favourites": ["C:/a.md"] } })).unwrap();
+        assert_eq!((s.writing.goals["C:/a.md"], s.writing.quick_parts[0].name.as_str(), s.explorer.sort), (500, "Sign-off", ExplorerSort::Newest));
     }
 
     #[test]

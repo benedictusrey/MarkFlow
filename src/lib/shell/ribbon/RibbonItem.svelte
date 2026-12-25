@@ -179,15 +179,14 @@
     cursor: default;
   }
   .btn.small {
-    block-size: 16px;
+    block-size: var(--ribbon-row);
   }
-  /* The row is 16 px tall and its neighbours touch it: the hit area grows sideways only (the button fills its cell). */
   .btn.large {
     grid-row: 1 / span 3;
     flex-direction: column;
     justify-content: flex-start;
     gap: 0;
-    block-size: 48px;
+    block-size: calc(3 * var(--ribbon-row));
     min-inline-size: 44px;
     padding-inline: var(--space-4);
   }
@@ -197,7 +196,7 @@
     flex: none;
   }
   .large .glyph {
-    block-size: 32px;
+    block-size: calc(3 * var(--ribbon-row) - 20px);
   }
   .label {
     line-height: 16px;

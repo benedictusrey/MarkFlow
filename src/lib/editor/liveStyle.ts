@@ -22,6 +22,9 @@ export const alwaysMarks = Facet.define<boolean, boolean>({ combine: (v) => v.so
 /** Tables taller than this are styled but not column-aligned. */
 const MAX_ALIGNED_ROWS = 300;
 
+/** The tag that opens a GitHub alert (`> [!NOTE]`): a link reference to the parser, not to the reader. */
+const ALERT = /^\[!(?:note|tip|important|warning|caution)\]$/i;
+
 const FOLDING_OWNERS = new Set(['Link', 'InlineCode', 'Emphasis', 'StrongEmphasis', 'Strikethrough']);
 const mark = Decoration.mark({ class: 'cm-md-mark' });
 const hidden = Decoration.replace({});
@@ -235,7 +238,14 @@ function build(view: EditorView, largeFile: boolean): DecorationSet {
           out.push(lineDeco(`cm-md-h${heading[1]}`).range(doc.lineAt(node.from).from));
           return;
         }
+        if (name === 'Link' && node.to - node.from <= 12 && ALERT.test(doc.sliceString(node.from, node.to))) {
+          out.push(inline.StrongEmphasis.range(node.from, node.to));
+          return false;
+        }
         switch (name) {
+          case 'FrontMatter':
+            lines(node.from, node.to, 'cm-md-frontmatter');
+            return;
           case 'StrongEmphasis':
           case 'Emphasis':
           case 'Strikethrough':

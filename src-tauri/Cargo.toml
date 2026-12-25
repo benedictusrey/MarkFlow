@@ -1,6 +1,6 @@
 [package]
 name = "markflow"
-version = "1.0.0"
+version = "1.1.0"
 description = "MarkFlow, a Markdown writer and reader"
 license = "GPL-3.0-or-later"
 authors = ["Benedictus RH"]
@@ -51,19 +51,18 @@ futures-util = "0.3"
 zeroize = "1"
 # Word export. No `image` feature: pictures are embedded as they are, sized from their own headers (exe size).
 docx-rs = { version = "0.4.22", default-features = false }
+# Opening Word documents: the versions docx-rs and comrak already bring in.
+zip = { version = "8.6", default-features = false, features = ["deflate"] }
+quick-xml = "0.41"
 # Opt-in, signed update checks (R136). Uses the same reqwest + native TLS as the AI client: no second TLS stack.
 tauri-plugin-updater = { version = "2.14", default-features = false, features = ["native-tls"] }
-
-[dev-dependencies]
-# Word export tests unzip the file they wrote (the version docx-rs already uses).
-zip = { version = "8.6", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Storage_EnhancedStorage", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem"] }
 # PDF export: ICoreWebView2_7::PrintToPdf on a hidden webview. The version wry itself uses (see Cargo.lock).
 webview2-com = "0.39.1"
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_Graphics_Dwm"] }
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_System_Threading", "Win32_Graphics_Dwm"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }

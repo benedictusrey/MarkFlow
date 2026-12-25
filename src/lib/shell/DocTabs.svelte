@@ -6,8 +6,36 @@
   import ModeSwitch from '../reader/ModeSwitch.svelte';
   import { documents } from '../state/documents.svelte';
   import { ui } from '../state/ui.svelte';
+  import Icon from './Icon.svelte';
+  import Menu, { type MenuItem } from './Menu.svelte';
+  import { pathItems } from './pathActions';
 
   const DRAG_THRESHOLD = 4;
+
+  let menu = $state<{ id: string; anchor: HTMLElement } | null>(null);
+
+  // Shift+F10 and the Menu key arrive here as well: the browser turns them into the same event on the focused tab.
+  function oncontextmenu(e: MouseEvent, id: string) {
+    e.preventDefault();
+    menu = { id, anchor: (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[role="tab"]')! };
+  }
+
+  function menuItems(id: string): Array<MenuItem | null> {
+    const i = documents.list.findIndex((d) => d.id === id);
+    const doc = documents.list[i];
+    if (!doc) return [];
+    const keys = (command: string) => formatKeys(effectiveKeys(command), getContext().platform) || undefined;
+    return [
+      { label: t('tabs.closeThis'), keys: keys('file.close'), run: () => void documents.close(id) },
+      { label: t('file.closeOthers'), disabled: !documents.list.some((d) => d.id !== id && !d.pinned), run: () => void documents.closeOthers(id) },
+      { label: t('tabs.closeRight'), disabled: !documents.list.slice(i + 1).some((d) => !d.pinned), run: () => void documents.closeRight(id) },
+      { label: t('file.reopenClosed'), keys: keys('file.reopenClosed'), disabled: documents.closed.length === 0, run: () => void documents.reopenClosed() },
+      null,
+      { label: t(doc.pinned ? 'tabs.unpin' : 'file.pin'), run: () => documents.togglePin(id) },
+      null,
+      ...pathItems(doc.path),
+    ];
+  }
 
   let strip: HTMLDivElement;
 
@@ -19,6 +47,13 @@
   let settling = $state(false);
   let suppressClick = false;
   let pending: { id: string; index: number; x: number; pointerId: number; rects: DOMRect[] } | null = null;
+
+  // The active tab is always on screen, also with more tabs than fit.
+  $effect(() => {
+    void documents.activeId;
+    void documents.list.length;
+    strip.querySelector<HTMLElement>('.tab.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  });
 
   function offsetFor(index: number): number {
     if (!drag) return 0;
@@ -127,7 +162,9 @@
       class:active
       class:dragging={drag?.id === doc.id}
       class:settling
+      class:pinned={doc.pinned}
       data-dirty={dirty}
+      oncontextmenu={(e) => oncontextmenu(e, doc.id)}
       style:transform={drag ? `translateX(${offsetFor(i)}px)` : undefined}
       onauxclick={(e) => onauxclick(e, doc.id)}
       onmousedown={onauxmousedown}
@@ -150,9 +187,13 @@
         {#if dirty}<span class="sr-only">{t('tabs.unsaved')}</span>{/if}
       </button>
       {#if dirty}<span class="dot" aria-hidden="true"></span>{/if}
+      {#if doc.pinned}
+      <button type="button" class="close" tabindex="-1" aria-label={t('tabs.unpinName', { name: doc.name })} title={t('tabs.unpin')} onclick={() => documents.togglePin(doc.id)}><Icon name="pin" size={14} /></button>
+      {:else}
       <button type="button" class="close" tabindex="-1" aria-label={t('tabs.close', { name: doc.name })} onclick={() => void documents.close(doc.id)}>
         <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" /></svg>
       </button>
+      {/if}
     </div>
   {/each}
   <button type="button" class="new" aria-label={t('tabs.new')} onclick={() => void execute('file.new')}>
@@ -172,11 +213,16 @@
 </div>
 </div>
 
+{#if menu}
+  {@const m = menu}
+  <Menu anchor={m.anchor} label={t('tabs.menu')} items={menuItems(m.id)} onclose={() => (menu = null)} />
+{/if}
+
 <style>
   .bar {
     display: flex;
     align-items: stretch;
-    height: 34px;
+    height: var(--tab-height);
     background: var(--bg-chrome);
     border-bottom: 1px solid var(--border-subtle);
   }
@@ -319,6 +365,7 @@
     opacity: 0;
     transition: opacity var(--motion-fast);
   }
+  .tab.pinned:not([data-dirty='true']) .close,
   .tab.active .close,
   .tab:hover .close,
   .tab:focus-within .close,

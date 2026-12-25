@@ -2,7 +2,10 @@ import { t } from '../../i18n/t';
 import { openDialog, type DialogKind } from '../../state/ui.svelte';
 import type { Command } from '../registry';
 import { checkForUpdates, installUpdate, updates } from '../../state/updates.svelte';
-import { later, NOT_YET, registerAll } from './util';
+import { openExternal } from '../../ipc/api';
+import { NOT_YET, registerAll } from './util';
+
+const ISSUES_URL = 'https://github.com/benedictusrey/MarkFlow/issues';
 
 const dialog = (id: string, icon: string, kind: DialogKind): Command => ({
   id,
@@ -35,7 +38,7 @@ export function helpCommands(): Command[] {
       enabled: () => updates.found !== null && !updates.busy,
       run: () => installUpdate(),
     },
-    later('help.reportIssue', t('help.reportIssue'), 'bug'),
+    { id: 'help.reportIssue', title: t('help.reportIssue'), icon: 'bug', run: () => void openExternal(ISSUES_URL) },
   ];
 }
 

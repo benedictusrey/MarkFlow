@@ -18,6 +18,9 @@
     void templatesList().then((list) => (mine = list), () => {});
   });
 
+  /** What the template holds, in a line: its section headings. */
+  const outline = (text: string) => [...text.matchAll(/^##+ +(.+)$/gm)].map((m) => m[1]).slice(0, 4).join(', ');
+
   /** A new untitled document holding `text`; its name follows its first heading. */
   function create(text: string) {
     const id = documents.newUntitled();
@@ -40,7 +43,7 @@
   <h3>{t('new.templates')}</h3>
   <ul class="grid">
     {#each bundled as tpl (tpl.name)}
-      <li><button type="button" class="card" onclick={() => create(tpl.text)}>{tpl.name}</button></li>
+      <li><button type="button" class="card" onclick={() => create(tpl.text)}><span>{tpl.name}</span><span class="peek" aria-hidden="true">{outline(tpl.text)}</span></button></li>
     {/each}
   </ul>
 
@@ -73,7 +76,7 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
     gap: var(--space-4);
     margin: 0;
     padding: 0 var(--space-5);
@@ -81,7 +84,8 @@
   }
   .card {
     inline-size: 100%;
-    padding: var(--space-6) var(--space-5);
+    block-size: 100%;
+    padding: var(--space-5);
     border: 1px solid var(--border-control);
     border-radius: var(--radius-menu);
     background: var(--bg-panel);
@@ -89,6 +93,12 @@
     font: inherit;
     text-align: start;
     cursor: default;
+  }
+  .peek {
+    display: block;
+    margin-block-start: var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
   .card:hover {
     border-color: var(--accent);

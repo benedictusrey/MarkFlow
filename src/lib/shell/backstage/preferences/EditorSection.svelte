@@ -1,10 +1,17 @@
 <script lang="ts">
   import { t } from '../../../i18n/t';
-  import { settings, update } from '../../../state/settings.svelte';
+  import { settings, update, type EditorFont } from '../../../state/settings.svelte';
+  import ChoiceRow from './ChoiceRow.svelte';
   import NumberRow from './NumberRow.svelte';
   import ToggleRow from './ToggleRow.svelte';
 </script>
 
+<ChoiceRow
+  label={t('prefs.editorFont')}
+  value={settings.editor.font}
+  options={(['mono', 'system', 'sans', 'serif'] satisfies EditorFont[]).map((value) => ({ value, label: t(`prefs.editorFont.${value}`) }))}
+  onchange={(font) => void update({ editor: { font } })}
+/>
 <NumberRow label={t('prefs.fontSize')} value={settings.editor.fontSize} min={10} max={32} step={1} unit="px" onchange={(fontSize) => void update({ editor: { fontSize } })} />
 <NumberRow label={t('prefs.lineHeight')} value={settings.editor.lineHeight} min={1.2} max={2.4} step={0.05} onchange={(lineHeight) => void update({ editor: { lineHeight } })} />
 <ToggleRow label={t('prefs.lineNumbers')} checked={settings.editor.lineNumbers} onchange={(lineNumbers) => void update({ editor: { lineNumbers } })} />

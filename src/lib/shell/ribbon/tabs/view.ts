@@ -44,6 +44,16 @@ export const viewTab: RibbonTabDef = {
       ],
     },
     {
+      id: 'page',
+      label: 'ribbon.group.page',
+      priority: 2,
+      icon: 'file-text',
+      items: [
+        { kind: 'button', command: 'view.pageView', keyTip: 'PV' },
+        { kind: 'dropdown', label: 'view.width', icon: 'between-vertical-start', keyTip: 'PW', items: ['view.width.narrow', 'view.width.normal', 'view.width.wide', 'view.width.full'] },
+      ],
+    },
+    {
       id: 'zoom',
       label: 'ribbon.group.zoom',
       priority: 2,

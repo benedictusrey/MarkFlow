@@ -14,6 +14,8 @@
   import type { Eol } from '../ipc/api';
   import { encodingLabel, reopenChoices, sameChoice, saveChoices } from './encodings';
   import Popover from './Popover.svelte';
+  import { readability } from '../review/insights';
+  import { GOAL_MAX, goalOf, setGoal } from '../state/goal.svelte';
   import { docStats, readingTime, type DocStats } from './stats';
 
   /** A change in the text waits this long before it is counted. */
@@ -59,7 +61,10 @@
     return () => clearTimeout(timer);
   });
 
-  const wordsLabel = $derived(stats.words === 1 ? t('status.word') : t('status.words', { count: number.format(stats.words) }));
+  const goal = $derived(goalOf(doc));
+  // Worked out only while the panel is open.
+  const ease = $derived(ui.statusMenu === 'stats' ? readability(doc.text) : null);
+  const wordsLabel = $derived(goal ? t('status.goal', { count: number.format(stats.words), goal: number.format(goal) }) : stats.words === 1 ? t('status.word') : t('status.words', { count: number.format(stats.words) }));
   const reading = $derived.by(() => {
     const r = readingTime(stats.words);
     return r.kind === 'none' ? t('stats.readingNone') : r.kind === 'under' ? t('stats.readingUnder') : t('stats.readingMinutes', { n: r.minutes });
@@ -199,7 +204,18 @@
           <dd>{number.format(stats.characters)}</dd>
           <dt>{t('stats.reading')}</dt>
           <dd>{reading}</dd>
+          {#if ease}
+            <dt title={t('stats.easeHint')}>{t('stats.ease')}</dt>
+            <dd>{t('stats.easeValue', { ease: Math.round(Math.min(100, Math.max(0, ease.ease))), level: t(ease.ease >= 60 ? 'stats.easy' : ease.ease >= 30 ? 'stats.medium' : 'stats.hard') })}</dd>
+            <dt>{t('stats.grade')}</dt>
+            <dd>{Math.max(0, Math.round(ease.grade))}</dd>
+          {/if}
         </dl>
+        <label class="goal">
+          <span>{t('stats.goal')}</span>
+          <input type="number" min="0" max={GOAL_MAX} step="100" placeholder={t('stats.goalNone')} value={goal || ''} onchange={(e) => void setGoal(doc, Number(e.currentTarget.value))} />
+        </label>
+        {#if goal}<progress max={goal} value={Math.min(goal, stats.words)} aria-label={t('stats.goal')}></progress>{/if}
       {/snippet}
     </Popover>
   {/if}
@@ -300,13 +316,18 @@
   .status {
     display: flex;
     align-items: stretch;
-    block-size: 24px;
+    block-size: var(--status-height);
     padding-inline: var(--space-2);
     background: var(--bg-chrome);
     border-block-start: 1px solid var(--border-subtle);
     color: var(--text-muted);
     font-size: var(--text-sm);
     user-select: none;
+    /* Counting up must not push the items beside it about. */
+    font-variant-numeric: tabular-nums;
+  }
+  .item:first-child {
+    min-inline-size: 100px;
   }
   .item,
   .plain {
@@ -368,6 +389,41 @@
     margin: 0;
     text-align: end;
     font-variant-numeric: tabular-nums;
+  }
+
+  .goal {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-7);
+    padding: var(--space-3) var(--space-5);
+    border-block-start: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+  }
+  .goal input {
+    inline-size: 88px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-control);
+    background: var(--bg-editor);
+    color: var(--text-primary);
+    font: inherit;
+  }
+  progress {
+    display: block;
+    inline-size: calc(100% - 2 * var(--space-5));
+    block-size: 4px;
+    margin: 0 var(--space-5) var(--space-4);
+    border: 0;
+    border-radius: 2px;
+    background: var(--border-subtle);
+    overflow: hidden;
+  }
+  progress::-webkit-progress-bar {
+    background: transparent;
+  }
+  progress::-webkit-progress-value {
+    background: var(--accent);
   }
 
   .view {

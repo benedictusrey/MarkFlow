@@ -9,6 +9,7 @@ import {
   recoveryFlush,
   recoveryPush,
   sessionEnding,
+  sessionGet,
   startupPaths,
   startupTask,
   type JumpTask,
@@ -16,10 +17,15 @@ import {
 import { activeEditor, editorEditable } from '../editor/active';
 import { insertImageFiles, isImagePath } from '../editor/paste';
 import { documents } from './documents.svelte';
+import { startAutosave } from './autosave.svelte';
 import { startPersistence } from './persist.svelte';
+import { openFolderAt } from './workspace.svelte';
+
+/** How long the start waits for the files of the last session. */
+const SESSION_WAIT_MS = 500;
 
 async function openAll(paths: string[]): Promise<void> {
-  for (const p of paths) await documents.open(p);
+  if (paths.length > 0) await documents.openMany(paths);
 }
 
 /** A Jump List task: a new untitled tab, or the open dialog. */
@@ -68,23 +74,32 @@ export async function startLifecycle(): Promise<() => void> {
       // Not running inside the Tauri shell (unit tests, plain browser): nothing to listen to.
     }
   };
-  await listen(() => onOpenPaths((paths) => void openAll(paths)));
-  await listen(() => onJumpTask(runTask));
-  await listen(() => onFilesDropped((paths, at) => void filesDropped(paths, at)));
-  await listen(() => onDocChanged((c) => void documents.handleExternal(c.path, c.kind)));
-  await listen(() => onCloseRequested(closeRequested));
+  // Everything is asked for at once: one round trip to the backend instead of eight in a row. Outside the Tauri shell
+  // each of these fails, and there is nothing to open.
+  const listening = Promise.all([
+    listen(() => onOpenPaths((paths) => void openAll(paths))),
+    listen(() => onJumpTask(runTask)),
+    listen(() => onFilesDropped((paths, at) => void filesDropped(paths, at))),
+    listen(() => onDocChanged((c) => void documents.handleExternal(c.path, c.kind))),
+    listen(() => onCloseRequested(closeRequested)),
+  ]);
+  const named = startupPaths().catch((): string[] => []);
+  const task = startupTask().catch(() => null);
+  const last = sessionGet().catch(() => null);
   // Unsaved work from the last session comes back before any file named on the command line opens.
   await documents.recoverSession();
-  stops.push(startPersistence());
-  try {
-    await openAll(await startupPaths());
-  } catch {
-    // No launch arguments available.
-  }
-  try {
-    runTask(await startupTask());
-  } catch {
-    // Not running inside the Tauri shell.
-  }
+  const restored = last
+    .then(async (session) => {
+      if (session?.files?.length) await documents.restore(session);
+      if (session?.folder) void openFolderAt(session.folder, true);
+    })
+    .finally(() => (documents.restoring = false));
+  // A share that is away takes many seconds to say so: past this the start goes on and the session joins later.
+  const slow = new Promise<true>((r) => setTimeout(() => r(true), SESSION_WAIT_MS));
+  if ((await Promise.race([restored, slow])) === true) documents.restoring = true;
+  stops.push(startPersistence(), startAutosave());
+  await openAll(await named);
+  runTask(await task);
+  await listening;
   return () => stops.forEach((stop) => stop());
 }

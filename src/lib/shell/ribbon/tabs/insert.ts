@@ -78,6 +78,7 @@ export const insertTab: RibbonTabDef = {
         { kind: 'button', command: 'insert.time', keyTip: 'YT' },
         { kind: 'button', command: 'insert.symbol', keyTip: 'SY' },
         { kind: 'button', command: 'insert.emoji', keyTip: 'EM' },
+        { kind: 'button', command: 'insert.quickParts', keyTip: 'QP' },
       ],
     },
   ],

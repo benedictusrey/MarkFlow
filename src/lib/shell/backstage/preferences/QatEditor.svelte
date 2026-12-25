@@ -3,6 +3,7 @@
   import { all, get, subscribe } from '../../../commands/registry';
   import { t } from '../../../i18n/t';
   import { settings, update } from '../../../state/settings.svelte';
+  import Icon from '../../Icon.svelte';
 
   let query = $state('');
   let version = $state(0);
@@ -37,9 +38,9 @@
       {#each current as id, i (id)}
         <li>
           <span class="title">{titleOf(id)}</span>
-          <button type="button" aria-label={t('prefs.qatUp', { name: titleOf(id) })} disabled={i === 0} onclick={() => move(i, -1)}>{t('prefs.up')}</button>
-          <button type="button" aria-label={t('prefs.qatDown', { name: titleOf(id) })} disabled={i === current.length - 1} onclick={() => move(i, 1)}>{t('prefs.down')}</button>
-          <button type="button" aria-label={t('prefs.qatRemove', { name: titleOf(id) })} onclick={() => write(current.filter((x) => x !== id))}>{t('prefs.remove')}</button>
+          <button type="button" aria-label={t('prefs.qatUp', { name: titleOf(id) })} disabled={i === 0} class="small" title={t('prefs.up')} onclick={() => move(i, -1)}><Icon name="chevron-up" /></button>
+          <button type="button" aria-label={t('prefs.qatDown', { name: titleOf(id) })} disabled={i === current.length - 1} class="small" title={t('prefs.down')} onclick={() => move(i, 1)}><Icon name="chevron-down" /></button>
+          <button type="button" aria-label={t('prefs.qatRemove', { name: titleOf(id) })} onclick={() => write(current.filter((x) => x !== id))} class="small" title={t('prefs.remove')}><Icon name="x" /></button>
         </li>
       {/each}
     </ol>
@@ -108,6 +109,16 @@
     font: inherit;
     font-size: var(--text-sm);
     cursor: default;
+  }
+  .small {
+    display: grid;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-muted);
   }
   button:hover:not(:disabled) {
     border-color: var(--accent);

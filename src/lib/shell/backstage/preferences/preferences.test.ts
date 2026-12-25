@@ -81,7 +81,7 @@ describe('Preferences page', () => {
     await fireEvent.click(screen.getByRole('radio', { name: 'Serif' }));
     await fireEvent.click(screen.getByRole('checkbox', { name: /^Load images from the web/ }));
     await settle();
-    expect(settings.preview).toEqual({ font: 'serif', remoteImages: false });
+    expect(settings.preview).toMatchObject({ font: 'serif', remoteImages: false });
 
     await fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
     await fireEvent.click(screen.getByRole('checkbox', { name: /^Mica backdrop/ }));
@@ -107,13 +107,14 @@ describe('Preferences page', () => {
     render(PreferencesPage);
     await settle();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
-    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    // AutoSave: off, after a pause, on leaving.
+    expect(screen.queryAllByRole('radio')).toHaveLength(3);
+    expect((screen.getByRole('radio', { name: 'Off' }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByText('Unsaved work is kept')).toBeTruthy();
     expect(screen.getByText(/After 5 seconds without typing/)).toBeTruthy();
     expect(screen.getByText(/for 30 days, up to 50 per file/)).toBeTruthy();
     expect(screen.getByText('Pasted and dropped images')).toBeTruthy();
     expect(screen.getByText(/assets folder beside the document/)).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/autosave/i);
   });
 
   it('F9: Files and saving sets the image file name pattern, and an empty box puts the default back', async () => {

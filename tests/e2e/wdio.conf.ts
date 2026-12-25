@@ -51,6 +51,8 @@ export const config: WebdriverIO.Config = {
 
   // Start tauri-driver (which proxies to msedgedriver) before the session.
   beforeSession: () => {
+    // Each spec starts with one empty document, not with the files of the spec before it.
+    fs.rmSync(path.join(process.env.MARKFLOW_DATA_DIR!, 'MarkFlow', 'session.json'), { force: true });
     tauriDriver = spawn(tauriDriverExe, ['--native-driver', nativeDriver], {
       stdio: [null, process.stdout, process.stderr],
     });

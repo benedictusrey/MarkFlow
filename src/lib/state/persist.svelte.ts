@@ -1,6 +1,6 @@
 // Keeps the backend informed: which files are open (for change detection) and which documents hold
 // unsaved work (for hot exit).
-import { recoveryPush, watchSet } from '../ipc/api';
+import { recoveryPush, sessionSet, watchSet } from '../ipc/api';
 import { documents } from './documents.svelte';
 
 /** A change to the unsaved set is sent this long after the last edit. */
@@ -26,6 +26,26 @@ export function startPersistence(): () => void {
       const paths = documents.list.map((d) => d.path).filter((p): p is string => p !== null);
       watchSet(paths).catch(() => {});
     });
+    // What is open, for the next start. A quit closes tabs one by one, and that is not what was open.
+    let sessionTimer: ReturnType<typeof setTimeout> | undefined;
+    let first = true;
+    const remember = () => {
+      clearTimeout(sessionTimer);
+      if (documents.quitting || documents.restoring) return;
+      const files = documents.list.flatMap((d) => (d.path === null || d.linkOnly ? [] : [{ path: d.path, pinned: d.pinned }]));
+      sessionSet({ files, active: documents.active.path, folder: documents.folder }).catch(() => {});
+    };
+    documents.beforeQuit = remember;
+    $effect(() => {
+      // Read here so the effect knows them all.
+      void documents.list.map((d) => [d.path, d.pinned]);
+      void [documents.activeId, documents.folder, documents.restoring];
+      clearTimeout(sessionTimer);
+      // Nothing has changed yet at the start.
+      if (!first) sessionTimer = setTimeout(remember, PUSH_DELAY_MS);
+      first = false;
+      return () => clearTimeout(sessionTimer);
+    });
     $effect(() => {
       // Reading the snapshot subscribes to every document's text, path and saved state.
       void documents.snapshot();
@@ -37,6 +57,7 @@ export function startPersistence(): () => void {
     });
   });
   return () => {
+    documents.beforeQuit = null;
     window.removeEventListener('pagehide', leaving);
     clearTimeout(timer);
     stopEffects();

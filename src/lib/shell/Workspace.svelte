@@ -22,6 +22,7 @@
   import { t } from '../i18n/t';
   import Preview from '../reader/Preview.svelte';
   import { documents } from '../state/documents.svelte';
+  import { update } from '../state/settings.svelte';
   import { setMode, setSplitPct, SPLIT_MAX, SPLIT_MIN, ui } from '../state/ui.svelte';
 
   const showEditor = $derived(ui.split || ui.mode === 'markdown');
@@ -255,7 +256,9 @@
     const r = work.getBoundingClientRect();
     setSplitPct(((e.clientX - r.left) / r.width) * 100);
   }
+  const keepSplit = () => void update({ ui: { splitPct: ui.splitPct } }).catch(() => {});
   function dragEnd() {
+    if (dragging) keepSplit();
     dragging = false;
   }
   function onDividerKey(e: KeyboardEvent) {
@@ -265,6 +268,7 @@
     else if (e.key === 'End') setSplitPct(SPLIT_MAX);
     else return;
     e.preventDefault();
+    keepSplit();
   }
 </script>
 

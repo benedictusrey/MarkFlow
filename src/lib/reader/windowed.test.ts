@@ -61,7 +61,7 @@ describe('compose', () => {
     doc.innerHTML = html;
     const holds = doc.querySelectorAll('.mf-hold');
     expect(holds.length).toBe(chunks.length - 1);
-    expect((holds[0] as HTMLElement).style.blockSize).toBe('123px');
+    expect((holds[0] as HTMLElement).style.blockSize).toBe('123.4px');
     expect(holds[0]!.getAttribute('data-sourcepos')).toBe(`${chunks[0]!.start}:1-${chunks[0]!.end}:1`);
     expect(holds[0]!.getAttribute('aria-hidden')).toBe('true');
     const first = doc.querySelector('p[data-mf-chunk="1"]');

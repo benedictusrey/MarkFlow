@@ -8,6 +8,7 @@ import {
   docOpen,
   docReopen,
   docSave,
+  docxOpen,
   recentAdd,
   recoveryClear,
   recoveryList,
@@ -15,6 +16,7 @@ import {
   type DocErrorInfo,
   type Eol,
   type LoadedDoc,
+  type Session,
   type SnapshotDoc,
 } from '../ipc/api';
 import { headingOf, headingTitle, safeFileName } from './titles';
@@ -49,6 +51,8 @@ export interface Doc {
   linkOnly: boolean;
   /** The last save failed because the text holds characters the encoding cannot store: Save as writes UTF-8 (F2). */
   unencodable: boolean;
+  /** Kept at the start of the tabs, and by Close others. */
+  pinned: boolean;
 }
 
 export type SaveStatus = 'saved' | 'edited' | 'saving' | 'failed';
@@ -79,6 +83,8 @@ export interface CompareState {
   docId: string;
   name: string;
   lines: DiffLine[];
+  /** Only shown: there is nothing to choose between. */
+  readOnly?: boolean;
 }
 
 /** Above this many characters a document is large: suggestions, completions and image previews are off (A10). */
@@ -86,6 +92,8 @@ export const LARGE_FILE_CHARS = 5_000_000;
 
 /** How long a "Reloaded from disk" note stays up. */
 const INFO_BAR_MS = 4000;
+
+const isWord = (path: string) => /\.docx$/i.test(path);
 
 export function basename(path: string): string {
   return path.split(/[\\/]/).pop() || path;
@@ -122,6 +130,10 @@ class Documents {
   quit: QuitPrompt | null = $state(null);
   bar: Bar | null = $state(null);
   compare: CompareState | null = $state(null);
+  /** The last session is still being read although the start went on: it is not written over, and takes no focus. */
+  restoring = $state(false);
+  /** Files closed in this run, the last one last. */
+  closed: string[] = $state([]);
   /** Set once a quit has completed: nothing more is snapshotted for the next launch. */
   exiting = false;
   /** The last session could not be checked: the saved snapshot is left alone until the user edits. */
@@ -129,6 +141,10 @@ class Documents {
   /** Folder chosen with Open folder; the sidebar reads it in a later task. */
   folder: string | null = $state(null);
 
+  /** Called when a quit begins, while every document is still open. */
+  beforeQuit: (() => void) | null = null;
+  /** Called when a file was opened from the disk as a new tab. */
+  afterOpen: (() => void) | null = null;
   /** Set by the editor: hands over typing it has not pushed yet (large documents are debounced). */
   beforeRead: (() => void) | null = null;
   /** Set by the editor: brings generated content (the table of contents) up to date before a document is written. */
@@ -164,6 +180,7 @@ class Documents {
     this.quit = null;
     this.bar = null;
     this.compare = null;
+    this.closed = [];
     this.exiting = false;
     this.recoveryFailed = false;
     this.#conflicts.clear();
@@ -272,10 +289,31 @@ class Documents {
     this.#showPendingConflict(this.activeId);
   }
 
+  /** A quit is being asked about or carried out. */
+  get quitting(): boolean {
+    return this.#quitting !== null || this.exiting;
+  }
+
+  hasConflict(id: string): boolean {
+    return this.#conflicts.has(id);
+  }
+
+  /** Pinned tabs come first; a tab moves within its own group. */
   move(from: number, to: number): void {
+    const pins = this.list.filter((d) => d.pinned).length;
+    to = this.list[from]?.pinned ? Math.min(to, pins - 1) : Math.max(to, pins);
     if (from === to || from < 0 || to < 0 || from >= this.list.length || to >= this.list.length) return;
     const [d] = this.list.splice(from, 1);
     this.list.splice(to, 0, d!);
+  }
+
+  togglePin(id: string): void {
+    const from = this.list.findIndex((d) => d.id === id);
+    if (from === -1) return;
+    const pins = this.list.filter((d) => d.pinned).length;
+    const [d] = this.list.splice(from, 1);
+    this.list.splice(d!.pinned ? pins - 1 : pins, 0, d!);
+    this.list.find((x) => x.id === id)!.pinned = !d!.pinned;
   }
 
   #nextUntitledName(): string {
@@ -291,8 +329,8 @@ class Documents {
   }
 
   #add(
-    doc: Omit<Doc, 'id' | 'savedEncoding' | 'savedBom' | 'savedEol' | 'saving' | 'saveFailure' | 'encodingChosen' | 'linkOnly' | 'unencodable'> &
-      Partial<Pick<Doc, 'savedEncoding' | 'savedBom' | 'savedEol' | 'linkOnly'>>,
+    doc: Omit<Doc, 'id' | 'savedEncoding' | 'savedBom' | 'savedEol' | 'saving' | 'saveFailure' | 'encodingChosen' | 'linkOnly' | 'unencodable' | 'pinned'> &
+      Partial<Pick<Doc, 'savedEncoding' | 'savedBom' | 'savedEol' | 'linkOnly' | 'pinned'>>,
   ): string {
     const id = `d${++this.#seq}`;
     this.list.push({
@@ -305,6 +343,7 @@ class Documents {
       saveFailure: null,
       encodingChosen: false,
       unencodable: false,
+      pinned: false,
       ...doc,
     });
     this.activeId = id;
@@ -329,40 +368,101 @@ class Documents {
     });
   }
 
-  /** Open `path`, or ask for files when none is given. Returns the document id (the last one opened). */
-  async open(path?: string): Promise<string | null> {
-    if (path === undefined) {
-      const picked = await dialogOpen('file', true);
-      let last: string | null = null;
-      for (const p of picked) last = (await this.open(p)) ?? last;
-      return last;
+  /** The one Untitled tab nobody has touched, which gives way to a file. */
+  #starter(): string | null {
+    const lone = this.list.length === 1 ? this.list[0]! : null;
+    return lone && lone.path === null && lone.text === '' && lone.savedText === '' ? lone.id : null;
+  }
+
+  #addFile(l: LoadedDoc, pinned = false): string {
+    const starter = this.#starter();
+    const id = this.#add({
+      path: l.path,
+      name: basename(l.path),
+      text: l.text,
+      savedText: l.text,
+      encoding: l.encoding,
+      bom: l.bom,
+      eol: l.eol,
+      mixedEol: l.mixedEol,
+      lossy: l.lossy,
+      mtime: l.mtime,
+      missing: false,
+      untitledName: '',
+      linkOnly: l.linkOnly === true,
+      pinned,
+    });
+    if (starter) this.list = this.list.filter((d) => d.id !== starter);
+    return id;
+  }
+
+  /** A Word document becomes a new, unsaved Markdown document; the Word file stays as it is. */
+  async #importWord(path: string): Promise<string | null> {
+    const file = basename(path);
+    try {
+      const { text, pictures } = await docxOpen(path);
+      const starter = this.#starter();
+      const id = this.newUntitled();
+      if (starter) this.list = this.list.filter((d) => d.id !== starter);
+      this.list.find((d) => d.id === id)!.untitledName = file.replace(/\.docx$/i, '');
+      this.setText(id, text);
+      this.bar = { tone: 'info', message: t(pictures ? 'bar.wordOpenedPictures' : 'bar.wordOpened', { name: file, count: pictures }) };
+      return id;
+    } catch (e) {
+      this.bar = { tone: 'error', message: t('bar.openFailed', { name: file, reason: this.#openReason(asDocError(e)) }) };
+      return null;
     }
-    const existing = this.list.find((d) => d.path !== null && samePath(d.path, path));
+  }
+
+  /** Bring back the files of the last session in their order. What cannot be read is left out without a word. */
+  async restore(s: Session): Promise<void> {
+    const reads = await Promise.all(s.files.map((f) => (this.#byPath(f.path) ? null : docOpen(f.path).catch(() => null))));
+    const recovered = this.#starter() ? null : this.activeId;
+    reads.forEach((l, i) => {
+      if (l && !this.#byPath(l.path)) this.#addFile(l, s.files[i]!.pinned);
+    });
+    // Recovered documents take the place and the pin they had; those without a file come last.
+    const place = (d: Doc) => s.files.findIndex((f) => d.path !== null && samePath(f.path, d.path));
+    for (const d of this.list) d.pinned ||= s.files[place(d)]?.pinned === true;
+    const rank = (d: Doc) => (d.pinned ? 0 : 1e6) + (place(d) === -1 ? 1e5 : place(d));
+    this.list = [...this.list].sort((a, b) => rank(a) - rank(b));
+    const active = s.active === null ? undefined : this.#byPath(s.active);
+    this.activeId = (this.restoring ? (recovered ?? active?.id) : (active?.id ?? recovered)) ?? this.list[0]!.id;
+  }
+
+  /** Open the file closed last that is not open now. */
+  async reopenClosed(): Promise<string | null> {
+    while (this.closed.length > 0) {
+      const path = this.closed.pop()!;
+      if (!this.#byPath(path)) return this.open(path);
+    }
+    return null;
+  }
+
+  /** Open several files: read at the same time, tabs in the order given. Returns the id of the last one opened. */
+  async openMany(paths: string[]): Promise<string | null> {
+    if (paths.length === 1) return this.open(paths[0]!);
+    const reads = paths.map((p) => (this.#byPath(p) || isWord(p) ? undefined : docOpen(p)));
+    // Each answer is looked at in its turn; one that fails early must not count as unhandled until then.
+    reads.forEach((r) => r?.catch(() => {}));
+    let last: string | null = null;
+    for (const [i, p] of paths.entries()) last = (await this.open(p, reads[i])) ?? last;
+    return last;
+  }
+
+  /** Open `path`, or ask for files when none is given. Returns the document id (the last one opened). `read` is the file being read already. */
+  async open(path?: string, read?: Promise<LoadedDoc>): Promise<string | null> {
+    if (path === undefined) return this.openMany(await dialogOpen('file', true));
+    if (isWord(path)) return this.#importWord(path);
+    const existing = this.#byPath(path);
     if (existing) {
       this.activeId = existing.id;
       return existing.id;
     }
     try {
-      const l = await docOpen(path);
-      // A lone, untouched Untitled tab gives way to the file.
-      const lone = this.list.length === 1 ? this.list[0]! : null;
-      const replace = lone && lone.path === null && lone.text === '' && lone.savedText === '' ? lone.id : null;
-      const id = this.#add({
-        path: l.path,
-        name: basename(l.path),
-        text: l.text,
-        savedText: l.text,
-        encoding: l.encoding,
-        bom: l.bom,
-        eol: l.eol,
-        mixedEol: l.mixedEol,
-        lossy: l.lossy,
-        mtime: l.mtime,
-        missing: false,
-        untitledName: '',
-        linkOnly: l.linkOnly === true,
-      });
-      if (replace) this.list = this.list.filter((d) => d.id !== replace);
+      const l = await (read ?? docOpen(path));
+      const id = this.#addFile(l);
+      this.afterOpen?.();
       void this.#recent(l.path, 'file');
       // A10: say why a large document behaves differently.
       if (l.text.length > LARGE_FILE_CHARS) this.bar = { tone: 'info', message: t('bar.largeFile', { name: basename(l.path) }) };
@@ -430,10 +530,10 @@ class Documents {
    * Write `doc` to `path`; on failure raise the error bar for `doc` and return null. With `expectedMtime` the file
    * must still have the timestamp it had when it was loaded or last saved: `'changed'` when it does not (F10).
    */
-  async #write(doc: Doc, path: string, encoding: string, bom: boolean, expectedMtime: number | null = null) {
+  async #write(doc: Doc, path: string, encoding: string, bom: boolean, expectedMtime: number | null = null, auto = false) {
     doc.saving = true;
     try {
-      return await docSave(path, doc.text, encoding, bom, doc.eol, expectedMtime);
+      return await docSave(path, doc.text, encoding, bom, doc.eol, expectedMtime, auto);
     } catch (e) {
       const err = asDocError(e);
       if (err.kind === 'ChangedOnDisk') return 'changed' as const;
@@ -502,11 +602,12 @@ class Documents {
     );
   }
 
-  async save(id: string): Promise<boolean> {
-    return this.#save(id, true);
+  /** `auto`: AutoSave asked, so the file does not move up in the recent list and the history keeps fewer versions. */
+  async save(id: string, auto = false): Promise<boolean> {
+    return this.#save(id, true, auto);
   }
 
-  async #save(id: string, retry: boolean): Promise<boolean> {
+  async #save(id: string, retry: boolean, auto = false): Promise<boolean> {
     const ready = this.#prepare(id);
     if (ready) await ready;
     const doc = this.list.find((d) => d.id === id);
@@ -527,7 +628,7 @@ class Documents {
     }
     const { text, encoding, bom, eol } = doc;
     const expected = doc.mtime > 0 && !doc.missing ? doc.mtime : null;
-    const info = await this.#write(doc, doc.path, encoding, bom, expected);
+    const info = await this.#write(doc, doc.path, encoding, bom, expected, auto);
     if (info === 'changed') return this.#changedOnDisk(doc, retry);
     if (!info) return false;
     doc.savedText = text;
@@ -542,7 +643,7 @@ class Documents {
     doc.missing = false;
     this.#conflicts.delete(doc.id);
     if (this.bar?.docId === doc.id || this.bar?.conflictDocId === doc.id || this.bar?.encodingDocId === doc.id) this.bar = null;
-    void this.#recent(doc.path, 'file');
+    if (!auto) void this.#recent(doc.path, 'file');
     this.afterSave?.(doc);
     this.savedListeners.forEach((f) => f(doc.path));
     return true;
@@ -693,6 +794,8 @@ class Documents {
   discard(id: string): void {
     const i = this.list.findIndex((d) => d.id === id);
     if (i === -1) return;
+    const { path, linkOnly } = this.list[i]!;
+    if (path !== null && !linkOnly) this.closed = [...this.closed.filter((p) => !samePath(p, path)), path].slice(-20);
     this.#conflicts.delete(id);
     if (this.compare?.docId === id) this.compare = null;
     if (this.bar?.conflictDocId === id) this.bar = null;
@@ -723,18 +826,36 @@ class Documents {
 
   /** Close every tab, one at a time; stops when the user cancels. */
   async closeAll(): Promise<boolean> {
+    return this.#closeEach([...this.list]);
+  }
+
+  /** Close every tab but this one and the pinned ones. */
+  async closeOthers(id: string): Promise<boolean> {
+    return this.#closeEach(this.list.filter((d) => d.id !== id && !d.pinned), id);
+  }
+
+  /** Close the tabs after this one; pinned ones stay. */
+  async closeRight(id: string): Promise<boolean> {
+    return this.#closeEach(this.list.slice(this.list.findIndex((d) => d.id === id) + 1).filter((d) => !d.pinned), id);
+  }
+
+  /** `stay`: the tab to show once the others are gone. */
+  async #closeEach(docs: Doc[], stay?: string): Promise<boolean> {
     this.beforeRead?.();
-    for (const d of [...this.list]) {
+    for (const d of docs) {
       if (!this.list.some((x) => x.id === d.id)) continue;
-      this.activeId = d.id;
+      // Shown only when there is a question about it.
+      if (stay === undefined || this.isDirty(d.id)) this.activeId = d.id;
       if (!(await this.close(d.id))) return false;
     }
+    if (stay !== undefined) this.activate(stay);
     return true;
   }
 
   /** Ask what to do with unsaved work before the app exits. True when it may exit. */
   requestQuit(): Promise<boolean> {
     this.beforeRead?.();
+    if (!this.#quitting) this.beforeQuit?.();
     this.#quitting ??= this.#runQuit()
       .then(async (ok) => {
         if (ok) await this.#endSession();
@@ -899,6 +1020,19 @@ class Documents {
     }
   }
 
+  /** My unsaved text against the file as it is on the disk now, to look at. */
+  async compareWithSaved(id: string): Promise<void> {
+    this.beforeRead?.();
+    const d = this.list.find((x) => x.id === id);
+    if (!d || d.path === null) return;
+    try {
+      const disk = await docOpen(d.path);
+      this.compare = { docId: id, name: d.name, lines: await diffLines(d.text, disk.text), readOnly: true };
+    } catch {
+      this.bar = { tone: 'error', message: t('bar.compareFailed', { name: d.name }) };
+    }
+  }
+
   async resolveCompare(choice: 'mine' | 'disk'): Promise<void> {
     const c = this.compare;
     if (!c) return;
@@ -941,8 +1075,7 @@ class Documents {
       return 0;
     }
     if (snaps.length === 0) return 0;
-    const lone = this.list.length === 1 ? this.list[0]! : null;
-    const replace = lone && lone.path === null && lone.text === '' && lone.savedText === '' ? lone.id : null;
+    const replace = this.#starter();
     // The untouched starter tab gives way to what was recovered.
     if (replace) this.list = this.list.filter((d) => d.id !== replace);
     let first: string | null = null;

@@ -178,17 +178,15 @@ describe('Zen', () => {
   });
 });
 
-describe('what belongs to later tasks', () => {
-  const later = [
-    'help.reportIssue',
-    'review.readability', 'review.outlineCheck', 'review.linkChecker', 'review.compareSnapshot', 'review.compareSaved',
-  ];
-  it.each(later)('%s is registered, disabled, and says why', async (id) => {
-    const cmd = get(id)!;
-    expect(cmd, id).toBeDefined();
-    expect(enabled(id)).toBe(false);
-    expect(cmd.disabledReason).toBe('Not available yet');
-    expect(await execute(id)).toBe(false);
+describe('no dead buttons', () => {
+  it('only the update check may say "Not available yet"', () => {
+    const dead = all().filter((c) => (typeof c.disabledReason === 'function' ? c.disabledReason() : c.disabledReason) === 'Not available yet');
+    expect(dead.map((c) => c.id)).toEqual(['help.checkUpdates']);
+  });
+
+  it('Report an issue opens the project page, Compare with saved needs unsaved changes', async () => {
+    expect(await execute('help.reportIssue')).toBe(true);
+    expect(enabled('review.compareSaved')).toBe(false);
   });
 });
 

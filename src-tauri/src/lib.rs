@@ -37,11 +37,14 @@ pub fn run() {
     // Remembers the window's size and place in the real config folder. Debug and test runs that isolate their data
     // skip it; the RAM measurement build keeps it, in its own data folder, so it measures the shipped start-up.
     let builder = match window_state_file(test_base(), full_start_when_isolated()) {
-        Some(file) => builder.plugin(tauri_plugin_window_state::Builder::default().with_filename(file).with_denylist(&[render::export_pdf::PDF_WINDOW]).build()),
+        Some(file) => builder.plugin(tauri_plugin_window_state::Builder::default().with_filename(file).with_state_flags(window_state_flags()).with_denylist(&[render::export_pdf::PDF_WINDOW]).build()),
         None => builder,
     };
     // The updater exists only in a build configured with the user's public key and endpoint (R136, README).
-    let context = tauri::generate_context!();
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(windows)]
+    platform::chrome::show_cloaked(context.config_mut());
     let updates = update::configured(&context.config().plugins);
     let builder = if updates { builder.plugin(tauri_plugin_updater::Builder::new().build()) } else { builder };
     builder
@@ -87,6 +90,9 @@ pub fn run() {
             let recovery = doc::recovery::Recovery::new(data.join("recovery"), doc::recovery::IDLE_WRITE);
             app.manage(recovery.clone());
             flush_recovery_on_panic(recovery.clone());
+            if let Some(w) = app.get_webview_window("main") {
+                platform::chrome::prepare_reveal(&w);
+            }
             #[cfg(windows)]
             if let Some(w) = app.get_webview_window("main") {
                 if let Ok(hwnd) = w.hwnd() {
@@ -185,6 +191,10 @@ pub fn run() {
             workspace::ops::workspace_create,
             workspace::ops::workspace_rename,
             workspace::ops::workspace_delete,
+            workspace::ops::workspace_move,
+            workspace::ops::workspace_duplicate,
+            doc::session::session_get,
+            doc::session::session_set,
             doc::recovery::recovery_push,
             doc::recovery::recovery_flush,
             doc::recovery::recovery_list,
@@ -203,11 +213,14 @@ pub fn run() {
             render::export_html::export_reveal,
             render::export_pdf::export_pdf,
             render::export_docx::export_docx,
+            render::import_docx::docx_open,
             commands::open_external,
+            commands::path_reveal,
             platform::session::session_ending,
             platform::chrome::windows_11_build,
             platform::chrome::snap_flyout_enabled,
             platform::chrome::window_mica,
+            platform::chrome::window_ready,
             platform::chrome::window_backdrop_dark
         ])
         .build(context)
@@ -262,6 +275,13 @@ fn window_state_file(isolated: Option<std::path::PathBuf>, full_start: bool) -> 
         Some(base) if full_start => Some(base.join(FILE).to_string_lossy().into_owned()),
         Some(_) => None,
     }
+}
+
+/// What the plugin remembers of the window: everything but whether it is visible, which is the page's to say
+/// (`platform::chrome::prepare_reveal`); restoring it would show the window before anything is painted.
+fn window_state_flags() -> tauri_plugin_window_state::StateFlags {
+    use tauri_plugin_window_state::StateFlags;
+    StateFlags::all() & !StateFlags::VISIBLE
 }
 
 /// Whether a run that keeps its data in `MARKFLOW_DATA_DIR` still does all of the shipped start-up work (Jump List,
@@ -343,14 +363,24 @@ mod tests {
         assert_eq!(main["browserAcceleratorKeys"], serde_json::json!(false), "F5, Ctrl+R, Ctrl+P and Ctrl+F must not reach the browser");
     }
 
-    /// F7: the release is 1.0.0 everywhere About, the installer name and the updater read it.
+    /// The window is made out of sight and shown once its page is painted: visible from the start it was white, then
+    /// see-through, then grey for half a second.
     #[test]
-    fn the_version_is_one_point_oh_everywhere() {
+    fn the_main_window_starts_hidden_and_nothing_else_shows_it() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["app"]["windows"][0]["visible"], serde_json::json!(false));
+        assert!(!super::window_state_flags().contains(tauri_plugin_window_state::StateFlags::VISIBLE));
+        assert!(super::window_state_flags().contains(tauri_plugin_window_state::StateFlags::SIZE | tauri_plugin_window_state::StateFlags::MAXIMIZED));
+    }
+
+    /// F7: the release is 1.1.0 everywhere About, the installer name and the updater read it.
+    #[test]
+    fn the_version_is_the_same_everywhere() {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let pkg: serde_json::Value = serde_json::from_str(include_str!("../../package.json")).unwrap();
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.0");
-        assert_eq!(conf["version"], "1.0.0");
-        assert_eq!(pkg["version"], "1.0.0");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.1.0");
+        assert_eq!(conf["version"], "1.1.0");
+        assert_eq!(pkg["version"], "1.1.0");
     }
 
     /// F1 / T24b M2: a Jump List task is handed out once; a page reload must not run it again.

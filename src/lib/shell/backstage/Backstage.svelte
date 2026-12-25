@@ -234,7 +234,6 @@
     inline-size: 100%;
     padding: var(--space-4) var(--space-5);
     border: 0;
-    border-inline-start: 2px solid transparent;
     border-radius: var(--radius-control);
     background: transparent;
     color: var(--text-primary);
@@ -246,8 +245,8 @@
     background: var(--bg-elevated);
   }
   .nav li button[aria-current='page'] {
-    border-inline-start-color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    font-weight: 600;
   }
   .nav button:focus-visible {
     outline: 2px solid var(--accent);

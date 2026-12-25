@@ -250,7 +250,7 @@
     align-items: baseline;
     gap: var(--space-3);
     inline-size: 100%;
-    min-block-size: 26px;
+    min-block-size: var(--list-row);
     padding-block: var(--space-2);
     padding-inline-start: calc(var(--space-5) + (var(--level) - 1) * var(--space-5));
     padding-inline-end: var(--space-4);

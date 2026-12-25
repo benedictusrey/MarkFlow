@@ -6,6 +6,7 @@ import { Annotation, Compartment, EditorState, Prec, type Extension } from '@cod
 import { drawSelection, EditorView, keymap, lineNumbers, type KeyBinding } from '@codemirror/view';
 import { suggestKeymap } from '../suggest/surfaces';
 import { aiCard } from './aiCard';
+import { frontMatter } from './frontMatter';
 import { ghostText, type GhostEnv } from './ghostText';
 import { codeSelection, codeSelectionTheme } from './codeSelection';
 import { completions } from './completions';
@@ -184,7 +185,7 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
     drawSelection(),
     // Over everything else that marks the text, so the fill is the innermost.
     Prec.highest([codeSelection, codeSelectionTheme]),
-    markdown({ base: markdownLanguage, addKeymap: false }),
+    markdown({ base: markdownLanguage, addKeymap: false, extensions: [frontMatter] }),
     editorTheme,
     EditorView.contentAttributes.of({
       'aria-label': opts.label ?? '',
@@ -288,10 +289,11 @@ export function createEditor(parent: HTMLElement, doc: string, opts: EditorOpts 
       }
       const known = states.get(id);
       const state = known ? external(known, text) : makeState(text, id);
+      // A state just made already has the options in force; only one kept from before may be behind.
+      if (!known) configVersion.set(id, version);
       currentId = id;
       view.setState(state);
-      if ((configVersion.get(id) ?? -1) !== version) applyOptions();
-      else configVersion.set(id, version);
+      if (configVersion.get(id) !== version) applyOptions();
       view.scrollDOM.scrollTop = scrolls.get(id) ?? 0;
     },
     dropDocument(id) {

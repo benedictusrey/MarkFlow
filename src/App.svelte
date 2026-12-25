@@ -4,12 +4,14 @@
   import { registerAllBuiltins } from './lib/commands/builtin';
   import { execute, get, getContext } from './lib/commands/registry';
   import { picker } from './lib/state/picker.svelte';
+  import { loadSidebar } from './lib/shell/sidebar/panels.svelte';
   import SidebarHost from './lib/shell/sidebar/SidebarHost.svelte';
   import { activeEditor } from './lib/editor/active';
   import { headingsOf } from './lib/editor/headings';
   import { refreshToc, tocChange } from './lib/editor/toc';
   import { t } from './lib/i18n/t';
-  import { setWindowMica, setWindowTitle } from './lib/ipc/api';
+  import { setWindowMica, setWindowTitle, windowReady } from './lib/ipc/api';
+  import { painted } from './lib/state/painted';
   import InputBar from './lib/shell/InputBar.svelte';
   import PopupHost from './lib/shell/PopupHost.svelte';
   import QuickFixHost from './lib/shell/QuickFixHost.svelte';
@@ -30,10 +32,11 @@
   import Workspace from './lib/shell/Workspace.svelte';
   import { backstage } from './lib/shell/backstage/backstageState.svelte';
   import { documents } from './lib/state/documents.svelte';
+  import { goalFollows } from './lib/state/goal.svelte';
   import { startLifecycle } from './lib/state/lifecycle';
   import { loadSettings, settings } from './lib/state/settings.svelte';
   import { initSettingsFile, reloadAfterSave, validateSettingsWrite } from './lib/state/settingsFile';
-  import { ui } from './lib/state/ui.svelte';
+  import { setMode, setSplitPct, ui } from './lib/state/ui.svelte';
   import { checkForUpdates, loadUpdateStatus } from './lib/state/updates.svelte';
   import { startThemeSync } from './lib/theme/sync.svelte';
 
@@ -41,15 +44,22 @@
     const offs = [registerAllBuiltins(), registerBuiltinSources(), registerRibbonGalleries(), bindKeys(window), blockBrowserMenu(window), startAssist(), startThemeSync()];
     documents.beforeSave = refreshGenerated;
     documents.afterSave = (doc) => void reloadAfterSave(doc);
-    documents.afterSaveAs = (doc) => void ignores.moveTo(doc.id, doc.path);
+    documents.afterSaveAs = (doc) => {
+      void ignores.moveTo(doc.id, doc.path);
+      goalFollows(doc);
+    };
     documents.validateWrite = validateSettingsWrite;
+    documents.afterOpen = () => {
+      if (settings.general.openIn === 'preview') setMode('preview');
+    };
     void initSettingsFile();
     // The themes the user made: the theme in force waits for this list before it can say a user theme is gone.
     // The saved settings replace the defaults the first frame was drawn with.
-    void loadSettings()
+    const settled = loadSettings()
       .catch(() => {})
       .finally(() => {
         settingsReady = true;
+        setSplitPct(settings.ui.splitPct);
         // R136: an update check at start only in a build that has an updater, and only when the user turned it on.
         void loadUpdateStatus().then(() => {
           if (settings.updates.checkOnStart) void checkForUpdates(false);
@@ -57,17 +67,34 @@
       });
     let stop: (() => void) | undefined;
     let unmounted = false;
-    void startLifecycle().then((s) => (unmounted ? s() : (stop = s)));
+    const opened = startLifecycle().then((s) => (unmounted ? s() : (stop = s)));
+    // The window comes up once, with the user's settings and the file they asked for already on it.
+    // The first files can be there before the settings are.
+    void Promise.all([settled, opened]).then(() => {
+      if (documents.active.path !== null) documents.afterOpen?.();
+    });
+    void Promise.allSettled([settled.then(() => (settings.ui.sidebar.open ? loadSidebar(settings.ui.sidebar.panel) : undefined)), opened])
+      .then(painted)
+      .then(windowReady)
+      .then(() => setTimeout(fetchRest, 1500));
     return () => {
       unmounted = true;
       stop?.();
       documents.beforeSave = null;
       documents.afterSave = null;
+      documents.afterOpen = null;
       documents.afterSaveAs = null;
       documents.validateWrite = null;
       offs.forEach((off) => off());
     };
   });
+
+  /** The parts behind the first click are fetched once the start is over, so they come up without a pause. */
+  function fetchRest(): void {
+    void loadSidebar(settings.ui.sidebar.panel);
+    void import('./lib/shell/backstage/Backstage.svelte');
+    void import('./lib/shell/CommandPalette.svelte');
+  }
 
   // The table of contents is kept current on save: one transaction in the editor for the document on screen,
   // a plain text rewrite for any other document (Save all).
@@ -88,6 +115,34 @@
     const title = t('app.windowTitle', { name: documents.active.name });
     document.title = title;
     void setWindowTitle(title);
+  });
+
+  // Before the ribbon measures its groups at the new size.
+  $effect.pre(() => {
+    document.documentElement.dataset.density = settings.appearance.density;
+  });
+  // Ctrl and the wheel zoom the text. The listener that may cancel scrolling is there only while Ctrl is held.
+  $effect(() => {
+    let turned = 0;
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      turned += e.deltaY;
+      if (Math.abs(turned) < 60) return;
+      void execute(turned < 0 ? 'view.zoomIn' : 'view.zoomOut');
+      turned = 0;
+    };
+    const off = () => window.removeEventListener('wheel', wheel);
+    const key = (e: KeyboardEvent) => (e.ctrlKey ? window.addEventListener('wheel', wheel, { passive: false }) : off());
+    window.addEventListener('keydown', key);
+    window.addEventListener('keyup', key);
+    window.addEventListener('blur', off);
+    return () => {
+      off();
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('keyup', key);
+      window.removeEventListener('blur', off);
+    };
   });
 
   // Mica behind the title bar on Windows 11, when the setting allows it. The page stays solid everywhere else.
@@ -195,6 +250,7 @@
   <CompareDialog
     name={documents.compare.name}
     lines={documents.compare.lines}
+    readOnly={documents.compare.readOnly}
     onanswer={(choice) => (choice === 'cancel' ? documents.closeCompare() : void documents.resolveCompare(choice))}
   />
 {/if}

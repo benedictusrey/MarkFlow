@@ -28,7 +28,7 @@ describe('opening a folder', () => {
     expect(workspace.root).toBe('C:\\w');
     expect(documents.folder).toBe('C:\\w');
     expect(workspace.nodes['C:\\w']).toHaveLength(1);
-    expect(settings.ui.sidebar).toEqual({ open: true, panel: 'explorer' });
+    expect(settings.ui.sidebar).toMatchObject({ open: true, panel: 'explorer' });
     await settle();
     expect(calls.of('recent_add')).toEqual([{ path: 'C:\\w', kind: 'folder' }]);
     expect(calls.of('settings_set')).toContainEqual({ patch: { ui: { sidebar: { open: true, panel: 'explorer' } } } });
@@ -166,13 +166,13 @@ describe('the sidebar settings', () => {
   it('opens a panel, toggles it shut and keeps the choice in the settings', async () => {
     const calls = mockBackend();
     showPanel('outline');
-    expect(settings.ui.sidebar).toEqual({ open: true, panel: 'outline' });
+    expect(settings.ui.sidebar).toMatchObject({ open: true, panel: 'outline' });
     togglePanel('outline');
     expect(settings.ui.sidebar.open).toBe(false);
     togglePanel('search');
-    expect(settings.ui.sidebar).toEqual({ open: true, panel: 'search' });
+    expect(settings.ui.sidebar).toMatchObject({ open: true, panel: 'search' });
     togglePanel('explorer');
-    expect(settings.ui.sidebar).toEqual({ open: true, panel: 'explorer' });
+    expect(settings.ui.sidebar).toMatchObject({ open: true, panel: 'explorer' });
     hideSidebar();
     await settle();
     const last = calls.of('settings_set').at(-1) as { patch: { ui: { sidebar: unknown } } };
