@@ -329,7 +329,7 @@
     list-style: none;
     overflow: clip;
   }
-  :where(.content) :global(.bs-group > * + *) {
+  .content :global(.bs-group > * + *) {
     border-block-start: 1px solid var(--border-subtle);
   }
   :where(.content) :global(.bs-rows > *) {

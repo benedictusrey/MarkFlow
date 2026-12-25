@@ -23,7 +23,7 @@ surface is where care shows.
 
 | Role | Face | Size / line height |
 |---|---|---|
-| UI | Segoe UI Variable (system-ui fallback; zero bytes shipped) | 13 px base, scale 11 / 12 / 13 / 14.5 / 16 |
+| UI | Segoe UI Variable (system-ui fallback; zero bytes shipped) | 13 px base, scale 11 / 12 / 13 / 14.5 / 16 / 24 (24: the title of a File page) |
 | Writing (editor) | iA Writer Quattro (SIL OFL, bundled woff2 subset) | 16 px default, 1.65 line height, 72ch measure |
 | Code and syntax marks | JetBrains Mono (SIL OFL, bundled, regular + bold) | 0.9em of context |
 | Preview body | Sans (system) or Serif (Source Serif 4, OFL, bundled variable) | 17 px, 1.7, 68ch |
@@ -88,6 +88,25 @@ brackets / open book) and a label; labels hide below 900 px window width, icons 
 shortcut. Arrow keys move between segments (ARIA `radiogroup`). Switching keeps the reading position: the block
 at the top of the viewport (mapped through comrak `data-sourcepos`) stays at the top in the other view. A split
 toggle sits beside it.
+
+## File pages (New to Close)
+
+- **The sheet** is their signature: a document drawn as a small A4 page from its own first lines (`parts/Sheet.svelte`,
+  `sheet.ts`), on `--bg-elevated`. Templates on New are sheets; Save, Export, Properties, Version history and Close show
+  the open document as one, at the right, and leave it out when the page is narrower than 720 px.
+- **One list shape.** Actions, facts and settings are rows in one bordered group with hairlines (`.bs-group`,
+  `Backstage.svelte`). A row is icon, verb, one line of help, shortcut (`parts/Action.svelte`). The main action of a page
+  has the accent on its icon; Print has the only filled button.
+- **Settings:** on or off is a switch (a real checkbox), one of a few is a segmented control (real radios).
+- **Navigation:** the current page is a tint of the accent and an accent icon. No bar at the side.
+
+## Writing view
+
+- The tab in front has the page's colour and opens onto it; the others are plain text on the chrome.
+- The caret glides to its next place in 80 ms (`caretGlide.ts`), on the compositor; jumps and reduced motion are instant.
+- `.cm-scroller` has an opaque background of its own. Without it every scroll step paints the text again.
+- The preview skips blocks off screen only until it has measured them all (`settle.ts`). A block has the same box
+  skipped or not (`contain: layout style`), so the text does not move when that ends.
 
 ## Component states
 

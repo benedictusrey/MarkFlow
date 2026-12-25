@@ -119,7 +119,9 @@
     border-color: var(--accent);
   }
   button:disabled {
-    opacity: 0.4;
+    background: transparent;
+    color: var(--text-muted);
+    opacity: 0.6;
   }
   button:focus-visible,
   input:focus-visible {

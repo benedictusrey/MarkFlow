@@ -6,13 +6,15 @@
   import Sheet from './Sheet.svelte';
 
   const doc = $derived(documents.active);
+  /** The end of the path is what tells folders apart; the whole of it is in the tooltip. */
+  const folder = $derived(doc.path ? folderOf(doc.path).split(/[\\/]/).filter(Boolean).slice(-2).join(doc.path.includes('\\') ? '\\' : '/') : '');
   const state = $derived(documents.isDirty(doc.id) ? 'props.unsaved' : doc.path ? 'props.saved' : 'props.notSaved');
 </script>
 
 <aside class="doc" aria-label={t('props.document')}>
   <Sheet text={doc.text} />
   <p class="name" title={doc.name}>{doc.name}</p>
-  {#if doc.path}<p class="muted" title={doc.path}>{folderOf(doc.path)}</p>{/if}
+  {#if doc.path}<p class="muted" title={doc.path}>{folder}</p>{/if}
   <p class="muted">{t(state)}</p>
 </aside>
 

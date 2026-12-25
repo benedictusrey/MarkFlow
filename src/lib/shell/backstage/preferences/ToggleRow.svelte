@@ -63,7 +63,8 @@
     transform: translateX(20px);
   }
   input:disabled {
-    opacity: 0.5;
+    background: transparent;
+    opacity: 0.6;
   }
   input:focus-visible {
     outline: 2px solid var(--accent);

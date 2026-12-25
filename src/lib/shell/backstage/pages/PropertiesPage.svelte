@@ -235,6 +235,8 @@
     background: var(--bg-panel);
   }
   button:disabled {
-    opacity: 0.5;
+    background: transparent;
+    color: var(--text-muted);
+    opacity: 0.6;
   }
 </style>

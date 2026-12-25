@@ -259,6 +259,7 @@
     outline-offset: 2px;
   }
   button:disabled {
+    background: transparent;
     color: var(--text-muted);
     opacity: 0.6;
   }
