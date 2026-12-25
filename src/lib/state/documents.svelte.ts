@@ -79,6 +79,8 @@ export interface CompareState {
   docId: string;
   name: string;
   lines: DiffLine[];
+  /** Only shown: there is nothing to choose between. */
+  readOnly?: boolean;
 }
 
 /** Above this many characters a document is large: suggestions, completions and image previews are off (A10). */
@@ -900,6 +902,19 @@ class Documents {
     if (!d || !disk) return;
     try {
       this.compare = { docId: id, name: d.name, lines: await diffLines(d.text, disk.text) };
+    } catch {
+      this.bar = { tone: 'error', message: t('bar.compareFailed', { name: d.name }) };
+    }
+  }
+
+  /** My unsaved text against the file as it is on the disk now, to look at. */
+  async compareWithSaved(id: string): Promise<void> {
+    this.beforeRead?.();
+    const d = this.list.find((x) => x.id === id);
+    if (!d || d.path === null) return;
+    try {
+      const disk = await docOpen(d.path);
+      this.compare = { docId: id, name: d.name, lines: await diffLines(d.text, disk.text), readOnly: true };
     } catch {
       this.bar = { tone: 'error', message: t('bar.compareFailed', { name: d.name }) };
     }

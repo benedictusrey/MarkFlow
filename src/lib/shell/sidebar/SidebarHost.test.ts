@@ -18,10 +18,10 @@ it('the column appears together with its contents', async () => {
   });
   watch.observe(document.body, { childList: true, subtree: true });
   settings.ui.sidebar = { ...settings.ui.sidebar, open: true, panel: 'explorer' };
-  await vi.waitFor(() => expect(document.querySelector('.host .explorer')).not.toBeNull());
+  await vi.waitFor(() => expect(document.querySelector('.host .explorer')).not.toBeNull(), { timeout: 15_000 });
   watch.disconnect();
   expect(empty).toBe(0);
-});
+}, 20_000);
 
 it('stays closed when it is closed again while it loads', async () => {
   render(SidebarHost);

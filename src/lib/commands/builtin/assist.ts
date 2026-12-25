@@ -9,7 +9,7 @@ import { backstage, openBackstage } from '../../shell/backstage/backstageState.s
 import { showPanel } from '../../state/sidebar.svelte';
 import { openDialog, ui } from '../../state/ui.svelte';
 import type { Command } from '../registry';
-import { later, registerAll } from './util';
+import { registerAll } from './util';
 
 export { showSetupCard };
 
@@ -61,7 +61,6 @@ export function assistCommands(): Command[] {
         showPanel('assist');
       },
     },
-    later('assist.profile', t('assist.profile'), 'user-round'),
     {
       id: 'assist.manageProviders',
       title: t('assist.manageProviders'),

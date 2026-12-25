@@ -1,7 +1,8 @@
 <script lang="ts">
   import { execute } from '../../../commands/registry';
   import { t } from '../../../i18n/t';
-  import { settings, update } from '../../../state/settings.svelte';
+  import { settings, update, type Density } from '../../../state/settings.svelte';
+  import ChoiceRow from './ChoiceRow.svelte';
   import ToggleRow from './ToggleRow.svelte';
 </script>
 
@@ -12,6 +13,18 @@
   </span>
   <button type="button" onclick={() => void execute('view.themeStudio')}>{t('prefs.openThemeStudio')}</button>
 </div>
+<ChoiceRow
+  label={t('prefs.density')}
+  value={settings.appearance.density}
+  options={(['compact', 'normal', 'comfortable'] satisfies Density[]).map((value) => ({ value, label: t(`prefs.density.${value}`) }))}
+  onchange={(density) => void update({ appearance: { density } })}
+/>
+<ChoiceRow
+  label={t('prefs.sidebarSide')}
+  value={settings.ui.sidebar.side}
+  options={(['left', 'right'] as const).map((value) => ({ value, label: t(`prefs.sidebarSide.${value}`) }))}
+  onchange={(side) => void update({ ui: { sidebar: { side } } })}
+/>
 <ToggleRow label={t('prefs.mica')} hint={t('prefs.micaHint')} checked={settings.appearance.mica} onchange={(mica) => void update({ appearance: { mica } })} />
 <ToggleRow label={t('prefs.snapHover')} hint={t('prefs.snapHoverHint')} checked={settings.appearance.snapHover} onchange={(snapHover) => void update({ appearance: { snapHover } })} />
 

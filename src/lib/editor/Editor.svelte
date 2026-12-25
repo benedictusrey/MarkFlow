@@ -5,6 +5,7 @@
   import { onMount, untrack } from 'svelte';
   import { t } from '../i18n/t';
   import { documents } from '../state/documents.svelte';
+  import { clamp, EDITOR_FACE } from '../state/look';
   import { settings } from '../state/settings.svelte';
   import { setDocPathProvider, ignores } from '../suggest/engine.svelte';
   import { forgetChecked } from '../suggest/native';
@@ -139,8 +140,9 @@
   class="host"
   class:code-nowrap={!ui.codeWrap}
   bind:this={host}
-  style:--editor-size="{settings.editor.fontSize}px"
-  style:--editor-leading={settings.editor.lineHeight}
+  style:--editor-size="{clamp(settings.editor.fontSize, 10, 32)}px"
+  style:--editor-leading={clamp(settings.editor.lineHeight, 1.2, 2.4)}
+  style:--editor-face={EDITOR_FACE[settings.editor.font]}
   style:--editor-pad={settings.editor.readableWidth ? undefined : 'var(--space-9)'}
 ></div>
 

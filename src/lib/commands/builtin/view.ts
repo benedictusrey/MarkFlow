@@ -2,7 +2,8 @@ import { t } from '../../i18n/t';
 import { closeBackstage } from '../../shell/backstage/backstageState.svelte';
 import { toggleRibbonCollapse } from '../../shell/ribbon/mode';
 import { toggleFullscreen } from '../../ipc/api';
-import { settings, update } from '../../state/settings.svelte';
+import { clamp, PREVIEW_SIZE } from '../../state/look';
+import { settings, update, type PageWidth } from '../../state/settings.svelte';
 import { openDialog, openPopup, toggleMode, ui } from '../../state/ui.svelte';
 import { register, type Command } from '../registry';
 
@@ -11,7 +12,22 @@ export const ZOOM_MAX = 32;
 export const ZOOM_STEP = 2;
 export const ZOOM_DEFAULT = 16;
 
-const zoomTo = (px: number) => update({ editor: { fontSize: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, px)) } });
+/** Zoom changes the text of the page that is showing: the preview on its own, the editor otherwise. */
+const reading = () => ui.mode === 'preview' && !ui.split;
+const zoomed = () => (reading() ? { px: settings.preview.fontSize, ...PREVIEW_SIZE } : { px: settings.editor.fontSize, min: ZOOM_MIN, max: ZOOM_MAX, default: ZOOM_DEFAULT });
+function zoomTo(px: number): Promise<void> {
+  const { min, max } = zoomed();
+  const fontSize = clamp(px, min, max);
+  return update(reading() ? { preview: { fontSize } } : { editor: { fontSize } });
+}
+
+const pageWidth = (width: PageWidth): Command => ({
+  id: `view.width.${width}`,
+  title: t(`view.width.${width}`),
+  icon: 'between-vertical-start',
+  checked: () => settings.preview.width === width,
+  run: () => update({ preview: { width } }),
+});
 
 type EditorFlag = 'focusMode' | 'typewriter' | 'lineNumbers' | 'wordWrap' | 'readableWidth' | 'syntaxMarks';
 /** A View switch kept in the settings: the editor follows the setting, no restart and no new editor. */
@@ -89,18 +105,26 @@ export function viewCommands(): Command[] {
       title: t('view.zoomIn'),
       icon: 'zoom-in',
       keys: ['Mod-='],
-      enabled: () => settings.editor.fontSize < ZOOM_MAX,
-      run: () => zoomTo(settings.editor.fontSize + ZOOM_STEP),
+      enabled: () => zoomed().px < zoomed().max,
+      run: () => zoomTo(zoomed().px + ZOOM_STEP),
     },
     {
       id: 'view.zoomOut',
       title: t('view.zoomOut'),
       icon: 'zoom-out',
       keys: ['Mod--'],
-      enabled: () => settings.editor.fontSize > ZOOM_MIN,
-      run: () => zoomTo(settings.editor.fontSize - ZOOM_STEP),
+      enabled: () => zoomed().px > zoomed().min,
+      run: () => zoomTo(zoomed().px - ZOOM_STEP),
     },
-    { id: 'view.zoomReset', title: t('view.zoomReset'), icon: 'rotate-ccw', keys: ['Mod-Alt-0'], run: () => zoomTo(ZOOM_DEFAULT) },
+    { id: 'view.zoomReset', title: t('view.zoomReset'), icon: 'rotate-ccw', keys: ['Mod-Alt-0'], run: () => zoomTo(zoomed().default) },
+    {
+      id: 'view.pageView',
+      title: t('view.pageView'),
+      icon: 'file-text',
+      checked: () => settings.preview.page,
+      run: () => update({ preview: { page: !settings.preview.page } }),
+    },
+    ...(['narrow', 'normal', 'wide', 'full'] as const).map(pageWidth),
     { id: 'view.themes', title: t('view.themes'), icon: 'palette', run: () => openPopup('themes') },
     {
       id: 'view.themeStudio',

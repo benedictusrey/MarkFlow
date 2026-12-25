@@ -405,7 +405,7 @@
 
   .body {
     box-sizing: border-box;
-    block-size: 64px;
+    block-size: calc(3 * var(--ribbon-row) + 19px);
     padding: 2px var(--space-4);
     border-block-start: 1px solid var(--border-subtle);
   }

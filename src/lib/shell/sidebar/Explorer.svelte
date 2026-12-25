@@ -392,7 +392,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    min-block-size: 26px;
+    min-block-size: var(--list-row);
     padding-inline-start: calc(var(--space-3) + (var(--depth) - 1) * var(--space-6));
     padding-inline-end: var(--space-4);
     color: var(--text-primary);

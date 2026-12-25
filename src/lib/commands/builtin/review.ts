@@ -5,13 +5,16 @@ import { settings, update, type Intensity } from '../../state/settings.svelte';
 import { ui } from '../../state/ui.svelte';
 import { activeEditor, editorEditable, editorShown } from '../../editor/active';
 import { requestCompletions } from '../../editor/completions';
-import { canOpenQuickFix, diagnosticAt, walkDiagnostics } from '../../editor/diagnostics';
+import { canOpenQuickFix, diagnosticAt, revealDiagnostic, walkDiagnostics } from '../../editor/diagnostics';
 import { addWordToDictionary, fixAllOfKind, setKindEnabled } from '../../suggest/actions';
 import { wordAt } from '../../suggest/policy';
 import { openQuickFixAt } from '../../suggest/quickfix.svelte';
-import { togglePanel } from '../../state/sidebar.svelte';
+import { showPanel, togglePanel } from '../../state/sidebar.svelte';
 import type { Command } from '../registry';
-import { later, notify, registerAll } from './util';
+import { documents } from '../../state/documents.svelte';
+import { openBackstage } from '../../shell/backstage/backstageState.svelte';
+import { refreshReview, review, suggestionsOff } from '../../suggest/review.svelte';
+import { notify, registerAll } from './util';
 
 const intensity = (id: string, key: string, level: Intensity, icon: string): Command => ({
   id,
@@ -54,6 +57,27 @@ async function addCaretWord(): Promise<void> {
   }
   await addWordToDictionary(word);
   notify(t('review.addToDictionary.done', { word }));
+}
+
+/** Show what the Markdown checks found for some rules: the Review pane, with the first one selected; a note when there is none. */
+function showProblems(rules: string[], none: string): void {
+  // The checks are switched off: the Review pane says so.
+  if (suggestionsOff() || !settings.suggestions.kinds.hygiene) {
+    if (suggestionsOff()) showPanel('review');
+    else notify(t('review.checksOff'));
+    return;
+  }
+  const ed = activeEditor();
+  if (!ed) return;
+  refreshReview();
+  const first = review.items.find((d) => rules.includes(d.rule));
+  if (!first) {
+    notify(none);
+    return;
+  }
+  showPanel('review', false);
+  revealDiagnostic(ed.view, first);
+  ed.focus();
 }
 
 export function reviewCommands(): Command[] {
@@ -139,11 +163,31 @@ export function reviewCommands(): Command[] {
         ui.statusMenu = ui.statusMenu === 'stats' ? null : 'stats';
       },
     },
-    later('review.readability', t('review.readability'), 'glasses'),
-    later('review.outlineCheck', t('review.outlineCheck'), 'list-checks'),
-    later('review.linkChecker', t('review.linkChecker'), 'link-2'),
-    later('review.compareSaved', t('review.compareSaved'), 'git-compare'),
-    later('review.compareSnapshot', t('review.compareSnapshot'), 'history'),
+    // Reading ease and grade are part of the document statistics.
+    { id: 'review.readability', title: t('review.readability'), icon: 'glasses', enabled: editorShown, run: () => void (ui.statusMenu = 'stats') },
+    {
+      id: 'review.outlineCheck',
+      title: t('review.outlineCheck'),
+      icon: 'list-checks',
+      enabled: editorShown,
+      run: () => showProblems(['hygiene.heading-jump', 'hygiene.duplicate-heading'], t('review.outlineCheck.none')),
+    },
+    {
+      id: 'review.linkChecker',
+      title: t('review.linkChecker'),
+      icon: 'link-2',
+      enabled: editorShown,
+      run: () => showProblems(['hygiene.broken-link', 'hygiene.broken-anchor'], t('review.linkChecker.none')),
+    },
+    {
+      id: 'review.compareSaved',
+      title: t('review.compareSaved'),
+      icon: 'git-compare',
+      enabled: () => documents.active.path !== null && documents.isDirty(documents.active.id),
+      disabledReason: () => t('review.compareSaved.same'),
+      run: () => documents.compareWithSaved(documents.active.id),
+    },
+    { id: 'review.compareSnapshot', title: t('review.compareSnapshot'), icon: 'history', enabled: () => documents.active.path !== null, run: () => openBackstage('history') },
   ];
 }
 

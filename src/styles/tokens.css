@@ -79,6 +79,12 @@
   --space-10: 40px;
   --space-11: 48px;
 
+  /* Heights of the parts around the page; the density setting changes these and the UI type together. */
+  --ribbon-row: 22px;
+  --tab-height: 34px;
+  --status-height: 24px;
+  --list-row: 26px;
+
   /* Radius */
   --radius-control: 4px;
   --radius-menu: 6px;
@@ -114,4 +120,24 @@
   --preview-size: 17px;
   --preview-leading: 1.7;
   --preview-measure: 68ch;
+}
+
+:root[data-density='compact'] {
+  --ribbon-row: 18px;
+  --tab-height: 30px;
+  --status-height: 22px;
+  --list-row: 22px;
+  --text-base: 12px;
+  --text-md: 13px;
+}
+:root[data-density='comfortable'] {
+  --ribbon-row: 26px;
+  --tab-height: 40px;
+  --status-height: 28px;
+  --list-row: 32px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14.5px;
+  --text-md: 16px;
+  --text-lg: 18px;
 }

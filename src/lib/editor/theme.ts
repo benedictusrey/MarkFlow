@@ -8,7 +8,7 @@ export const editorTheme = EditorView.theme({
     height: '100%',
     backgroundColor: 'var(--bg-editor)',
     color: 'var(--text-primary)',
-    fontFamily: 'var(--font-writing)',
+    fontFamily: 'var(--editor-face, var(--font-writing))',
     fontSize: 'var(--editor-size)',
   },
   '&.cm-focused': { outline: 'none' },

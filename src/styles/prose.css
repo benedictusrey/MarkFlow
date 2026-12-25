@@ -12,6 +12,21 @@
 .mf-preview.serif {
   --preview-font: var(--font-preview-serif);
 }
+.mf-preview.justify .mf-prose :is(p, li) {
+  text-align: justify;
+  hyphens: auto;
+}
+/* Page view: the text on a sheet, the desk behind it. */
+.mf-preview.page {
+  background: var(--bg-chrome);
+}
+.mf-preview.page .mf-prose {
+  margin-block: var(--space-8);
+  padding-inline: var(--space-11);
+  inline-size: min(var(--preview-measure), 100% - var(--space-11) * 2 - var(--space-8) * 2);
+  background: var(--bg-editor);
+  box-shadow: var(--shadow-raised);
+}
 .mf-preview:focus-visible {
   /* The reader is focused after a switch from the keyboard: a quiet inset line, not a frame around the page. */
   outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);

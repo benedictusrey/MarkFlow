@@ -193,17 +193,17 @@
   .items {
     display: grid;
     grid-auto-flow: column;
-    grid-template-rows: repeat(3, 16px);
+    grid-template-rows: repeat(3, var(--ribbon-row));
     align-content: start;
     justify-content: start;
     column-gap: var(--space-2);
-    block-size: 48px;
+    block-size: calc(3 * var(--ribbon-row));
   }
   .glabel {
-    block-size: 12px;
+    block-size: 14px;
     color: var(--text-muted);
     font-size: var(--text-xs);
-    line-height: 12px;
+    line-height: 14px;
     text-align: center;
     white-space: nowrap;
   }
@@ -223,7 +223,7 @@
     align-items: center;
     justify-content: flex-start;
     gap: 0;
-    block-size: 60px;
+    block-size: calc(3 * var(--ribbon-row) + 14px);
     min-inline-size: 52px;
     margin: 0;
     padding: 0 var(--space-4);
@@ -247,7 +247,7 @@
   .flyout-btn .glyph {
     display: grid;
     place-items: center;
-    block-size: 32px;
+    block-size: calc(3 * var(--ribbon-row) - 20px);
   }
   .flyout-btn .name {
     line-height: 16px;

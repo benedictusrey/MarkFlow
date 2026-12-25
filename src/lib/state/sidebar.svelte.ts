@@ -1,5 +1,6 @@
 // The sidebar: shown or hidden, and which of its three panels is up. Both are kept in the settings.
 import { invoke } from '@tauri-apps/api/core';
+import { clamp, SIDEBAR_WIDTH } from './look';
 import { settings, type SidebarPanel } from './settings.svelte';
 
 export const sidebar = $state({
@@ -30,6 +31,13 @@ export function showPanel(panel: SidebarPanel, focus = true): void {
     sidebar.focusToken++;
   }
   persist();
+}
+
+/** The width in pixels; written down when the change is over (`keep`). */
+export function setSidebarWidth(px: number, keep = true): void {
+  const width = Math.round(clamp(px, SIDEBAR_WIDTH.min, SIDEBAR_WIDTH.max));
+  settings.ui.sidebar.width = width;
+  if (keep) void invoke('settings_set', { patch: { ui: { sidebar: { width } } } }).catch(() => {});
 }
 
 export function hideSidebar(): void {

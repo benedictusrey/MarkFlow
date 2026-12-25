@@ -56,7 +56,6 @@ export const assistTab: RibbonTabDef = {
       priority: 1,
       icon: 'settings',
       items: [
-        { kind: 'button', command: 'assist.profile', keyTip: 'P' },
         { kind: 'button', command: 'assist.manageProviders', keyTip: 'M' },
         { kind: 'button', command: 'assist.privacy', keyTip: 'Y' },
         { kind: 'button', command: 'assist.neverSend', keyTip: 'N' },

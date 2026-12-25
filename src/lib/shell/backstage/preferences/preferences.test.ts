@@ -81,7 +81,7 @@ describe('Preferences page', () => {
     await fireEvent.click(screen.getByRole('radio', { name: 'Serif' }));
     await fireEvent.click(screen.getByRole('checkbox', { name: /^Load images from the web/ }));
     await settle();
-    expect(settings.preview).toEqual({ font: 'serif', remoteImages: false });
+    expect(settings.preview).toMatchObject({ font: 'serif', remoteImages: false });
 
     await fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
     await fireEvent.click(screen.getByRole('checkbox', { name: /^Mica backdrop/ }));

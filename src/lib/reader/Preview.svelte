@@ -38,6 +38,7 @@
   import { dirOf } from '../editor/imageSrc';
   import { openExternal, renderMarkdown } from '../ipc/api';
   import { documents } from '../state/documents.svelte';
+  import { clamp, MEASURE, PREVIEW_LEADING, PREVIEW_SIZE } from '../state/look';
   import { settings } from '../state/settings.svelte';
   import { themeState } from '../theme/sync.svelte';
   import { enhance, redrawDiagrams } from './enhance';
@@ -493,7 +494,15 @@
 
 <!-- A scroll container must be focusable so the keyboard can scroll it. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="mf-preview" class:serif={settings.preview.font === 'serif'} role="region" aria-label={t('preview.label')} tabindex="0" onscroll={onScroll}>
+<div
+  class="mf-preview"
+  class:serif={settings.preview.font === 'serif'}
+  class:justify={settings.preview.justify}
+  class:page={settings.preview.page}
+  style:--preview-size="{clamp(settings.preview.fontSize, PREVIEW_SIZE.min, PREVIEW_SIZE.max)}px"
+  style:--preview-leading={clamp(settings.preview.lineHeight, PREVIEW_LEADING.min, PREVIEW_LEADING.max)}
+  style:--preview-measure={MEASURE[settings.preview.width]}
+  role="region" aria-label={t('preview.label')} tabindex="0" onscroll={onScroll}>
   {#if gated}
     <div class="large" role="status">
       <p>{t('preview.largeNotice')}</p>

@@ -183,7 +183,7 @@
   .bar {
     display: flex;
     align-items: stretch;
-    height: 34px;
+    height: var(--tab-height);
     background: var(--bg-chrome);
     border-bottom: 1px solid var(--border-subtle);
   }
