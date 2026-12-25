@@ -5,17 +5,19 @@ const h = vi.hoisted(() => ({
   insertImageFiles: vi.fn(async () => {}),
   task: null as null | ((task: 'new' | 'open') => void),
   startupTask: null as 'new' | 'open' | null,
+  asked: [] as string[],
+  startup: null as null | Promise<string[]>,
 }));
 
 vi.mock('../ipc/api', () => ({
-  onOpenPaths: async () => () => {},
+  onOpenPaths: async () => (h.asked.push('onOpenPaths'), () => {}),
   onFilesDropped: async (fn: typeof h.drop) => {
     h.drop = fn;
     return () => {};
   },
   onDocChanged: async () => () => {},
-  onCloseRequested: async () => () => {},
-  startupPaths: async () => [],
+  onCloseRequested: async () => (h.asked.push('onCloseRequested'), () => {}),
+  startupPaths: () => (h.asked.push('startupPaths'), h.startup ?? Promise.resolve([])),
   startupTask: async () => h.startupTask,
   onJumpTask: async (fn: typeof h.task) => {
     h.task = fn;
@@ -99,5 +101,34 @@ describe('Jump List tasks', () => {
     stop = await startLifecycle();
     h.startupTask = null;
     expect(open).toHaveBeenCalledWith();
+  });
+});
+
+describe('the start', () => {
+  // Asked one after another these cost a tenth of a second in which the window held "Untitled" instead of the file.
+  it('asks for everything at once instead of waiting for each answer', async () => {
+    stop();
+    h.asked = [];
+    let release!: () => void;
+    vi.spyOn(documents, 'recoverSession').mockImplementation(() => {
+      h.asked.push('recoverSession');
+      return new Promise((r) => (release = () => r(0)));
+    });
+    const started = startLifecycle();
+    await Promise.resolve();
+    expect(h.asked).toEqual(expect.arrayContaining(['onOpenPaths', 'onCloseRequested', 'recoverSession', 'startupPaths']));
+    release();
+    stop = await started;
+  });
+
+  it('opens the named files after the recovered ones, in the order given', async () => {
+    stop();
+    const order: string[] = [];
+    h.startup = Promise.resolve(['C:/a.md', 'C:/b.md']);
+    vi.spyOn(documents, 'recoverSession').mockImplementation(async () => (order.push('recovered'), 0));
+    vi.spyOn(documents, 'openMany').mockImplementation(async (paths) => (order.push(...paths), null));
+    stop = await startLifecycle();
+    h.startup = null;
+    expect(order).toEqual(['recovered', 'C:/a.md', 'C:/b.md']);
   });
 });

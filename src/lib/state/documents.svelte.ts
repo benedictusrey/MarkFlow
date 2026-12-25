@@ -329,21 +329,27 @@ class Documents {
     });
   }
 
-  /** Open `path`, or ask for files when none is given. Returns the document id (the last one opened). */
-  async open(path?: string): Promise<string | null> {
-    if (path === undefined) {
-      const picked = await dialogOpen('file', true);
-      let last: string | null = null;
-      for (const p of picked) last = (await this.open(p)) ?? last;
-      return last;
-    }
-    const existing = this.list.find((d) => d.path !== null && samePath(d.path, path));
+  /** Open several files: read at the same time, tabs in the order given. Returns the id of the last one opened. */
+  async openMany(paths: string[]): Promise<string | null> {
+    if (paths.length === 1) return this.open(paths[0]!);
+    const reads = paths.map((p) => (this.#byPath(p) ? undefined : docOpen(p)));
+    // Each answer is looked at in its turn; one that fails early must not count as unhandled until then.
+    reads.forEach((r) => r?.catch(() => {}));
+    let last: string | null = null;
+    for (const [i, p] of paths.entries()) last = (await this.open(p, reads[i])) ?? last;
+    return last;
+  }
+
+  /** Open `path`, or ask for files when none is given. Returns the document id (the last one opened). `read` is the file being read already. */
+  async open(path?: string, read?: Promise<LoadedDoc>): Promise<string | null> {
+    if (path === undefined) return this.openMany(await dialogOpen('file', true));
+    const existing = this.#byPath(path);
     if (existing) {
       this.activeId = existing.id;
       return existing.id;
     }
     try {
-      const l = await docOpen(path);
+      const l = await (read ?? docOpen(path));
       // A lone, untouched Untitled tab gives way to the file.
       const lone = this.list.length === 1 ? this.list[0]! : null;
       const replace = lone && lone.path === null && lone.text === '' && lone.savedText === '' ? lone.id : null;

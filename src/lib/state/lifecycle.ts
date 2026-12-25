@@ -19,7 +19,7 @@ import { documents } from './documents.svelte';
 import { startPersistence } from './persist.svelte';
 
 async function openAll(paths: string[]): Promise<void> {
-  for (const p of paths) await documents.open(p);
+  if (paths.length > 0) await documents.openMany(paths);
 }
 
 /** A Jump List task: a new untitled tab, or the open dialog. */
@@ -68,23 +68,22 @@ export async function startLifecycle(): Promise<() => void> {
       // Not running inside the Tauri shell (unit tests, plain browser): nothing to listen to.
     }
   };
-  await listen(() => onOpenPaths((paths) => void openAll(paths)));
-  await listen(() => onJumpTask(runTask));
-  await listen(() => onFilesDropped((paths, at) => void filesDropped(paths, at)));
-  await listen(() => onDocChanged((c) => void documents.handleExternal(c.path, c.kind)));
-  await listen(() => onCloseRequested(closeRequested));
+  // Everything is asked for at once: one round trip to the backend instead of eight in a row. Outside the Tauri shell
+  // each of these fails, and there is nothing to open.
+  const listening = Promise.all([
+    listen(() => onOpenPaths((paths) => void openAll(paths))),
+    listen(() => onJumpTask(runTask)),
+    listen(() => onFilesDropped((paths, at) => void filesDropped(paths, at))),
+    listen(() => onDocChanged((c) => void documents.handleExternal(c.path, c.kind))),
+    listen(() => onCloseRequested(closeRequested)),
+  ]);
+  const named = startupPaths().catch((): string[] => []);
+  const task = startupTask().catch(() => null);
   // Unsaved work from the last session comes back before any file named on the command line opens.
   await documents.recoverSession();
   stops.push(startPersistence());
-  try {
-    await openAll(await startupPaths());
-  } catch {
-    // No launch arguments available.
-  }
-  try {
-    runTask(await startupTask());
-  } catch {
-    // Not running inside the Tauri shell.
-  }
+  await openAll(await named);
+  runTask(await task);
+  await listening;
   return () => stops.forEach((stop) => stop());
 }

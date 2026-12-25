@@ -9,7 +9,8 @@
   import { headingsOf } from './lib/editor/headings';
   import { refreshToc, tocChange } from './lib/editor/toc';
   import { t } from './lib/i18n/t';
-  import { setWindowMica, setWindowTitle } from './lib/ipc/api';
+  import { setWindowMica, setWindowTitle, windowReady } from './lib/ipc/api';
+  import { painted } from './lib/state/painted';
   import InputBar from './lib/shell/InputBar.svelte';
   import PopupHost from './lib/shell/PopupHost.svelte';
   import QuickFixHost from './lib/shell/QuickFixHost.svelte';
@@ -46,7 +47,7 @@
     void initSettingsFile();
     // The themes the user made: the theme in force waits for this list before it can say a user theme is gone.
     // The saved settings replace the defaults the first frame was drawn with.
-    void loadSettings()
+    const settled = loadSettings()
       .catch(() => {})
       .finally(() => {
         settingsReady = true;
@@ -57,7 +58,9 @@
       });
     let stop: (() => void) | undefined;
     let unmounted = false;
-    void startLifecycle().then((s) => (unmounted ? s() : (stop = s)));
+    const opened = startLifecycle().then((s) => (unmounted ? s() : (stop = s)));
+    // The window comes up once, with the user's settings and the file they asked for already on it.
+    void Promise.allSettled([settled, opened]).then(painted).then(windowReady);
     return () => {
       unmounted = true;
       stop?.();

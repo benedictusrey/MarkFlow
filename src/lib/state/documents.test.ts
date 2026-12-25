@@ -558,3 +558,15 @@ describe('final review: save failures that need a way out', () => {
     expect(documents.bar!.message).toContain('big.md');
   });
 });
+
+describe('openMany', () => {
+  it('reads every file at once and keeps the tabs in the order given, the last one active', async () => {
+    files = { 'C:/a.md': { text: 'a' }, 'C:/b.md': { text: 'b' }, 'C:/c.md': { text: 'c' } };
+    const done = documents.openMany(['C:/a.md', 'C:/gone.md', 'C:/b.md', 'C:/c.md']);
+    expect(calls.opens).toEqual(['C:/a.md', 'C:/gone.md', 'C:/b.md', 'C:/c.md']);
+    await done;
+    expect(documents.list.map((d) => d.name)).toEqual(['a.md', 'b.md', 'c.md']);
+    expect(documents.active.name).toBe('c.md');
+    expect(documents.bar?.tone).toBe('error');
+  });
+});

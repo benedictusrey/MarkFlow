@@ -166,6 +166,8 @@ export const windows11Build = () => invoke<number>('windows_11_build').catch(() 
 /** Turn the Mica backdrop on or off; resolves to whether it is showing. */
 /** Dark or light window backdrop (Mica tint, frame) for the app theme; the webview's colour scheme is not touched. */
 export const setWindowBackdropDark = (dark: boolean) => invoke<boolean>('window_backdrop_dark', { dark }).catch(() => false);
+/** The page holds the document and is painted: the window, kept out of sight until now, is shown. */
+export const windowReady = () => invoke<void>('window_ready').catch(() => {});
 export const setWindowMica = (enabled: boolean) => invoke<boolean>('window_mica', { enabled }).catch(() => false);
 /** Whether Windows 11 wants the Snap Layouts flyout on the maximise button (its own setting for it is on). */
 export const snapFlyoutEnabled = () => invoke<boolean>('snap_flyout_enabled').catch(() => false);

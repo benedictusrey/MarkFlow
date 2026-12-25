@@ -78,6 +78,62 @@ pub fn window_mica(window: tauri::WebviewWindow, enabled: bool) -> bool {
     window.set_effects(EffectsBuilder::new().effect(Effect::Mica).build()).is_ok()
 }
 
+/// How long the page may take to say it is ready before the window is shown whatever it holds.
+pub const REVEAL_AT_LATEST: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Whether the main window has been handed to the user.
+static REVEALED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True for the first caller only.
+fn first_reveal(revealed: &std::sync::atomic::AtomicBool) -> bool {
+    !revealed.swap(true, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// DWM keeps a cloaked window off the screen although it is shown, so the webview lays out and paints as usual.
+#[cfg(windows)]
+fn cloak(window: &tauri::WebviewWindow, on: bool) {
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+    let Ok(h) = window.hwnd() else { return };
+    let value: i32 = on.into();
+    // SAFETY: a live top-level window and a 4-byte BOOL, as the attribute requires.
+    unsafe { DwmSetWindowAttribute(h.0 as _, DWMWA_CLOAK as u32, &value as *const i32 as *const _, std::mem::size_of::<i32>() as u32) };
+}
+
+/// The window is made hidden (tauri.conf.json) and stays out of sight until the page holds what the user asked for:
+/// shown earlier it is a white, then a see-through, then a grey rectangle while the webview starts. A page that never
+/// reports in (a broken webview) does not keep the window away: it is shown after `REVEAL_AT_LATEST`.
+pub fn prepare_reveal(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        cloak(window, true);
+        let _ = window.show();
+    }
+    let window = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(REVEAL_AT_LATEST);
+        reveal(&window);
+    });
+}
+
+fn reveal(window: &tauri::WebviewWindow) {
+    if !first_reveal(&REVEALED) {
+        return;
+    }
+    #[cfg(windows)]
+    cloak(window, false);
+    #[cfg(not(windows))]
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+/// The page is painted and holds the document: show the window. Later calls (a reloaded page) do nothing.
+#[tauri::command]
+pub fn window_ready(window: tauri::WebviewWindow) {
+    if window.label() == "main" {
+        reveal(&window);
+    }
+}
+
 /// The app theme's kind for the window backdrop: 0 not set yet (the system's), 1 light, 2 dark.
 static BACKDROP: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -132,6 +188,13 @@ pub fn window_backdrop_dark(window: tauri::WebviewWindow, dark: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_is_revealed_once() {
+        let revealed = std::sync::atomic::AtomicBool::new(false);
+        assert!(first_reveal(&revealed));
+        assert!(!first_reveal(&revealed), "the timer after the page, or a reloaded page, must not take the focus again");
+    }
 
     #[test]
     fn the_backdrop_remembers_the_app_theme_kind_for_settings_changes() {
