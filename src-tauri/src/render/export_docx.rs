@@ -49,6 +49,7 @@ struct Fmt {
     code: bool,
     sup: bool,
     sub: bool,
+    mark: bool,
 }
 
 enum Inline {
@@ -76,6 +77,9 @@ impl Ctx {
         }
         if f.strike {
             r = r.strike();
+        }
+        if f.mark {
+            r = r.highlight("yellow");
         }
         if f.code {
             r = r.style("CodeChar");
@@ -118,6 +122,7 @@ impl Ctx {
                 NodeValue::Emph => self.inlines(child, Fmt { italic: true, ..f }, out),
                 NodeValue::Strong => self.inlines(child, Fmt { bold: true, ..f }, out),
                 NodeValue::Strikethrough => self.inlines(child, Fmt { strike: true, ..f }, out),
+                NodeValue::Highlight => self.inlines(child, Fmt { mark: true, ..f }, out),
                 NodeValue::Superscript => self.inlines(child, Fmt { sup: true, ..f }, out),
                 NodeValue::Subscript => self.inlines(child, Fmt { sub: true, ..f }, out),
                 NodeValue::ShortCode(s) => out.push(Inline::Run(self.run(&s.emoji, f))),
@@ -510,6 +515,13 @@ mod tests {
             assert!(!xml.contains(bad), "{bad:?} left in {xml}");
         }
         assert!(xml.contains("Title") && xml.contains("formfeed x") && xml.contains("code"), "{xml}");
+    }
+
+    #[test]
+    fn highlighted_text_is_highlighted_in_word() {
+        let xml = part(&build_docx("a ==bright **bold**== b", None).unwrap(), "word/document.xml");
+        assert_eq!(xml.matches("<w:highlight w:val=\"yellow\"").count(), 2, "{xml}");
+        assert!(!xml.contains("=="), "{xml}");
     }
 
     #[test]
