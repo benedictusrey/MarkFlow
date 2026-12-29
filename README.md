@@ -11,6 +11,7 @@ Your notes stay plain `.md` files, saved exactly as you wrote them.
 [![Licence: GPL-3.0 or later](https://img.shields.io/badge/licence-GPL--3.0--or--later-6D8BFF?style=flat-square)](LICENSE)
 [![Offline first, no telemetry](https://img.shields.io/badge/privacy-offline%20first%2C%20no%20telemetry-4FC8B8?style=flat-square)](#privacy-and-security)
 [![Built with Tauri 2, Rust and Svelte 5](https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20Svelte%205-F08A7E?style=flat-square)](#how-its-built)
+[![Sponsor on Buy Me a Coffee](https://img.shields.io/badge/Sponsor-Buy%20Me%20a%20Coffee-2b3140?style=flat-square&logo=githubsponsors&logoColor=ea4aaa)](https://buymeacoffee.com/benedictusrey)
 
 ### [Download for Windows, macOS and Linux](../../releases/latest)
 
